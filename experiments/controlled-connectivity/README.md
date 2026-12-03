@@ -475,3 +475,199 @@ passed runtime validation.
 - Multi-VM isolation.
 
 External forwarding remains disabled.
+
+## Stage 5: Integrated bidirectional TCP streaming relay
+
+Date: 2026-12-03
+
+### Implementation
+
+The reusable streaming relay has been integrated into the
+existing gVisor TCP data path.
+
+The experiment supports three mutually exclusive operation modes:
+
+- Policy evaluation without forwarding (default).
+- Bounded local gVisor echo test.
+- Integrated local TCP streaming relay test.
+
+The streaming relay uses a shared connection interface
+supporting native TCP connections and gVisor TCP connections.
+
+### Data path
+
+    Linux application
+        |
+    Linux TAP interface
+        |
+    Hyper-V socket transport
+        |
+    gVisor TCP endpoint
+        |
+    Destination policy
+        |
+    Session manager
+        |
+    Bidirectional streaming relay
+        |
+    Dedicated native TCP loopback test service
+
+### Implementation properties
+
+- Concurrent bidirectional stream processing.
+- Fixed 32 KiB copy buffer per transfer direction.
+- 64 KiB total explicit relay copy buffers per session.
+- TCP half-close propagation.
+- Context-based cancellation.
+- Connection cleanup before session release.
+- Maximum of eight active sessions.
+- Ten-second session deadline.
+- Existing bounded echo mode retained.
+- Default-deny destination policy retained.
+
+The local relay test is restricted to the virtual destination
+`192.168.127.1:9443`.
+
+The native test service is created by the host process and
+binds exclusively to an automatically allocated IPv4 loopback port.
+
+No guest-provided address is used as a native connection target.
+
+### Host configuration
+
+Build the Windows host binary from the experiment directory:
+
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+        go build -trimpath \
+        -o dist/controlled-connectivity-relay-host.exe \
+        ./cmd/host
+
+Start the host in local relay test mode:
+
+    .\controlled-connectivity-relay-host.exe `
+        -vm-id $vmId `
+        -allow-tcp "192.168.127.1:9443" `
+        -enable-local-relay-test
+
+The bounded echo mode and local relay mode cannot be enabled
+simultaneously.
+
+### Guest configuration
+
+The existing persistent TAP interface and patched gvforwarder
+configuration from Stage 4b remain unchanged.
+
+No additional guest network configuration is required.
+
+Test the integrated TCP data path:
+
+    printf 'hyperv-connect-relay-test\n' |
+        nc -N -w 5 192.168.127.1 9443
+
+### Automated validation
+
+The native loopback acceptance tests verified:
+
+- Simultaneous bidirectional transfers of 8 MiB per direction.
+- Incremental delivery before sender completion.
+- SHA256 payload integrity.
+- TCP half-close propagation.
+- Context cancellation.
+- Connection cleanup.
+- Session capacity recovery.
+
+All internal package tests passed with the Go race detector:
+
+    go test -race ./internal/...
+
+The Windows AMD64 host build completed successfully.
+
+### Runtime acceptance
+
+The integrated data path was validated using a NixOS Linux AMD64
+guest and a Windows Hyper-V host.
+
+| Test | Result |
+| --- | --- |
+| Initial TCP transfer | PASS |
+| 32 KiB payload integrity | PASS |
+| 64 KiB payload integrity | PASS |
+| 128 KiB payload integrity | PASS |
+| 1 MiB payload integrity | PASS |
+| 8 MiB payload integrity | PASS |
+| Default-deny policy | PASS |
+| HTTP service regression | PASS |
+| UDP service regression | PASS |
+| DNS over UDP regression | PASS |
+| DNS over TCP regression | PASS |
+| Relay session recovery | PASS |
+
+All twelve runtime acceptance tests passed.
+
+### Payload validation
+
+| Payload | Guest to target (bytes) | Target to guest (bytes) | Integrity |
+| --- | --- | --- | --- |
+| 32 KiB | 32768 | 32768 | PASS |
+| 64 KiB | 65536 | 65536 | PASS |
+| 128 KiB | 131072 | 131072 | PASS |
+| 1 MiB | 1048576 | 1048576 | PASS |
+| 8 MiB | 8388608 | 8388608 | PASS |
+
+All tested payloads were returned byte-for-byte identical.
+
+SHA256 hashes and host-side transfer counters matched for
+every payload size.
+
+All five payload validation sessions terminated without errors.
+
+The integrated streaming relay successfully transferred a
+payload 128 times larger than the previous bounded echo limit
+of 64 KiB.
+
+The existing ten-second session deadline was retained.
+
+The largest validated payload of 8 MiB represents the tested
+transfer size, not an implementation limit.
+
+### Transport recovery
+
+Automatic guest transport reconnection was confirmed when
+starting the new host binary.
+
+The running guest connector re-established the Ethernet
+transport without requiring a restart or manual network
+reconfiguration.
+
+Sequential relay sessions completed successfully without
+observed session capacity leakage.
+
+The rejection of a disallowed TCP destination did not affect
+subsequent authorized relay sessions.
+
+### Validated host binary
+
+- Platform: Windows AMD64.
+- Binary: `controlled-connectivity-relay-host.exe`.
+- SHA256:
+  `e21dcba19ee3520403dd584d3cb269fd05e07e0bb26daadb30edb5a772ac41c5`
+
+The SHA256 hash was verified after transferring the binary
+to the Windows host.
+
+### Remaining limitations
+
+- Concurrent integrated relay sessions under load.
+- Cancellation during blocked writes.
+- Explicit deadline and transfer failure validation.
+- Immediate session cancellation on VM transport disconnection.
+- Sustained throughput and resource consumption benchmarking.
+- Authorized external network connectivity.
+- Concurrent multi-VM isolation.
+- Production service lifecycle integration.
+
+The results validate the integrated local TCP data path.
+They do not constitute production readiness or a final
+architecture decision.
+
+External forwarding remains disabled.

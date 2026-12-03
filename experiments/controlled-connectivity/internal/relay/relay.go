@@ -9,6 +9,12 @@ import (
 
 const BufferSize = 32 * 1024
 
+// Connection represents a stream connection supporting half-close.
+type Connection interface {
+	net.Conn
+	CloseWrite() error
+}
+
 // Result contains the number of bytes transferred in each direction.
 type Result struct {
 	LeftToRight int64
@@ -30,7 +36,7 @@ type transferResult struct {
 // Relay waits for both transfer goroutines before returning.
 func Relay(
 	ctx context.Context,
-	left, right *net.TCPConn,
+	left, right Connection,
 ) (Result, error) {
 	var result Result
 
@@ -61,7 +67,7 @@ func Relay(
 	results := make(chan transferResult, 2)
 
 	transfer := func(
-		dst, src *net.TCPConn,
+		dst, src Connection,
 		leftToRight bool,
 	) {
 		buffer := make([]byte, BufferSize)

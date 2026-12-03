@@ -55,7 +55,16 @@ func main() {
 		"Allowed TCP destination (IPv4:port)",
 	)
 	enableLocalTest := flag.Bool("enable-local-test-forwarding", false, "Enable isolated TCP echo test; no external forwarding")
+	enableLocalRelay := flag.Bool(
+		"enable-local-relay-test",
+		false,
+		"Enable isolated TCP streaming relay test",
+	)
 	flag.Parse()
+
+	if *enableLocalTest && *enableLocalRelay {
+		log.Fatal("Local echo and relay test modes are mutually exclusive")
+	}
 
 	accessPolicy, err := policy.New(*allowedDestination)
 	if err != nil {
@@ -72,7 +81,11 @@ func main() {
 		log.Fatal(err)
 	}
 
-	s, networkSwitch, err := createNetwork(accessPolicy, *enableLocalTest)
+	s, networkSwitch, err := createNetwork(
+		accessPolicy,
+		*enableLocalTest,
+		*enableLocalRelay,
+	)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -93,6 +106,7 @@ func main() {
 	log.Println("Isolated gVisor networking experiment")
 	log.Println("External forwarding: disabled")
 	log.Printf("Local TCP test: %t", *enableLocalTest)
+	log.Printf("Local relay test: %t", *enableLocalRelay)
 	log.Println("Waiting for authorized VM...")
 
 	for {
@@ -118,7 +132,11 @@ func main() {
 	}
 }
 
-func createNetwork(p policy.Policy, enableLocalTest bool) (*stack.Stack, *tap.Switch, error) {
+func createNetwork(
+	p policy.Policy,
+	enableLocalTest bool,
+	enableLocalRelay bool,
+) (*stack.Stack, *tap.Switch, error) {
 	endpoint, err := tap.NewLinkEndpoint(
 		false, mtu, gatewayMAC, gatewayIP, nil,
 	)
@@ -147,7 +165,12 @@ func createNetwork(p policy.Policy, enableLocalTest bool) (*stack.Stack, *tap.Sw
 		return nil, nil, fmt.Errorf("create NIC: %s", err)
 	}
 
-	registerTCPHandler(s, p, enableLocalTest)
+	registerTCPHandler(
+		s,
+		p,
+		enableLocalTest,
+		enableLocalRelay,
+	)
 
 	address := tcpip.AddrFrom4Slice(
 		net.ParseIP(gatewayIP).To4(),

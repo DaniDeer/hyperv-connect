@@ -37,6 +37,11 @@
   - [x] Validate bidirectional TCP payload transfer
   - [x] Validate internal service regression tests
   - [ ] Evaluate host-side TCP relay in an authorized environment
+    - [x] Validate isolated native host-side TCP relay
+    - [x] Integrate streaming relay into the gVisor data path
+    - [x] Validate end-to-end payload integrity up to 8 MiB
+    - [x] Validate policy and internal service regressions
+    - [ ] Evaluate authorized external TCP connectivity
   - [ ] Validate host and organizational policy compliance
   - [ ] Evaluate external DNS and UDP requirements
   - [ ] Evaluate persistent guest network configuration
@@ -55,9 +60,17 @@
     - [x] Validate native TCP transport primitives
     - [x] Validate buffered loopback relay
     - [x] Validate incremental TCP stream processing
-    - [ ] Validate integrated full-duplex relay streaming
+    - [x] Validate integrated full-duplex relay streaming
     - [ ] Validate integrated relay cancellation
-    - [ ] Automate integrated data-path tests
+      - [x] Validate context cancellation in native loopback tests
+      - [x] Validate connection cleanup and session capacity recovery
+      - [ ] Validate cancellation during blocked writes
+      - [ ] Validate cancellation in the integrated gVisor data path
+    - [x] Automate native streaming relay acceptance tests
+    - [ ] Automate integrated Hyper-V data-path tests
+    - [ ] Validate concurrent integrated relay sessions under load
+    - [ ] Validate relay deadline and transfer failure handling
+    - [ ] Evaluate sustained throughput and resource consumption
   - [ ] Evaluate automatic reconnection
     - [x] Validate recovery after host process restart
     - [ ] Validate recovery after operating system restarts

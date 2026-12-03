@@ -285,9 +285,10 @@ Subsequent isolated loopback tests validated:
 - Incremental processing of an 8 MiB data stream.
 - Fixed 32 KiB application-level processing buffer.
 
-Integrated full-duplex relay streaming, cancellation under
-blocked relay load, and host-side relay integration remain
-pending.
+Integrated full-duplex relay streaming and host-side relay
+integration were subsequently validated in Stage 5.
+
+Cancellation under blocked relay load remains pending.
 
 External forwarding remains disabled.
 
@@ -339,28 +340,142 @@ pending.
 
 External forwarding remains disabled.
 
+#### Stage 5 – Integrated bidirectional TCP streaming relay
+
+Validated on 2026-12-03.
+
+A reusable bidirectional streaming relay was implemented
+using the Go standard library.
+
+The relay uses a connection interface supporting native
+TCP connections and gVisor TCP connections.
+
+The existing destination policy and independent session
+manager were retained.
+
+Automated native loopback validation demonstrated:
+
+- Simultaneous bidirectional transfers of 8 MiB per direction.
+- Incremental delivery before sender completion.
+- Fixed 32 KiB copy buffers per transfer direction.
+- SHA256 payload integrity.
+- TCP half-close propagation.
+- Context-based cancellation.
+- Connection cleanup before session release.
+- Successful session capacity recovery.
+
+All internal package tests passed with the Go race detector.
+
+Reference commit for the native streaming relay: `a93cbfa`.
+
+The relay was subsequently integrated into the existing
+gVisor TCP data path and validated under Hyper-V.
+
+The integrated data path connects a native Linux application
+through the existing TAP interface, Hyper-V socket transport,
+gVisor TCP endpoint, and streaming relay to a dedicated
+native Windows TCP loopback test service.
+
+Runtime acceptance results:
+
+| Test | Result |
+| --- | --- |
+| Initial integrated TCP transfer | PASS |
+| 32 KiB payload integrity | PASS |
+| 64 KiB payload integrity | PASS |
+| 128 KiB payload integrity | PASS |
+| 1 MiB payload integrity | PASS |
+| 8 MiB payload integrity | PASS |
+| Default-deny policy | PASS |
+| HTTP service regression | PASS |
+| UDP service regression | PASS |
+| DNS over UDP regression | PASS |
+| DNS over TCP regression | PASS |
+| Relay session recovery | PASS |
+
+All twelve runtime acceptance tests passed.
+
+The five payload validation sessions returned byte-identical
+data and terminated without errors.
+
+Host-side transfer counters matched the transmitted and
+received payload sizes.
+
+The maximum validated payload of 8 MiB exceeds the previous
+bounded echo processing limit by a factor of 128.
+
+The relay uses 64 KiB of explicit copy buffers per session,
+independent of the transferred payload size.
+
+The existing eight-session capacity and ten-second session
+deadline were retained.
+
+Automatic guest transport reconnection was confirmed
+without restarting the guest connector.
+
+The experiment retains the existing audit mode and bounded
+echo mode. The local streaming relay mode requires explicit
+activation.
+
+The native test service binds exclusively to an automatically
+allocated IPv4 loopback port.
+
+The local relay mode accepts only the virtual destination
+`192.168.127.1:9443`, subject to the existing destination
+policy.
+
+The guest cannot select the native connection target.
+
+The Windows AMD64 host build succeeded, and binary integrity
+was verified using SHA256 after transfer to the host.
+
+These results validate the feasibility of integrating a
+native host-side TCP relay with the existing gVisor network
+stack without implementing a custom network stack.
+
+External forwarding remains disabled.
+
 #### Security boundaries and limitations
 
-The local TCP echo service operates entirely inside
+The bounded local TCP echo service operates entirely inside
 the isolated gVisor network stack.
 
-The experiment does not establish outgoing Windows
-network connections. External forwarding remains disabled.
+The integrated streaming relay connects exclusively to a
+dedicated native TCP loopback test service created by the
+host process.
+
+The experiment does not establish connections to external
+network destinations or existing host network services.
+
+No guest-provided address is used as a native connection
+target.
+
+External forwarding remains disabled.
 
 The TCP policy applies to forwarded connection requests
 and does not replace the independently configured
-internal HTTP and DNS services.
+internal HTTP, UDP, and DNS services.
 
 The results demonstrate experimental policy enforcement
 within the isolated network, not enforcement of Windows
 or organizational network policies.
 
+Successful local relay validation does not establish
+authorization for external network connectivity.
+
 Remaining evaluation:
 
-- Host-side relay validation in an authorized environment.
+- Authorized external TCP connectivity.
 - Host and organizational network policy compliance.
-- Automated data-path integration tests.
-- Integrated full-duplex relay streaming and cancellation.
+- Automated integrated Hyper-V data-path tests.
+- Concurrent integrated relay sessions under load.
+- Cancellation during blocked writes.
+- Integrated gVisor relay cancellation.
+- Explicit relay deadline and transfer failure validation.
+- Cancellation during TCP endpoint creation.
+- VM disconnection propagation into session contexts.
+- Session termination reason logging.
+- Sustained throughput and resource consumption benchmarking.
 - Production connection lifecycle and resource management.
 - Declarative guest network and service configuration.
 - External UDP and DNS requirements.
@@ -382,9 +497,22 @@ guest networking and destination-based TCP policy
 enforcement can be implemented within an isolated
 network without developing a custom network stack.
 
-The experiments have not yet demonstrated external
-connectivity, host network policy compliance, or
-production-ready lifecycle management.
+The integrated streaming relay additionally demonstrates
+that the existing gVisor data path can be connected to
+native host-side TCP connections.
+
+Byte-exact bidirectional payload transfers of up to 8 MiB
+per direction were validated under Hyper-V while retaining
+the existing experimental session limits.
+
+Automatic transport recovery and persistent guest network
+configuration were demonstrated following a host process
+restart.
+
+The experiments have not yet demonstrated authorized
+external connectivity, host network policy compliance,
+multi-VM isolation, or production-ready lifecycle
+management.
 
 Further practical validation and comparison with
 alternative approaches are required before selecting

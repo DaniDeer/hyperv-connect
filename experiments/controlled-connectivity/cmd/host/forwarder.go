@@ -27,11 +27,16 @@ func registerTCPHandler(
 	s *stack.Stack,
 	p policy.Policy,
 	enableLocalTest bool,
+	enableLocalRelay bool,
 ) {
 	sessions, err := session.New(maxActive, testTimeout)
 	if err != nil {
 		log.Fatal("Invalid session configuration: ", err)
 	}
+
+	localRelayDestination := netip.MustParseAddrPort(
+		"192.168.127.1:9443",
+	)
 
 	forwarder := tcp.NewForwarder(
 		s,
@@ -54,9 +59,19 @@ func registerTCPHandler(
 				return
 			}
 
-			if !enableLocalTest {
+			if !enableLocalTest && !enableLocalRelay {
 				log.Printf(
 					"TCP policy: ALLOW destination=%s (audit only)",
+					destination,
+				)
+				request.Complete(true)
+				return
+			}
+
+			if enableLocalRelay &&
+				destination != localRelayDestination {
+				log.Printf(
+					"TCP local relay: DENY destination=%s",
 					destination,
 				)
 				request.Complete(true)
@@ -110,9 +125,15 @@ func registerTCPHandler(
 
 			request.Complete(false)
 
+			mode := "local echo test"
+			if enableLocalRelay {
+				mode = "local relay test"
+			}
+
 			log.Printf(
-				"TCP policy: ALLOW destination=%s (local test)",
+				"TCP policy: ALLOW destination=%s (%s)",
 				destination,
+				mode,
 			)
 
 			go func() {
@@ -125,11 +146,27 @@ func registerTCPHandler(
 				defer stop()
 
 				log.Printf(
-					"TCP session started: destination=%s active=%d/%d",
+					"TCP session started: destination=%s mode=%s active=%d/%d",
 					destination,
+					mode,
 					sessions.Active(),
 					sessions.Capacity(),
 				)
+
+				if enableLocalRelay {
+					result, err := serveLocalRelay(ctx, conn)
+
+					log.Printf(
+						"TCP local relay ended: destination=%s "+
+							"guest_to_target=%d target_to_guest=%d error=%v",
+						destination,
+						result.LeftToRight,
+						result.RightToLeft,
+						err,
+					)
+
+					return
+				}
 
 				n, err := echo.Serve(ctx, conn, maxTestBytes)
 
