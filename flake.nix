@@ -37,6 +37,7 @@
 
           # Repository management
           git
+          git-lfs
           gh
           jq
 
