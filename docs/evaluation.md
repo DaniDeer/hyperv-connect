@@ -81,6 +81,28 @@ cannot be directly transferred to regular Hyper-V guests.
 
 The integration approach is a useful reference.
 
+### Native Hyper-V Socket Transport
+
+Status: Validated on 2026-12-03.
+
+A standalone Go experiment demonstrated bidirectional communication
+between a Windows Hyper-V host and a NixOS guest.
+
+Results:
+
+- Native Hyper-V socket communication.
+- Positive VM identity validation.
+- No virtual Ethernet connection required.
+- No WSL dependency.
+- No firewall, VPN configuration, or routing changes.
+
+The transport is suitable for further networking evaluation.
+
+Negative authorization tests, transparent networking, and
+multi-VM isolation remain pending.
+
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/tree/main/experiments/hvsock-transport)
+
 ### Preliminary Assessment
 
 gvisor-tap-vsock is a promising candidate for reuse.

@@ -22,3 +22,6 @@
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Experiment build artifacts
+/experiments/**/dist/

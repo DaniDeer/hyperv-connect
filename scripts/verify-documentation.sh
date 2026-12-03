@@ -18,7 +18,8 @@ lychee \
     AGENTS.md \
     CONTRIBUTING.md \
     SECURITY.md \
-    'docs/**/*.md'
+    'docs/**/*.md' \
+    'experiments/**/*.md'
 
 echo "=== Documentation build ==="
 zensical build \
