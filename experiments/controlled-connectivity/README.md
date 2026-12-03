@@ -883,8 +883,11 @@ following cancellation of an established relay session.
 
 - Platform: Windows AMD64.
 - Binary: `controlled-connectivity-runtime-host.exe`.
-- Build SHA256:
+- SHA256:
   `68aac64bc01d68d47943be88f7e1bcb7c6cd32df3f6b8f2f3fad45a9bc6072d7`
+
+The SHA256 hash was verified after transferring the binary
+to the Windows host.
 
 ### Remaining limitations
 
