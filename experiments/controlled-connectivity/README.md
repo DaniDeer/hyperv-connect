@@ -325,3 +325,33 @@ The connection pairs were operated independently.
 An integrated relay data path has not yet been validated.
 
 External forwarding remains disabled.
+
+### Loopback relay data path and incremental processing
+
+Validated on 2026-12-03.
+
+Buffered relay data path:
+
+- Two connected native TCP connection pairs.
+- Byte-exact delivery of a 1 MiB request.
+- Byte-exact delivery of a 1 MiB response.
+- Successful TCP half-close propagation.
+
+Incremental TCP processing:
+
+- Successful processing of an 8 MiB data stream.
+- Fixed 32 KiB application-level processing buffer.
+- Processing started before the sender completed.
+- SHA256 payload integrity verified.
+
+All internal regression tests passed with the Go race
+detector enabled.
+
+The relay test uses bounded, fully buffered messages.
+The incremental processing test uses a single native
+TCP connection and does not measure total process memory.
+
+Integrated full-duplex relay streaming and cancellation
+remain unvalidated.
+
+External forwarding remains disabled.
