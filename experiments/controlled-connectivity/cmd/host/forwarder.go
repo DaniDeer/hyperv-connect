@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"io"
 	"log"
 	"net/netip"
 	"time"
 
+	"controlled-connectivity/internal/echo"
 	"controlled-connectivity/internal/policy"
 	"controlled-connectivity/internal/session"
 
@@ -131,10 +131,7 @@ func registerTCPHandler(
 					sessions.Capacity(),
 				)
 
-				n, err := io.Copy(
-					conn,
-					io.LimitReader(conn, maxTestBytes),
-				)
+				n, err := echo.Serve(ctx, conn, maxTestBytes)
 
 				log.Printf(
 					"TCP local test ended: destination=%s bytes=%d error=%v",

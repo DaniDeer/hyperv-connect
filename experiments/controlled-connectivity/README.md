@@ -206,3 +206,75 @@ not to all internal network services.
 
 No outgoing Windows network connections are established.
 External forwarding remains disabled.
+
+## Stage 3b: Bounded graceful TCP shutdown
+
+The isolated TCP echo handler now supports TCP half-close
+and bounded draining of excess incoming data.
+
+The implementation uses a separate internal echo package
+and preserves the existing session manager and TCP policy.
+
+### Shutdown behavior
+
+- Maximum echoed payload: 64 KiB.
+- Maximum additional discarded input: 64 KiB.
+- Shutdown grace period: two seconds.
+- Overall session deadline: ten seconds.
+- Maximum reserved sessions: eight.
+
+The shutdown grace period cannot extend the overall
+session deadline.
+
+These limits are experimental settings and do not
+represent production networking requirements.
+
+### Automated validation
+
+- Native TCP half-close.
+- Byte-exact payload integrity.
+- Payload below, at, and above the echo limit.
+- Existing policy and session manager regression tests.
+- All internal packages passed with the Go race detector.
+- Windows AMD64 build and SHA256 verification succeeded.
+
+### Runtime validation
+
+Date: 2026-12-03
+
+| Input bytes | Previous receive count | New receive count |
+| --- | --- | --- |
+| 32768 | 32768 | 32768 |
+| 65536 | 65536 | 65536 |
+| 131072 | 24420 | 65536 |
+
+All three payload boundary tests passed.
+
+Additional runtime regression tests:
+
+- Eight concurrent sessions: PASS.
+- Ninth session rejection: PASS.
+- Session timeout: PASS.
+- Session slot reuse: PASS.
+- TCP policy DENY: PASS.
+- HTTP: PASS.
+- UDP: PASS.
+- DNS over UDP: PASS.
+- DNS over TCP: PASS.
+
+Both host-side and guest-side results were captured.
+
+### Remaining limitations
+
+Clients that do not half-close their sending direction
+may reach the session deadline despite successful
+payload transfer.
+
+Complete echo delivery is not guaranteed for arbitrary
+input exceeding the bounded drain limit.
+
+Endpoint creation cancellation, VM disconnection
+propagation, and termination reason logging remain open.
+
+No host-side relay has been implemented.
+External forwarding remains disabled.

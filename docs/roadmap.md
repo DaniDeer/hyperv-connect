@@ -39,7 +39,8 @@
     - [x] Validate concurrent session capacity
     - [x] Validate session timeout and slot reuse
     - [x] Validate echo payload processing limit
-    - [ ] Validate graceful TCP shutdown
+    - [x] Validate bounded graceful TCP shutdown
+    - [ ] Evaluate production connection lifecycle and resource limits
     - [ ] Evaluate endpoint creation cancellation
     - [ ] Propagate VM disconnection into session contexts
     - [ ] Improve session termination logging

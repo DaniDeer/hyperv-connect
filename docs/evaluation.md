@@ -229,6 +229,37 @@ data-path tests remain pending.
 The resource limits apply to the isolated TCP test handler.
 No external forwarding has been introduced.
 
+#### Stage 3b – Bounded graceful TCP shutdown
+
+Validated on 2026-12-03.
+
+Native TCP half-close and bounded graceful shutdown
+were validated through automated tests.
+
+The isolated gVisor echo handler was subsequently
+updated and validated in the Hyper-V test environment.
+
+Results:
+
+- Complete echo delivery for 32 KiB and 64 KiB inputs.
+- Complete delivery of the permitted 64 KiB echo
+  for a 128 KiB input.
+- Previous incomplete delivery of 24420 bytes
+  resolved for the tested 128 KiB case.
+- Existing session capacity and deadlines preserved.
+- Successful policy, HTTP, UDP, and DNS regressions.
+
+Graceful shutdown uses a bounded drain operation
+and remains subject to the overall session deadline.
+
+The configured limits are experimental and must not
+be interpreted as production networking requirements.
+
+Arbitrary excess input and clients without half-close
+remain lifecycle considerations.
+
+External forwarding remains disabled.
+
 #### Security boundaries and limitations
 
 The local TCP echo service operates entirely inside
