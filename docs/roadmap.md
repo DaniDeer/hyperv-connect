@@ -56,6 +56,14 @@
     - [ ] Evaluate production connection lifecycle and resource limits
     - [ ] Evaluate endpoint creation cancellation
     - [ ] Propagate VM disconnection into session contexts
+      - [x] Implement independent runtime lifecycle
+      - [x] Derive TCP session contexts from runtime context
+      - [x] Validate cancellation of an established TCP relay session
+      - [x] Validate controlled runtime shutdown
+      - [x] Validate independent runtime reconnection
+      - [ ] Validate cancellation of multiple active sessions
+      - [ ] Synchronize late-starting forwarder handlers
+      - [ ] Validate runtime shutdown failure handling
     - [ ] Improve session termination logging
     - [x] Validate native TCP transport primitives
     - [x] Validate buffered loopback relay
@@ -65,7 +73,7 @@
       - [x] Validate context cancellation in native loopback tests
       - [x] Validate connection cleanup and session capacity recovery
       - [ ] Validate cancellation during blocked writes
-      - [ ] Validate cancellation in the integrated gVisor data path
+      - [x] Validate cancellation of an established gVisor relay session
     - [x] Automate native streaming relay acceptance tests
     - [ ] Automate integrated Hyper-V data-path tests
     - [ ] Validate concurrent integrated relay sessions under load
@@ -73,6 +81,8 @@
     - [ ] Evaluate sustained throughput and resource consumption
   - [ ] Evaluate automatic reconnection
     - [x] Validate recovery after host process restart
+    - [x] Validate recovery after guest transport disconnection
+    - [x] Validate reconnection after active session cancellation
     - [ ] Validate recovery after operating system restarts
     - [ ] Validate recovery after network and VPN changes
   - [ ] Evaluate multi-VM isolation

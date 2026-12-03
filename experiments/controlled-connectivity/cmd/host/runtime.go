@@ -1,0 +1,505 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
+	"controlled-connectivity/internal/lifecycle"
+	"controlled-connectivity/internal/policy"
+
+	"github.com/containers/gvisor-tap-vsock/pkg/tap"
+	"github.com/containers/gvisor-tap-vsock/pkg/types"
+	"github.com/miekg/dns"
+
+	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
+	"gvisor.dev/gvisor/pkg/tcpip/network/arp"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+	"gvisor.dev/gvisor/pkg/tcpip/stack"
+	"gvisor.dev/gvisor/pkg/tcpip/transport/icmp"
+	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
+	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
+)
+
+const (
+	gatewayIP       = "192.168.127.1"
+	gatewayMAC      = "5a:94:ef:e4:0c:dd"
+	subnet          = "192.168.127.0/24"
+	dnsName         = "gateway.hyperv-connect.test."
+	mtu             = 1500
+	nicID           = 1
+	shutdownTimeout = 15 * time.Second
+)
+
+type bufferedConn struct {
+	net.Conn
+	reader *bufio.Reader
+}
+
+func (c *bufferedConn) Read(p []byte) (int, error) {
+	return c.reader.Read(p)
+}
+
+// networkRuntime owns the networking resources associated
+// with one authorized VM transport connection.
+type networkRuntime struct {
+	lifecycle     *lifecycle.Runtime
+	stack         *stack.Stack
+	networkSwitch *tap.Switch
+
+	closers []func(context.Context)
+	workers sync.WaitGroup
+}
+
+func newNetworkRuntime(
+	parent context.Context,
+	p policy.Policy,
+	enableLocalTest bool,
+	enableLocalRelay bool,
+) (*networkRuntime, error) {
+	r := &networkRuntime{
+		lifecycle: lifecycle.New(parent),
+	}
+
+	if err := r.createNetwork(
+		p,
+		enableLocalTest,
+		enableLocalRelay,
+	); err != nil {
+		return r, err
+	}
+
+	if err := r.startServices(); err != nil {
+		return r, err
+	}
+
+	return r, nil
+}
+
+func (r *networkRuntime) createNetwork(
+	p policy.Policy,
+	enableLocalTest bool,
+	enableLocalRelay bool,
+) error {
+	endpoint, err := tap.NewLinkEndpoint(
+		false, mtu, gatewayMAC, gatewayIP, nil,
+	)
+	if err != nil {
+		return err
+	}
+
+	r.networkSwitch = tap.NewSwitch(false)
+
+	endpoint.Connect(r.networkSwitch)
+	r.networkSwitch.Connect(endpoint)
+
+	r.stack = stack.New(stack.Options{
+		NetworkProtocols: []stack.NetworkProtocolFactory{
+			ipv4.NewProtocol,
+			arp.NewProtocol,
+		},
+		TransportProtocols: []stack.TransportProtocolFactory{
+			tcp.NewProtocol,
+			udp.NewProtocol,
+			icmp.NewProtocol4,
+		},
+	})
+
+	if err := r.stack.CreateNIC(nicID, endpoint); err != nil {
+		return fmt.Errorf("create NIC: %s", err)
+	}
+
+	address := tcpip.AddrFrom4Slice(
+		net.ParseIP(gatewayIP).To4(),
+	)
+
+	if err := r.stack.AddProtocolAddress(
+		nicID,
+		tcpip.ProtocolAddress{
+			Protocol:          ipv4.ProtocolNumber,
+			AddressWithPrefix: address.WithPrefix(),
+		},
+		stack.AddressProperties{},
+	); err != nil {
+		return fmt.Errorf("add address: %s", err)
+	}
+
+	_, ipNet, err := net.ParseCIDR(subnet)
+	if err != nil {
+		return err
+	}
+
+	network, err := tcpip.NewSubnet(
+		tcpip.AddrFromSlice(ipNet.IP),
+		tcpip.MaskFromBytes(ipNet.Mask),
+	)
+	if err != nil {
+		return fmt.Errorf("create subnet: %s", err)
+	}
+
+	r.stack.SetRouteTable([]tcpip.Route{
+		{
+			Destination: network,
+			NIC:         nicID,
+		},
+	})
+
+	registerTCPHandler(
+		r.stack,
+		r.lifecycle,
+		p,
+		enableLocalTest,
+		enableLocalRelay,
+	)
+
+	return nil
+}
+
+func virtualAddress(port uint16) tcpip.FullAddress {
+	return tcpip.FullAddress{
+		NIC:  nicID,
+		Addr: tcpip.AddrFrom4Slice(net.ParseIP(gatewayIP).To4()),
+		Port: port,
+	}
+}
+
+// startWorker registers a service worker before starting it.
+func (r *networkRuntime) startWorker(fn func()) {
+	r.workers.Add(1)
+
+	go func() {
+		defer r.workers.Done()
+		fn()
+	}()
+}
+
+func (r *networkRuntime) startServices() error {
+	httpListener, err := gonet.ListenTCP(
+		r.stack, virtualAddress(8080), ipv4.ProtocolNumber,
+	)
+	if err != nil {
+		return err
+	}
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
+		log.Printf("HTTP request from %s", req.RemoteAddr)
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprintln(w, "PASS: native TCP networking")
+	})
+
+	httpServer := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       5 * time.Second,
+		WriteTimeout:      5 * time.Second,
+		BaseContext: func(net.Listener) context.Context {
+			return r.lifecycle.Context()
+		},
+	}
+
+	r.closers = append(r.closers, func(ctx context.Context) {
+		if err := httpServer.Shutdown(ctx); err != nil {
+			_ = httpServer.Close()
+		}
+
+		_ = httpListener.Close()
+	})
+
+	r.startWorker(func() {
+		log.Printf("HTTP service: %s:8080", gatewayIP)
+		log.Printf(
+			"HTTP service ended: %v",
+			httpServer.Serve(httpListener),
+		)
+	})
+
+	udpAddress := virtualAddress(9000)
+
+	udpConn, err := gonet.DialUDP(
+		r.stack, &udpAddress, nil, ipv4.ProtocolNumber,
+	)
+	if err != nil {
+		return err
+	}
+
+	r.closers = append(r.closers, func(context.Context) {
+		_ = udpConn.Close()
+	})
+
+	r.startWorker(func() {
+		log.Printf("UDP service: %s:9000", gatewayIP)
+
+		buffer := make([]byte, 2048)
+
+		for {
+			n, remote, err := udpConn.ReadFrom(buffer)
+			if err != nil {
+				log.Printf("UDP service ended: %v", err)
+				return
+			}
+
+			log.Printf("UDP request from %s", remote)
+
+			if _, err := udpConn.WriteTo(
+				buffer[:n],
+				remote,
+			); err != nil {
+				log.Printf("UDP response failed: %v", err)
+			}
+		}
+	})
+
+	return r.startDNS()
+}
+
+func (r *networkRuntime) startDNS() error {
+	address := virtualAddress(53)
+
+	udpConn, err := gonet.DialUDP(
+		r.stack, &address, nil, ipv4.ProtocolNumber,
+	)
+	if err != nil {
+		return err
+	}
+
+	tcpListener, err := gonet.ListenTCP(
+		r.stack, address, ipv4.ProtocolNumber,
+	)
+	if err != nil {
+		_ = udpConn.Close()
+		return err
+	}
+
+	handler := dns.HandlerFunc(func(
+		w dns.ResponseWriter,
+		req *dns.Msg,
+	) {
+		response := new(dns.Msg)
+		response.SetReply(req)
+		response.Authoritative = true
+		response.RecursionAvailable = false
+
+		if len(req.Question) != 1 {
+			response.Rcode = dns.RcodeFormatError
+		} else {
+			q := req.Question[0]
+
+			log.Printf(
+				"DNS query: %s type=%d",
+				q.Name,
+				q.Qtype,
+			)
+
+			if q.Qclass != dns.ClassINET {
+				response.Rcode = dns.RcodeRefused
+			} else if dns.CanonicalName(q.Name) != dnsName {
+				response.Rcode = dns.RcodeNameError
+			} else if q.Qtype == dns.TypeA {
+				response.Answer = append(
+					response.Answer,
+					&dns.A{
+						Hdr: dns.RR_Header{
+							Name:   q.Name,
+							Rrtype: dns.TypeA,
+							Class:  dns.ClassINET,
+							Ttl:    60,
+						},
+						A: net.ParseIP(gatewayIP).To4(),
+					},
+				)
+			}
+		}
+
+		if err := w.WriteMsg(response); err != nil {
+			log.Printf("DNS response failed: %v", err)
+		}
+	})
+
+	udpServer := &dns.Server{
+		PacketConn: udpConn,
+		Handler:    handler,
+	}
+
+	tcpServer := &dns.Server{
+		Listener: tcpListener,
+		Handler:  handler,
+	}
+
+	r.startDNSServer(
+		"UDP",
+		udpServer,
+		func() { _ = udpConn.Close() },
+	)
+
+	r.startDNSServer(
+		"TCP",
+		tcpServer,
+		func() { _ = tcpListener.Close() },
+	)
+
+	return nil
+}
+
+// startDNSServer synchronizes service startup with shutdown.
+// Shutdown must not race with ActivateAndServe initialization.
+func (r *networkRuntime) startDNSServer(
+	protocol string,
+	server *dns.Server,
+	closeSocket func(),
+) {
+	started := make(chan struct{})
+	done := make(chan struct{})
+
+	server.NotifyStartedFunc = func() {
+		close(started)
+	}
+
+	r.closers = append(r.closers, func(ctx context.Context) {
+		select {
+		case <-started:
+			_ = server.ShutdownContext(ctx)
+
+		case <-done:
+
+		case <-ctx.Done():
+		}
+
+		closeSocket()
+	})
+
+	r.startWorker(func() {
+		defer close(done)
+
+		log.Printf(
+			"DNS %s service: %s:53",
+			protocol,
+			gatewayIP,
+		)
+
+		log.Printf(
+			"DNS %s ended: %v",
+			protocol,
+			server.ActivateAndServe(),
+		)
+	})
+}
+
+// Serve handles the transport associated with this runtime.
+func (r *networkRuntime) Serve(conn net.Conn) error {
+	reader := bufio.NewReader(conn)
+
+	stop := context.AfterFunc(
+		r.lifecycle.Context(),
+		func() {
+			_ = conn.Close()
+		},
+	)
+	defer stop()
+
+	if err := conn.SetDeadline(
+		time.Now().Add(10 * time.Second),
+	); err != nil {
+		return err
+	}
+
+	req, err := http.ReadRequest(reader)
+	if err != nil {
+		return err
+	}
+
+	if req.Method != http.MethodPost ||
+		req.URL.Path != "/connect" ||
+		req.ContentLength != 0 ||
+		len(req.TransferEncoding) != 0 {
+		return fmt.Errorf("invalid connection request")
+	}
+
+	defer req.Body.Close()
+
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		return err
+	}
+
+	log.Println("Ethernet transport established")
+
+	return r.networkSwitch.Accept(
+		r.lifecycle.Context(),
+		&bufferedConn{
+			Conn:   conn,
+			reader: reader,
+		},
+		types.HyperKitProtocol,
+	)
+}
+
+// Shutdown stops admission, cancels sessions and services,
+// and destroys the network stack.
+//
+// A failed shutdown must be treated as fatal by the caller.
+// The runtime must not be reused.
+func (r *networkRuntime) Shutdown(conn net.Conn) error {
+	log.Printf(
+		"VM runtime stopping: active_handlers=%d",
+		r.lifecycle.Active(),
+	)
+
+	r.lifecycle.Stop()
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		shutdownTimeout,
+	)
+	defer cancel()
+
+	done := make(chan error, 1)
+
+	go func() {
+		_ = conn.Close()
+
+		for i := len(r.closers) - 1; i >= 0; i-- {
+			r.closers[i](ctx)
+		}
+
+		if err := r.lifecycle.Wait(ctx); err != nil {
+			done <- fmt.Errorf(
+				"handler shutdown: %w",
+				err,
+			)
+			return
+		}
+
+		r.workers.Wait()
+
+		log.Println("VM runtime handlers and service workers drained")
+
+		if r.stack != nil {
+			r.stack.Destroy()
+		}
+
+		done <- nil
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			return err
+		}
+
+		log.Println("VM runtime stopped")
+		return nil
+
+	case <-ctx.Done():
+		return fmt.Errorf(
+			"runtime shutdown deadline exceeded: %w",
+			ctx.Err(),
+		)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"controlled-connectivity/internal/echo"
+	"controlled-connectivity/internal/lifecycle"
 	"controlled-connectivity/internal/policy"
 	"controlled-connectivity/internal/session"
 
@@ -25,6 +26,7 @@ const (
 
 func registerTCPHandler(
 	s *stack.Stack,
+	runtime *lifecycle.Runtime,
 	p policy.Policy,
 	enableLocalTest bool,
 	enableLocalRelay bool,
@@ -43,6 +45,15 @@ func registerTCPHandler(
 		0,
 		maxInFlight,
 		func(request *tcp.ForwarderRequest) {
+			parent, releaseHandler, err := runtime.Acquire()
+			if err != nil {
+				request.Complete(false)
+				log.Printf("TCP handler rejected: %v", err)
+				return
+			}
+
+			defer releaseHandler()
+
 			id := request.ID()
 
 			destination := netip.AddrPortFrom(
@@ -78,9 +89,7 @@ func registerTCPHandler(
 				return
 			}
 
-			ctx, release, err := sessions.Acquire(
-				context.Background(),
-			)
+			ctx, release, err := sessions.Acquire(parent)
 			if err != nil {
 				log.Printf(
 					"TCP session rejected: destination=%s error=%v",
@@ -88,6 +97,13 @@ func registerTCPHandler(
 					err,
 				)
 				request.Complete(true)
+				return
+			}
+
+			defer release()
+
+			if ctx.Err() != nil {
+				request.Complete(false)
 				return
 			}
 
@@ -99,31 +115,40 @@ func registerTCPHandler(
 					"TCP endpoint creation failed: %v",
 					endpointErr,
 				)
-				request.Complete(true)
-				release()
+				request.Complete(ctx.Err() == nil)
 				return
 			}
 
 			conn := gonet.NewTCPConn(&queue, endpoint)
+			defer conn.Close()
 
 			deadline, _ := ctx.Deadline()
 
 			if err := conn.SetDeadline(deadline); err != nil {
 				log.Printf("TCP deadline failed: %v", err)
-				conn.Close()
-				request.Complete(true)
-				release()
+				request.Complete(ctx.Err() == nil)
 				return
 			}
 
 			if ctx.Err() != nil {
-				conn.Close()
-				request.Complete(true)
-				release()
+				request.Complete(false)
 				return
 			}
 
 			request.Complete(false)
+
+			cleanupDone := make(chan struct{})
+
+			stop := context.AfterFunc(ctx, func() {
+				defer close(cleanupDone)
+				_ = conn.Close()
+			})
+
+			defer func() {
+				if !stop() {
+					<-cleanupDone
+				}
+			}()
 
 			mode := "local echo test"
 			if enableLocalRelay {
@@ -136,47 +161,41 @@ func registerTCPHandler(
 				mode,
 			)
 
-			go func() {
-				defer release()
-				defer conn.Close()
+			log.Printf(
+				"TCP session started: destination=%s mode=%s active=%d/%d",
+				destination,
+				mode,
+				sessions.Active(),
+				sessions.Capacity(),
+			)
 
-				stop := context.AfterFunc(ctx, func() {
-					conn.Close()
-				})
-				defer stop()
-
-				log.Printf(
-					"TCP session started: destination=%s mode=%s active=%d/%d",
-					destination,
-					mode,
-					sessions.Active(),
-					sessions.Capacity(),
-				)
-
-				if enableLocalRelay {
-					result, err := serveLocalRelay(ctx, conn)
-
-					log.Printf(
-						"TCP local relay ended: destination=%s "+
-							"guest_to_target=%d target_to_guest=%d error=%v",
-						destination,
-						result.LeftToRight,
-						result.RightToLeft,
-						err,
-					)
-
-					return
-				}
-
-				n, err := echo.Serve(ctx, conn, maxTestBytes)
+			if enableLocalRelay {
+				result, err := serveLocalRelay(ctx, conn)
 
 				log.Printf(
-					"TCP local test ended: destination=%s bytes=%d error=%v",
+					"TCP local relay ended: destination=%s "+
+						"guest_to_target=%d target_to_guest=%d "+
+						"error=%v context_error=%v",
 					destination,
-					n,
+					result.LeftToRight,
+					result.RightToLeft,
 					err,
+					ctx.Err(),
 				)
-			}()
+
+				return
+			}
+
+			n, err := echo.Serve(ctx, conn, maxTestBytes)
+
+			log.Printf(
+				"TCP local test ended: destination=%s "+
+					"bytes=%d error=%v context_error=%v",
+				destination,
+				n,
+				err,
+				ctx.Err(),
+			)
 		},
 	)
 

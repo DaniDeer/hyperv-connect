@@ -435,6 +435,82 @@ stack without implementing a custom network stack.
 
 External forwarding remains disabled.
 
+#### Stage 6 – VM network runtime lifecycle
+
+Validated on 2026-12-03.
+
+The host networking implementation was restructured to
+associate an independent network runtime with each
+authorized VM transport connection.
+
+Each runtime owns its network stack, TAP switch, internal
+services, session manager, and transport context.
+
+TCP sessions derive their contexts from the runtime context.
+
+An independent lifecycle package coordinates handler
+admission, cancellation, and resource cleanup.
+
+Automated validation demonstrated:
+
+- Runtime context cancellation propagation.
+- Admission rejection during shutdown.
+- Explicit handler release before shutdown completion.
+- Concurrent handler admission and shutdown.
+- Independent runtime state after reconnection.
+- Parent context cancellation.
+
+All internal package tests passed with the Go race detector.
+
+The Windows AMD64 host build completed successfully.
+
+Runtime validation covered three consecutive authorized
+VM transport connections within the same host process.
+
+Results:
+
+- Successful runtime and internal service initialization.
+- Existing ten-second TCP session timeout retained.
+- Controlled shutdown without active TCP handlers.
+- Independent network runtime initialization after reconnect.
+- Persistent guest TAP configuration retained.
+- HTTP and TCP relay connectivity restored.
+- Cancellation of an active TCP relay session following
+  VM transport disconnection.
+- Successful handler and registered service worker cleanup.
+- Successful gVisor stack destruction.
+- Successful reconnection following active session cancellation.
+- No Windows host process restart required.
+
+The active relay session was canceled approximately three
+seconds after establishment, before the existing ten-second
+session deadline.
+
+The runtime reported one active handler at shutdown and
+the relay reported context cancellation.
+
+All shutdown completion messages were recorded within the
+same second as the transport disconnection.
+
+The subsequent runtime successfully processed a new TCP
+relay session without inheriting the previous runtime's
+active session state.
+
+The experimental runtime shutdown budget is 15 seconds.
+
+A failed shutdown prevents the host from accepting another
+transport connection by terminating the host process.
+
+The results establish controlled runtime recovery for the
+tested established TCP relay session.
+
+Cancellation of multiple simultaneous sessions, blocked
+endpoint creation, late-starting forwarder handlers, blocked
+writes, and explicit shutdown failure handling remain open
+evaluation points.
+
+External forwarding remains disabled.
+
 #### Security boundaries and limitations
 
 The bounded local TCP echo service operates entirely inside
@@ -470,10 +546,12 @@ Remaining evaluation:
 - Automated integrated Hyper-V data-path tests.
 - Concurrent integrated relay sessions under load.
 - Cancellation during blocked writes.
-- Integrated gVisor relay cancellation.
+- Cancellation of multiple simultaneous gVisor relay sessions.
 - Explicit relay deadline and transfer failure validation.
 - Cancellation during TCP endpoint creation.
-- VM disconnection propagation into session contexts.
+- Synchronization of late-starting forwarder handlers.
+- Runtime shutdown failure handling.
+- Host process shutdown and operating system signal handling.
 - Session termination reason logging.
 - Sustained throughput and resource consumption benchmarking.
 - Production connection lifecycle and resource management.
@@ -508,6 +586,15 @@ the existing experimental session limits.
 Automatic transport recovery and persistent guest network
 configuration were demonstrated following a host process
 restart.
+
+Independent network runtimes additionally demonstrated
+controlled session cancellation, resource cleanup, and
+connectivity recovery following guest transport disconnection
+without restarting the Windows host process.
+
+The runtime lifecycle remains experimental, particularly
+for concurrent session cancellation and endpoint creation
+during shutdown.
 
 The experiments have not yet demonstrated authorized
 external connectivity, host network policy compliance,

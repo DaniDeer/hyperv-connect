@@ -671,3 +671,238 @@ They do not constitute production readiness or a final
 architecture decision.
 
 External forwarding remains disabled.
+
+## Stage 6: VM network runtime lifecycle
+
+Date: 2026-12-03
+
+### Motivation
+
+The previous implementation retained a shared network stack
+and independent TCP session contexts across VM transport
+connections.
+
+Transport disconnection did not directly cancel established
+TCP sessions.
+
+The network runtime lifecycle was introduced to associate
+network resources and TCP sessions with a specific authorized
+VM transport connection.
+
+### Implementation
+
+Each authorized VM transport connection receives an
+independent network runtime.
+
+The runtime owns:
+
+- Transport context.
+- TAP switch.
+- gVisor network stack.
+- TCP session manager.
+- Internal HTTP service.
+- Internal UDP service.
+- Internal DNS services over UDP and TCP.
+
+The Hyper-V listener and VM authorization remain associated
+with the host process.
+
+The host continues to process one authorized VM transport
+connection at a time.
+
+### Runtime admission and cancellation
+
+The independent lifecycle package coordinates handler
+admission, context cancellation, and resource cleanup.
+
+TCP handlers are admitted before endpoint creation and
+released after connection cleanup and session release.
+
+TCP session contexts are derived from the runtime context.
+
+Stopping the runtime prevents new handler admission and
+cancels its derived session contexts.
+
+The existing session manager, destination policy, bounded
+echo handler, and streaming relay are retained.
+
+### Shutdown sequence
+
+The controlled runtime shutdown performs the following steps:
+
+1. Stop new handler admission.
+2. Cancel the runtime context.
+3. Close the transport connection.
+4. Shut down internal network services.
+5. Wait for admitted TCP handlers to release resources.
+6. Wait for registered service workers to terminate.
+7. Destroy the gVisor network stack.
+8. Return to the Hyper-V connection acceptance loop.
+
+The experimental runtime shutdown budget is 15 seconds.
+
+A failed runtime shutdown is treated as fatal rather than
+allowing a new runtime to start with potentially incomplete
+cleanup.
+
+The existing TCP session deadline remains ten seconds.
+
+### Automated validation
+
+The lifecycle package was validated through four automated
+tests:
+
+- Runtime shutdown and explicit handler release.
+- Concurrent handler admission and shutdown.
+- Independent runtime reconnection.
+- Parent context cancellation.
+
+Additional assertions verified:
+
+- Cancellation propagation.
+- Admission rejection after shutdown begins.
+- Shutdown wait deadlines.
+- Idempotent stop and release operations.
+- Independent handler state across runtimes.
+
+The concurrent admission test used 100 iterations with
+32 competing workers per iteration.
+
+All internal package tests passed with the Go race detector:
+
+    go test -race -count=1 ./internal/...
+
+The Windows AMD64 host build completed successfully.
+
+### Host configuration
+
+Build the Windows host binary from the experiment directory:
+
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+        go build -trimpath \
+        -o dist/controlled-connectivity-runtime-host.exe \
+        ./cmd/host
+
+Start the host in local relay test mode:
+
+    .\controlled-connectivity-runtime-host.exe `
+        -vm-id $vmId `
+        -allow-tcp "192.168.127.1:9443" `
+        -enable-local-relay-test
+
+The existing persistent TAP interface and patched
+gvforwarder configuration remain unchanged.
+
+### Runtime acceptance
+
+The runtime lifecycle was validated using three consecutive
+authorized VM transport connections within the same
+Windows host process.
+
+| Test | Result |
+| --- | --- |
+| Independent runtime initialization | PASS |
+| Internal service startup | PASS |
+| Integrated TCP relay | PASS |
+| Existing session timeout | PASS |
+| Transport disconnect detection | PASS |
+| Shutdown without active TCP sessions | PASS |
+| Independent runtime reconnection | PASS |
+| Persistent TAP configuration | PASS |
+| HTTP connectivity recovery | PASS |
+| Relay connectivity recovery | PASS |
+| Disconnect with an active TCP handler | PASS |
+| Runtime context cancellation propagation | PASS |
+| Active relay handler cleanup | PASS |
+| Internal service shutdown | PASS |
+| gVisor stack destruction | PASS |
+| Recovery after active session cancellation | PASS |
+| Host process remains running | PASS |
+
+### Runtime 1: Session timeout and shutdown
+
+The first runtime established a TCP relay session.
+
+The existing ten-second session timeout terminated the
+session before the guest transport was disconnected.
+
+The runtime subsequently shut down with zero active handlers.
+
+All internal service workers terminated and stack destruction
+completed successfully.
+
+The Windows host returned to the connection acceptance loop.
+
+### Runtime 2: Active session cancellation
+
+The second runtime restored HTTP and TCP relay connectivity
+without guest network reconfiguration.
+
+The guest transport was deliberately disconnected approximately
+three seconds after establishing an active TCP relay session.
+
+The runtime reported one active handler when shutdown began.
+
+The active session terminated with both its relay error and
+context error reporting context cancellation.
+
+The host recorded the following shutdown sequence:
+
+    VM runtime stopping: active_handlers=1
+    TCP local relay ended: ... error=context canceled context_error=context canceled
+    VM runtime handlers and service workers drained
+    VM runtime stopped
+    VM runtime cleanup completed: runtime=2
+    Waiting for authorized VM...
+
+Cancellation occurred before the existing ten-second
+session deadline.
+
+All shutdown completion messages were recorded within the
+same second as the transport disconnection.
+
+No precise shutdown duration benchmark was performed.
+
+### Runtime 3: Recovery after cancellation
+
+A third independent runtime was established without restarting
+the Windows host process.
+
+All internal services were initialized again.
+
+The subsequent TCP relay session started with one of eight
+session slots occupied.
+
+The session successfully transferred 24 bytes in each
+direction and terminated with no relay or context error.
+
+This validates reconnection and local TCP connectivity recovery
+following cancellation of an established relay session.
+
+### Validated host binary
+
+- Platform: Windows AMD64.
+- Binary: `controlled-connectivity-runtime-host.exe`.
+- Build SHA256:
+  `68aac64bc01d68d47943be88f7e1bcb7c6cd32df3f6b8f2f3fad45a9bc6072d7`
+
+### Remaining limitations
+
+- Simultaneous cancellation of multiple active relay sessions.
+- Cancellation during blocked write operations.
+- Cancellation during TCP endpoint creation.
+- Synchronization of late-starting gVisor forwarder handlers.
+- Explicit runtime shutdown failure validation.
+- Precise shutdown duration and resource consumption benchmarks.
+- Host process shutdown through operating system signals.
+- Concurrent multi-VM isolation.
+- Production service lifecycle integration.
+- Authorized external network connectivity.
+
+The runtime lifecycle has been validated for an established
+single active TCP relay session.
+
+The results do not guarantee bounded cleanup for every
+possible gVisor endpoint creation or shutdown condition.
+
+External forwarding remains disabled.
