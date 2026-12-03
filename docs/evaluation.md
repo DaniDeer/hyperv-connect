@@ -101,7 +101,7 @@ The transport is suitable for further networking evaluation.
 Negative authorization tests, transparent networking, and
 multi-VM isolation remain pending.
 
-[Experiment source and documentation](../experiments/hvsock-transport/README.md)
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/hvsock-transport/README.md)
 
 ### Native TAP Networking
 
@@ -124,7 +124,7 @@ No firewall, VPN configuration, or host routing changes were required.
 TCP, UDP, DNS, external connectivity, and multi-VM isolation
 remain pending.
 
-[Experiment source and documentation](../experiments/tap-networking/README.md)
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/tap-networking/README.md)
 
 ### Virtual Networking
 
@@ -151,7 +151,7 @@ External connectivity, network policy enforcement, Docker
 compatibility, automatic reconnection, and multi-VM isolation
 remain pending.
 
-[Experiment source and documentation](../experiments/virtual-networking/README.md)
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/virtual-networking/README.md)
 
 ### Controlled Connectivity
 
@@ -228,7 +228,7 @@ Remaining evaluation:
 - Automatic reconnection and multi-VM isolation.
 - Docker and development tool compatibility.
 
-[Experiment source and documentation](../experiments/controlled-connectivity/README.md)
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/README.md)
 
 ### Preliminary Assessment
 
