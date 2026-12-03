@@ -126,6 +126,33 @@ remain pending.
 
 [Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/tree/main/experiments/tap-networking)
 
+### Virtual Networking
+
+Status: Validated on 2026-12-03.
+
+Existing gvisor-tap-vsock and gVisor components were successfully
+integrated into an isolated virtual network.
+
+Results:
+
+- Native Linux TAP interface with unmodified gvforwarder.
+- Successful ARP, IPv4, ICMP, TCP, and UDP communication.
+- Successful DNS resolution over UDP and TCP.
+- Native system resolver integration.
+- Transparent HTTP access using a hostname.
+- No application-specific connector configuration.
+- No external network or DNS forwarding.
+
+The experiment confirms that existing networking components
+can be selectively integrated without implementing a custom
+network stack.
+
+External connectivity, network policy enforcement, Docker
+compatibility, automatic reconnection, and multi-VM isolation
+remain pending.
+
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/tree/main/experiments/virtual-networking)
+
 ### Preliminary Assessment
 
 gvisor-tap-vsock is a promising candidate for reuse.

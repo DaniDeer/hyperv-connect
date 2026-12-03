@@ -13,6 +13,7 @@ own dependencies.
 
 - [Hyper-V Socket Transport](hvsock-transport/README.md)
 - [Native TAP Networking](tap-networking/README.md)
+- [Virtual Networking](virtual-networking/README.md)
 
 Only source code and sanitized results are committed.
 Generated binaries and environment-specific data are excluded.
