@@ -35,6 +35,15 @@
   - [ ] Evaluate external DNS and UDP requirements
   - [ ] Evaluate persistent guest network configuration
   - [ ] Evaluate connection lifecycle and resource limits
+    - [x] Implement independent session management
+    - [x] Validate concurrent session capacity
+    - [x] Validate session timeout and slot reuse
+    - [x] Validate echo payload processing limit
+    - [ ] Validate graceful TCP shutdown
+    - [ ] Evaluate endpoint creation cancellation
+    - [ ] Propagate VM disconnection into session contexts
+    - [ ] Improve session termination logging
+    - [ ] Automate integrated data-path tests
   - [ ] Evaluate automatic reconnection
   - [ ] Evaluate multi-VM isolation
   - [ ] Evaluate Docker and development tool compatibility

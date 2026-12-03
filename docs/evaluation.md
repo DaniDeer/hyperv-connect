@@ -200,6 +200,35 @@ Reference commit: `a548029`.
 Automated policy tests passed with the Go race detector.
 Windows AMD64 cross-compilation succeeded.
 
+#### Stage 3a – Session lifecycle and resource management
+
+Validated on 2026-12-03.
+
+Results:
+
+- Independent session manager without additional dependencies.
+- Maximum of eight reserved TCP test sessions.
+- Rejection of a ninth concurrent connection.
+- Termination of established idle sessions after ten seconds.
+- Successful session slot reuse after termination.
+- Enforcement of a 64 KiB echo processing limit.
+- Successful audit-mode regression.
+- Automated policy and session tests with the race detector.
+
+The payload boundary tests demonstrated complete echo
+delivery for 32 KiB and 64 KiB inputs.
+
+For a 128 KiB input, the host processed 64 KiB while the
+guest received only 24420 bytes. Graceful shutdown under
+excess input remains an open evaluation point.
+
+Cancellation during endpoint creation, VM disconnection
+propagation, termination reason logging, and integrated
+data-path tests remain pending.
+
+The resource limits apply to the isolated TCP test handler.
+No external forwarding has been introduced.
+
 #### Security boundaries and limitations
 
 The local TCP echo service operates entirely inside

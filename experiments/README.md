@@ -25,7 +25,8 @@ own dependencies.
 | TCP policy auditing | 6/6 manual tests passed |
 | Isolated TCP policy enforcement | 9/9 manual tests passed |
 | Authorized host-side TCP relay | Pending |
-| Reliability and lifecycle evaluation | Pending |
+| Session lifecycle and resource limits | Partially validated |
+| Graceful shutdown and lifecycle integration | Pending |
 
 ## Evaluation Boundaries
 

@@ -118,3 +118,91 @@ The transferred Windows binary was verified using SHA256.
 
 External connectivity and corporate network integration
 are outside the scope of this validation.
+
+## Stage 3a: Session lifecycle and resource management
+
+The TCP handler integrates an independent session manager
+to bound resource consumption in the isolated local test
+data path.
+
+### Resource limits
+
+| Resource | Limit |
+| --- | --- |
+| Pending TCP requests | 32 |
+| Reserved test sessions | 8 |
+| Session deadline | 10 seconds |
+| Echo payload per connection | 64 KiB |
+
+Policy evaluation occurs before session allocation.
+
+Session slots are released after handler cleanup.
+Release operations are idempotent and concurrency-safe.
+
+### Automated validation
+
+The session manager tests cover:
+
+- Invalid configuration.
+- Session capacity.
+- Idempotent release.
+- Session deadlines.
+- Parent context cancellation.
+- Canceled acquisitions.
+- Concurrent release.
+
+All policy and session manager tests passed with the
+Go race detector enabled.
+
+Windows AMD64 cross-compilation and SHA256 verification
+of the transferred binary succeeded.
+
+### Runtime validation
+
+Date: 2026-12-03
+
+| Test | Result |
+| --- | --- |
+| Basic TCP payload echo | PASS |
+| Eight concurrent sessions | PASS |
+| Ninth session rejection | PASS |
+| Session slot reuse | PASS |
+| Session timeout | PASS |
+| Payload processing limit | PASS with limitation |
+| Policy DENY regression | Host-side confirmed |
+| Audit mode regression | PASS |
+| HTTP, UDP and DNS regression | Host-side confirmed |
+
+Guest-side responses for the DENY and internal service
+regression tests were not captured in this checkpoint.
+
+### Payload boundary observations
+
+| Input bytes | Host echo bytes | Guest received bytes |
+| --- | --- | --- |
+| 32768 | 32768 | 32768 |
+| 65536 | 65536 | 65536 |
+| 131072 | 65536 | 24420 |
+
+The echo processing limit is enforced.
+
+Complete echo delivery was observed for payloads within
+the configured limit. Excess input can result in incomplete
+delivery when the connection is closed.
+
+The precise TCP shutdown mechanism remains unverified.
+
+### Remaining limitations
+
+- Graceful TCP shutdown when input exceeds the payload limit.
+- Cancellation during gVisor endpoint creation.
+- VM disconnection propagation into session contexts.
+- Explicit session termination reason logging.
+- Automated integrated data-path tests.
+- Persistent guest TAP configuration.
+
+The session limits apply to the experimental TCP handler,
+not to all internal network services.
+
+No outgoing Windows network connections are established.
+External forwarding remains disabled.
