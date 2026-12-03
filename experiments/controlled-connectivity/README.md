@@ -308,3 +308,20 @@ behavior, not a relay between independent connections.
 
 Host-side relay integration remains pending.
 External forwarding remains disabled.
+
+### Integrated transport lifecycle
+
+Validated on 2026-12-03.
+
+- Two independent native TCP connection pairs.
+- Four concurrent transfer directions.
+- Byte-exact delivery of 1 MiB per direction.
+- Connection cleanup following session timeout.
+- Explicit session release after connection closure.
+- Successful session capacity recovery.
+- All internal tests passed with the Go race detector.
+
+The connection pairs were operated independently.
+An integrated relay data path has not yet been validated.
+
+External forwarding remains disabled.
