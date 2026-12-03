@@ -55,3 +55,29 @@ See [Technology Evaluation](evaluation.md) for candidates
 and evaluation results.
 
 Significant architecture decisions are recorded in [ADRs](adr/README.md).
+
+## Experimental Architecture
+
+The technology evaluation currently investigates selective
+integration of existing networking components.
+
+The validated isolated configuration consists of:
+
+- Native Linux applications and networking.
+- A native Linux TAP interface.
+- An unmodified gvforwarder.
+- Hyper-V socket transport.
+- Host-side VM identity validation.
+- An isolated gVisor network stack.
+- Internal network services.
+- Destination-based TCP policy enforcement.
+
+The experimental data path does not currently forward
+traffic to external networks.
+
+External connectivity must be evaluated separately
+in an authorized environment and must respect existing
+host and organizational security policies.
+
+This configuration is an evaluation candidate,
+not the selected production architecture.

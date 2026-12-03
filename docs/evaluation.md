@@ -9,10 +9,10 @@ network connectivity for Hyper-V Linux guests.
 
 | Candidate | Approach | Status |
 | --- | --- | --- |
-| Native Hyper-V networking | Windows networking and NAT | Pending |
-| gvisor-tap-vsock | Go-based userspace networking | Pending |
-| wsl-vpnkit | WSL-specific integration reference | Pending |
-| Custom Go connector | Integration of existing components | Pending |
+| Native Hyper-V networking | Windows networking and NAT | Evaluation ongoing |
+| gvisor-tap-vsock | Go-based userspace networking | Partially validated |
+| wsl-vpnkit | WSL-specific integration reference | Reviewed |
+| Custom Go connector | Integration of existing components | Experimental validation ongoing |
 
 ### References
 
@@ -101,7 +101,7 @@ The transport is suitable for further networking evaluation.
 Negative authorization tests, transparent networking, and
 multi-VM isolation remain pending.
 
-[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/tree/main/experiments/hvsock-transport)
+[Experiment source and documentation](../experiments/hvsock-transport/README.md)
 
 ### Native TAP Networking
 
@@ -124,7 +124,7 @@ No firewall, VPN configuration, or host routing changes were required.
 TCP, UDP, DNS, external connectivity, and multi-VM isolation
 remain pending.
 
-[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/tree/main/experiments/tap-networking)
+[Experiment source and documentation](../experiments/tap-networking/README.md)
 
 ### Virtual Networking
 
@@ -151,14 +151,102 @@ External connectivity, network policy enforcement, Docker
 compatibility, automatic reconnection, and multi-VM isolation
 remain pending.
 
-[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/tree/main/experiments/virtual-networking)
+[Experiment source and documentation](../experiments/virtual-networking/README.md)
+
+### Controlled Connectivity
+
+Status: Partially validated on 2026-12-03.
+
+The experiment extends isolated virtual networking with
+explicit destination-based TCP policy decisions.
+
+It reuses the existing Hyper-V socket transport,
+gvforwarder, and gVisor network stack.
+
+#### Stage 1 – TCP policy auditing
+
+Results:
+
+- Exact IPv4 address and TCP port matching.
+- Default-deny behavior.
+- Validation of policy configuration.
+- Rejection of unsupported destination addresses.
+- Explicit ALLOW and DENY audit logging.
+- No external network connections.
+
+All six manual acceptance tests passed.
+
+Reference commit: `ce834a2`.
+
+#### Stage 2 – Isolated TCP policy enforcement
+
+Results:
+
+- Audit mode remains the default.
+- Local TCP test mode requires explicit activation.
+- Policy evaluation occurs before TCP endpoint creation.
+- Successful TCP connection establishment for an allowed
+  destination.
+- Successful bidirectional TCP payload transfer.
+- TCP reset for non-allowed destinations.
+- Default-deny behavior with an empty allowlist.
+- Successful HTTP, UDP, and DNS regression tests.
+- Successful internal DNS resolution over UDP and TCP.
+
+All nine manual acceptance tests passed.
+
+Reference commit: `a548029`.
+
+Automated policy tests passed with the Go race detector.
+Windows AMD64 cross-compilation succeeded.
+
+#### Security boundaries and limitations
+
+The local TCP echo service operates entirely inside
+the isolated gVisor network stack.
+
+The experiment does not establish outgoing Windows
+network connections. External forwarding remains disabled.
+
+The TCP policy applies to forwarded connection requests
+and does not replace the independently configured
+internal HTTP and DNS services.
+
+The results demonstrate experimental policy enforcement
+within the isolated network, not enforcement of Windows
+or organizational network policies.
+
+Remaining evaluation:
+
+- Negative VM authorization tests.
+- Host-side relay validation in an authorized environment.
+- Host and organizational network policy compliance.
+- Automated data-path integration tests.
+- Connection lifecycle and resource management.
+- Persistent guest TAP configuration.
+- External UDP and DNS requirements.
+- Automatic reconnection and multi-VM isolation.
+- Docker and development tool compatibility.
+
+[Experiment source and documentation](../experiments/controlled-connectivity/README.md)
 
 ### Preliminary Assessment
 
-gvisor-tap-vsock is a promising candidate for reuse.
+Selective reuse of gvisor-tap-vsock and gVisor components
+is a promising approach.
 
-Practical validation in an authorized test environment
-is required before selecting the architecture.
+Experimental validation demonstrates that transparent
+guest networking and destination-based TCP policy
+enforcement can be implemented within an isolated
+network without developing a custom network stack.
+
+The experiments have not yet demonstrated external
+connectivity, host network policy compliance, or
+production-ready lifecycle management.
+
+Further practical validation and comparison with
+alternative approaches are required before selecting
+the final architecture.
 
 ## Decision
 

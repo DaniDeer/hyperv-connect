@@ -11,10 +11,37 @@
 ## Phase 2 – Technology Evaluation
 
 - [ ] Review native Hyper-V networking
+  - [x] Validate native Hyper-V socket transport
+  - [x] Validate positive VM identity checks
+  - [ ] Validate rejection of unauthorized VMs
+  - [ ] Complete native networking comparison
 - [ ] Evaluate gvisor-tap-vsock
-- [ ] Review wsl-vpnkit
+  - [x] Review upstream implementation
+  - [x] Validate unmodified Linux gvforwarder
+  - [x] Validate native TAP and Ethernet transport
+  - [x] Validate isolated virtual networking
+  - [x] Validate TCP, UDP, ICMP, and DNS
+  - [x] Validate native system resolver integration
+  - [ ] Evaluate upstream integration alternatives
+- [x] Review wsl-vpnkit
 - [ ] Validate promising approaches
+  - [x] Validate destination-based TCP policy
+  - [x] Validate TCP policy audit mode
+  - [x] Validate isolated TCP policy enforcement
+  - [x] Validate bidirectional TCP payload transfer
+  - [x] Validate internal service regression tests
+  - [ ] Evaluate host-side TCP relay in an authorized environment
+  - [ ] Validate host and organizational policy compliance
+  - [ ] Evaluate external DNS and UDP requirements
+  - [ ] Evaluate persistent guest network configuration
+  - [ ] Evaluate connection lifecycle and resource limits
+  - [ ] Evaluate automatic reconnection
+  - [ ] Evaluate multi-VM isolation
+  - [ ] Evaluate Docker and development tool compatibility
+  - [ ] Evaluate administrative requirements
+  - [ ] Compare implementation complexity and dependencies
 - [ ] Select the simplest viable architecture
+- [ ] Record the architecture decision in an ADR
 
 ## Phase 3 – Core Connectivity
 

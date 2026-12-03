@@ -30,9 +30,29 @@ operating system capabilities over custom implementations.
 The networking architecture has not yet been selected.
 No production-ready implementation is currently available.
 
-Existing solutions, including native Hyper-V networking
-and gvisor-tap-vsock, will be evaluated before introducing
-custom networking components.
+Experimental validation has demonstrated:
+
+- Native Hyper-V socket communication.
+- Positive VM identity validation.
+- Native Linux TAP networking using an unmodified gvforwarder.
+- Isolated networking using existing gVisor components.
+- Native TCP, UDP, ICMP, and DNS communication.
+- Transparent access to internal network services.
+- Destination-based TCP policy enforcement within an
+  isolated experimental network.
+
+External network forwarding remains disabled in the
+controlled connectivity experiment.
+
+External connectivity, host network policy compliance,
+multi-VM isolation, automatic recovery, and application
+compatibility require further evaluation.
+
+Existing technologies remain preferred over custom
+networking components.
+
+See the [experiments](experiments/README.md) and
+[technology evaluation](docs/evaluation.md) for details.
 
 ## Development
 
