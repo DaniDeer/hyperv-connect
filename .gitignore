@@ -12,6 +12,7 @@
 
 # Generated documentation
 /site/
+/.cache/
 
 # Local environment and secrets
 .env

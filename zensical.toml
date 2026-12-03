@@ -1,0 +1,53 @@
+[project]
+site_name = "hyperv-connect"
+site_description = "Lightweight, transparent networking for Hyper-V Linux virtual machines."
+site_url = "https://danideer.github.io/hyperv-connect/"
+repo_url = "https://github.com/DaniDeer/hyperv-connect"
+repo_name = "DaniDeer/hyperv-connect"
+
+docs_dir = "docs"
+site_dir = "site"
+use_directory_urls = true
+
+nav = [
+  { "Home" = "index.md" },
+  { "Architecture" = "architecture.md" },
+  { "Evaluation" = "evaluation.md" },
+  { "Decisions" = "adr/README.md" },
+  { "Roadmap" = "roadmap.md" },
+]
+
+[project.theme]
+language = "en"
+font = false
+
+features = [
+  "navigation.top",
+  "navigation.footer",
+  "content.code.copy",
+]
+
+[project.theme.icon]
+repo = "fontawesome/brands/github"
+logo = "lucide/network"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/monitor"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "indigo"
+accent = "indigo"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "indigo"
+accent = "indigo"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
