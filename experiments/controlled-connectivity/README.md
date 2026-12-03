@@ -278,3 +278,33 @@ propagation, and termination reason logging remain open.
 
 No host-side relay has been implemented.
 External forwarding remains disabled.
+
+## Stage 3c: Native TCP transport evaluation
+
+Date: 2026-12-03
+
+Native TCP transport primitives were evaluated using
+isolated loopback connections in Codespaces.
+
+### Validated capabilities
+
+- TCP half-close and subsequent response delivery.
+- Read termination following context cancellation.
+- Write termination following context cancellation.
+- Concurrent bidirectional TCP data transfer.
+- Byte-exact delivery of 1 MiB in each direction.
+- Existing echo, policy, and session regression tests.
+- Successful execution with the Go race detector.
+
+### Evaluation boundaries
+
+The tests use native TCP loopback connections only.
+
+Cancellation tests do not deterministically establish
+that an operation was blocked before cancellation.
+
+The bidirectional transfer test validates native TCP
+behavior, not a relay between independent connections.
+
+Host-side relay integration remains pending.
+External forwarding remains disabled.

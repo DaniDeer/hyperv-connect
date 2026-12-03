@@ -260,6 +260,23 @@ remain lifecycle considerations.
 
 External forwarding remains disabled.
 
+#### Stage 3c – Native TCP transport evaluation
+
+Validated on 2026-12-03 using isolated loopback tests.
+
+Native TCP supports concurrent bidirectional transfer,
+half-close, and cancellation through connection closure.
+
+Byte-exact delivery of 1 MiB in each direction was
+confirmed with the Go race detector enabled.
+
+These results establish native TCP transport capabilities.
+They do not yet establish integrated relay behavior
+or deterministic cancellation under blocked load.
+
+Host-side relay evaluation remains pending.
+External forwarding remains disabled.
+
 #### Security boundaries and limitations
 
 The local TCP echo service operates entirely inside
