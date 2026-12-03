@@ -5,8 +5,8 @@
 - [x] Repository and licensing
 - [x] Reproducible development environment
 - [x] Project documentation
-- [ ] CI and quality gates
-- [ ] Repository protection
+- [x] CI and quality gates
+- [x] Repository protection
 
 ## Phase 2 – Technology Evaluation
 

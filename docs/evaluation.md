@@ -44,7 +44,49 @@ network connectivity for Hyper-V Linux guests.
 
 ## Results
 
-No candidates have been formally evaluated yet.
+### gvisor-tap-vsock
+
+Source revision: `3711fba6d1383bfb3be5d600ae17ea9cd3ffd31b`
+
+Source review confirms:
+
+- Go-based userspace networking.
+- Native Windows Hyper-V socket support.
+- Linux vsock transport.
+- Configurable networking, DNS, DHCP, and port forwarding.
+- YAML configuration and network diagnostics.
+- Optional authentication for guest-facing forwarding APIs.
+
+Open questions:
+
+- VM-specific authentication and authorization.
+- Management and data-plane security boundaries.
+- Multi-VM isolation.
+- Service lifecycle integration.
+- Practical application compatibility.
+- Host network policy enforcement.
+
+Existing components should be preferred over a custom
+network stack.
+
+### wsl-vpnkit
+
+Source revision: `d51457221166a687d807edcdb02b9fc93c4aeb33`
+
+The project reuses gvisor-tap-vsock binaries and provides
+configuration, lifecycle management, and network integration.
+
+Its stdio transport relies on WSL interoperability and
+cannot be directly transferred to regular Hyper-V guests.
+
+The integration approach is a useful reference.
+
+### Preliminary Assessment
+
+gvisor-tap-vsock is a promising candidate for reuse.
+
+Practical validation in an authorized test environment
+is required before selecting the architecture.
 
 ## Decision
 
