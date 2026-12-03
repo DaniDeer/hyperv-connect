@@ -103,6 +103,29 @@ multi-VM isolation remain pending.
 
 [Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/tree/main/experiments/hvsock-transport)
 
+### Native TAP Networking
+
+Status: Validated on 2026-12-03.
+
+An unmodified gvforwarder v0.9.1 connected a native Linux TAP
+interface to an isolated Windows test endpoint.
+
+Results:
+
+- Native Linux network interface.
+- Bidirectional Ethernet frame transport over Hyper-V sockets.
+- Successful ARP resolution and native Linux routing.
+- Successful ICMP communication without application changes.
+- Zero packet loss across four ICMP echo requests.
+- Average round-trip time of 0.819 ms.
+
+No firewall, VPN configuration, or host routing changes were required.
+
+TCP, UDP, DNS, external connectivity, and multi-VM isolation
+remain pending.
+
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/tree/main/experiments/tap-networking)
+
 ### Preliminary Assessment
 
 gvisor-tap-vsock is a promising candidate for reuse.
