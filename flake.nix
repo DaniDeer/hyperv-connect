@@ -59,6 +59,8 @@
           pkgs = mkPkgs system;
         in
         {
+          gvforwarder = pkgs.callPackage ./nix/packages/gvforwarder.nix { };
+
           toolchain = pkgs.buildEnv {
             name = "hyperv-connect-toolchain";
             paths = toolchainPackages pkgs;

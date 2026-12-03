@@ -13,7 +13,7 @@
 - [ ] Review native Hyper-V networking
   - [x] Validate native Hyper-V socket transport
   - [x] Validate positive VM identity checks
-  - [ ] Validate rejection of unauthorized VMs
+  - [x] Validate rejection of unauthorized VMs
   - [ ] Complete native networking comparison
 - [ ] Evaluate gvisor-tap-vsock
   - [x] Review upstream implementation
@@ -22,6 +22,10 @@
   - [x] Validate isolated virtual networking
   - [x] Validate TCP, UDP, ICMP, and DNS
   - [x] Validate native system resolver integration
+  - [x] Identify and resolve TAP persistence limitation
+  - [x] Package patched gvforwarder with Nix
+  - [x] Validate Nix-built gvforwarder under Hyper-V
+  - [ ] Submit TAP persistence patch upstream
   - [ ] Evaluate upstream integration alternatives
 - [x] Review wsl-vpnkit
 - [ ] Validate promising approaches
@@ -34,6 +38,8 @@
   - [ ] Validate host and organizational policy compliance
   - [ ] Evaluate external DNS and UDP requirements
   - [ ] Evaluate persistent guest network configuration
+    - [x] Retain TAP configuration across transport loss
+    - [ ] Validate declarative configuration across guest reboots
   - [ ] Evaluate connection lifecycle and resource limits
     - [x] Implement independent session management
     - [x] Validate concurrent session capacity
@@ -44,8 +50,16 @@
     - [ ] Evaluate endpoint creation cancellation
     - [ ] Propagate VM disconnection into session contexts
     - [ ] Improve session termination logging
+    - [x] Validate native TCP transport primitives
+    - [x] Validate buffered loopback relay
+    - [x] Validate incremental TCP stream processing
+    - [ ] Validate integrated full-duplex relay streaming
+    - [ ] Validate integrated relay cancellation
     - [ ] Automate integrated data-path tests
   - [ ] Evaluate automatic reconnection
+    - [x] Validate recovery after host process restart
+    - [ ] Validate recovery after operating system restarts
+    - [ ] Validate recovery after network and VPN changes
   - [ ] Evaluate multi-VM isolation
   - [ ] Evaluate Docker and development tool compatibility
   - [ ] Evaluate administrative requirements

@@ -34,6 +34,7 @@ globs:
   - SECURITY.md
   - "docs/**/*.md"
   - "experiments/**/*.md"
+  - "patches/**/*.md"
   - ".github/**/*.md"
 
 ignores:

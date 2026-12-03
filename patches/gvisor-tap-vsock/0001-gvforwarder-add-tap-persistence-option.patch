@@ -1,0 +1,28 @@
+--- a/cmd/vm/main_linux.go
++++ b/cmd/vm/main_linux.go
+@@ -33,6 +33,7 @@
+ 	debug            bool
+ 	mtu              int
+ 	tapPreexists     bool
++	tapPersist       bool
+ )
+ 
+ func main() {
+@@ -45,6 +46,7 @@
+ 	flag.BoolVar(&debug, "debug", false, "debug")
+ 	flag.IntVar(&mtu, "mtu", 4000, "mtu")
+ 	flag.BoolVar(&tapPreexists, "preexisting", false, "use preexisting/preconfigured TAP interface")
++	flag.BoolVar(&tapPersist, "persist", false, "keep TAP interface after connection closure")
+ 	flag.Parse()
+ 
+ 	if version.ShowVersion() {
+@@ -94,7 +96,8 @@
+ 	tap, err := water.New(water.Config{
+ 		DeviceType: water.TAP,
+ 		PlatformSpecificParams: water.PlatformSpecificParams{
+-			Name: iface,
++			Name:    iface,
++			Persist: tapPersist,
+ 		},
+ 	})
+ 	if err != nil {

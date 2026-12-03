@@ -9,6 +9,9 @@ isolated gVisor network stack.
 ## Current implementation
 
 - Authorized VM connection
+- Rejection of unauthorized VM identities
+- Automatic transport reconnection
+- TAP persistence with patched gvforwarder
 - Ethernet transport over Hyper-V sockets
 - Isolated gVisor networking
 - Destination-based TCP allowlist
@@ -37,19 +40,22 @@ External DNS resolution was not required or tested.
 
 ## Security boundaries
 
-TCP policy decisions are currently validated in audit mode.
+TCP policy decisions are validated in audit mode and
+isolated local TCP test mode.
+
 An ALLOW decision does not establish an external connection.
 
-Actual external forwarding and runtime policy enforcement
-have not been validated.
+External forwarding and enforcement of host or organizational
+network policies have not been validated.
 
 External forwarding remains disabled.
 
 ## Known limitations
 
-- Guest TAP interface configuration is not persistent.
-- Guest IP configuration must currently be restored manually
-  when necessary.
+- The original gvforwarder clears TAP persistence.
+  This is resolved by the patched connector described in Stage 4b.
+- Declarative guest network configuration across operating
+  system restarts remains unvalidated.
 - Actual policy-controlled external TCP forwarding is not
   validated.
 - External DNS resolution is not validated.
@@ -353,5 +359,114 @@ TCP connection and does not measure total process memory.
 
 Integrated full-duplex relay streaming and cancellation
 remain unvalidated.
+
+External forwarding remains disabled.
+
+## Stage 4a: Negative VM authorization
+
+Date: 2026-12-03
+
+| Test | Result |
+| --- | --- |
+| Unauthorized VM identity rejection | PASS |
+| Five unauthorized connection attempts rejected | PASS |
+| Authorized VM reconnection | PASS |
+| Ethernet transport recovery | PASS |
+| Internal HTTP connectivity | PASS |
+
+The host was configured with a different allowed VM identity
+to validate rejection of the connecting guest.
+
+Restoring the correct authorized identity restored
+connectivity.
+
+Concurrent multi-VM isolation was not evaluated.
+
+## Stage 4b: Automatic reconnection and TAP persistence
+
+Date: 2026-12-03
+
+### Root cause
+
+The original gvforwarder v0.9.1 clears the TAP persistence
+flag when opening an existing interface.
+
+The water dependency explicitly applies TUNSETPERSIST.
+Without the Persist option, closing the TAP descriptor
+can remove the interface and its network configuration.
+
+The existing `-preexisting` option skips interface
+configuration but does not preserve TAP persistence.
+
+### Upstream patch
+
+An optional `-persist` flag passes the requested persistence
+setting to the underlying TAP implementation.
+
+The default remains false for backward compatibility.
+
+The patch is maintained under `patches/gvisor-tap-vsock/`
+pending upstream submission.
+
+### Nix package
+
+Build the patched connector from the repository root:
+
+    nix build .#gvforwarder --no-update-lock-file
+
+The package uses hash-pinned gvisor-tap-vsock v0.9.1 sources
+and the dependencies included in the upstream vendor directory.
+
+The patch is applied automatically during the build.
+
+### Guest configuration
+
+The isolated test environment uses a preconfigured persistent
+TAP interface.
+
+    sudo ip tuntap add dev hvconnect0 mode tap
+    sudo ip link set dev hvconnect0 address 5a:94:ef:e4:0c:ee
+    sudo ip addr replace 192.168.127.2/24 dev hvconnect0
+    sudo ip link set dev hvconnect0 up
+
+Start the patched connector:
+
+    sudo ./gvforwarder \
+        -iface=hvconnect0 \
+        -preexisting \
+        -persist \
+        -stop-if-exist="" \
+        -mtu=1500
+
+No default route is required for this isolated experiment.
+
+### Runtime acceptance
+
+| Recovery property | Original | Patched | Nix build |
+| --- | --- | --- | --- |
+| Initial HTTP connectivity | PASS | PASS | PASS |
+| Automatic transport reconnection | PASS | PASS | PASS |
+| TAP persistence retained | FAIL | PASS | PASS |
+| IPv4 configuration retained | FAIL | PASS | PASS |
+| HTTP restored automatically | FAIL | PASS | PASS |
+| Manual network recovery required | Yes | No | No |
+
+During the host process interruption, the patched TAP
+interface retained its persistence flag and IPv4 address.
+
+After the host process restarted, the connector restored
+the Ethernet transport and internal HTTP connectivity
+without guest-side intervention.
+
+Both the manually built and Nix-built patched connectors
+passed runtime validation.
+
+### Remaining limitations
+
+- Declarative TAP and service configuration across guest reboots.
+- Host operating system restart recovery.
+- Network and VPN change recovery.
+- Production service lifecycle integration.
+- Multi-VM isolation.
 
 External forwarding remains disabled.

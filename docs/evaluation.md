@@ -98,8 +98,10 @@ Results:
 
 The transport is suitable for further networking evaluation.
 
-Negative authorization tests, transparent networking, and
-multi-VM isolation remain pending.
+Negative authorization was subsequently validated in the
+controlled connectivity experiment.
+
+Multi-VM isolation remains pending.
 
 [Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/hvsock-transport/README.md)
 
@@ -147,9 +149,11 @@ The experiment confirms that existing networking components
 can be selectively integrated without implementing a custom
 network stack.
 
-External connectivity, network policy enforcement, Docker
-compatibility, automatic reconnection, and multi-VM isolation
-remain pending.
+Automatic reconnection was subsequently validated in the
+controlled connectivity experiment.
+
+External connectivity, host network policy enforcement,
+Docker compatibility, and multi-VM isolation remain pending.
 
 [Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/virtual-networking/README.md)
 
@@ -271,10 +275,68 @@ Byte-exact delivery of 1 MiB in each direction was
 confirmed with the Go race detector enabled.
 
 These results establish native TCP transport capabilities.
-They do not yet establish integrated relay behavior
-or deterministic cancellation under blocked load.
 
-Host-side relay evaluation remains pending.
+Subsequent isolated loopback tests validated:
+
+- Independent transport lifecycle and session cleanup.
+- Buffered request and response relay between TCP connections.
+- Byte-exact delivery of 1 MiB requests and responses.
+- TCP half-close propagation.
+- Incremental processing of an 8 MiB data stream.
+- Fixed 32 KiB application-level processing buffer.
+
+Integrated full-duplex relay streaming, cancellation under
+blocked relay load, and host-side relay integration remain
+pending.
+
+External forwarding remains disabled.
+
+#### Stage 4a – Negative VM authorization
+
+Validated on 2026-12-03.
+
+The host rejected five connection attempts when configured
+with a VM identity different from the connecting guest.
+
+Restoring the authorized VM identity restored the Ethernet
+transport and internal HTTP connectivity.
+
+This validates identity-based connection rejection for the
+tested VM. Concurrent multi-VM isolation remains unvalidated.
+
+#### Stage 4b – Automatic reconnection and TAP persistence
+
+Validated on 2026-12-03.
+
+The original gvforwarder v0.9.1 automatically reconnected
+after a host process restart but cleared TAP persistence.
+
+Closing the TAP descriptor removed the interface and its
+network configuration, requiring manual recovery.
+
+A minimal upstream patch introduces an optional `-persist`
+flag while preserving the original default behavior.
+
+Results:
+
+- Persistent TAP interface retained during transport loss.
+- IPv4 configuration retained during transport loss.
+- Automatic VM reauthorization and transport reconnection.
+- Automatic restoration of internal HTTP connectivity.
+- No guest connector restart or manual reconfiguration.
+- Successful Nix package build from hash-pinned sources.
+- Successful runtime acceptance of the Nix-built binary.
+
+The patched connector was validated using both a manual
+Go build and the Nix package.
+
+The result establishes automatic recovery after a host
+process restart in the isolated test environment.
+
+Operating system restarts, declarative guest configuration,
+network changes, and production service integration remain
+pending.
+
 External forwarding remains disabled.
 
 #### Security boundaries and limitations
@@ -295,15 +357,17 @@ or organizational network policies.
 
 Remaining evaluation:
 
-- Negative VM authorization tests.
 - Host-side relay validation in an authorized environment.
 - Host and organizational network policy compliance.
 - Automated data-path integration tests.
-- Connection lifecycle and resource management.
-- Persistent guest TAP configuration.
+- Integrated full-duplex relay streaming and cancellation.
+- Production connection lifecycle and resource management.
+- Declarative guest network and service configuration.
 - External UDP and DNS requirements.
-- Automatic reconnection and multi-VM isolation.
+- Recovery across operating system and network changes.
+- Multi-VM isolation.
 - Docker and development tool compatibility.
+- Upstream submission of the TAP persistence patch.
 
 [Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/README.md)
 

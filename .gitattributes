@@ -1,0 +1,2 @@
+# Preserve unified diff context whitespace in patch files.
+*.patch whitespace=-blank-at-eol,-space-before-tab
