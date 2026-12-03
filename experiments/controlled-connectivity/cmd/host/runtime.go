@@ -396,13 +396,22 @@ func (r *networkRuntime) startDNSServer(
 func (r *networkRuntime) Serve(conn net.Conn) error {
 	reader := bufio.NewReader(conn)
 
+	transportCleanupDone := make(chan struct{})
+
 	stop := context.AfterFunc(
 		r.lifecycle.Context(),
 		func() {
+			defer close(transportCleanupDone)
+
 			_ = conn.Close()
 		},
 	)
-	defer stop()
+
+	defer func() {
+		if !stop() {
+			<-transportCleanupDone
+		}
+	}()
 
 	if err := conn.SetDeadline(
 		time.Now().Add(10 * time.Second),
@@ -441,11 +450,13 @@ func (r *networkRuntime) Serve(conn net.Conn) error {
 }
 
 // Shutdown stops admission, cancels sessions and services,
-// and destroys the network stack.
+// and destroys the network stack within a shared time budget.
 //
 // A failed shutdown must be treated as fatal by the caller.
 // The runtime must not be reused.
 func (r *networkRuntime) Shutdown(conn net.Conn) error {
+	started := time.Now()
+
 	log.Printf(
 		"VM runtime stopping: active_handlers=%d",
 		r.lifecycle.Active(),
@@ -459,47 +470,103 @@ func (r *networkRuntime) Shutdown(conn net.Conn) error {
 	)
 	defer cancel()
 
-	done := make(chan error, 1)
+	steps := []lifecycle.ShutdownStep{
+		{
+			Name: "close transport",
+			Run: func(context.Context) error {
+				// The transport may already have been closed
+				// by the switch or cancellation callback.
+				_ = conn.Close()
+				return nil
+			},
+		},
+		{
+			Name: "stop internal services",
+			Run: func(ctx context.Context) error {
+				for i := len(r.closers) - 1; i >= 0; i-- {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
 
-	go func() {
-		_ = conn.Close()
+					r.closers[i](ctx)
+				}
 
-		for i := len(r.closers) - 1; i >= 0; i-- {
-			r.closers[i](ctx)
-		}
+				return ctx.Err()
+			},
+		},
+		{
+			Name: "drain admitted handlers",
+			Run: func(ctx context.Context) error {
+				return r.lifecycle.Wait(ctx)
+			},
+		},
+		{
+			Name: "drain service workers",
+			Run: func(context.Context) error {
+				r.workers.Wait()
+				return nil
+			},
+		},
+		{
+			Name: "destroy network stack",
+			Run: func(context.Context) error {
+				if r.stack != nil {
+					r.stack.Destroy()
+				}
 
-		if err := r.lifecycle.Wait(ctx); err != nil {
-			done <- fmt.Errorf(
-				"handler shutdown: %w",
-				err,
+				return nil
+			},
+		},
+	}
+
+	// Instrument each step independently while preserving
+	// the shared shutdown deadline and execution order.
+	for i := range steps {
+		name := steps[i].Name
+		run := steps[i].Run
+
+		steps[i].Run = func(ctx context.Context) error {
+			stepStarted := time.Now()
+
+			log.Printf(
+				"VM runtime shutdown step started: step=%q",
+				name,
 			)
-			return
+
+			if err := run(ctx); err != nil {
+				log.Printf(
+					"VM runtime shutdown step failed: step=%q duration=%s error=%v",
+					name,
+					time.Since(stepStarted),
+					err,
+				)
+
+				return err
+			}
+
+			log.Printf(
+				"VM runtime shutdown step completed: step=%q duration=%s",
+				name,
+				time.Since(stepStarted),
+			)
+
+			return nil
 		}
+	}
 
-		r.workers.Wait()
-
-		log.Println("VM runtime handlers and service workers drained")
-
-		if r.stack != nil {
-			r.stack.Destroy()
-		}
-
-		done <- nil
-	}()
-
-	select {
-	case err := <-done:
-		if err != nil {
-			return err
-		}
-
-		log.Println("VM runtime stopped")
-		return nil
-
-	case <-ctx.Done():
+	if err := lifecycle.Shutdown(ctx, steps...); err != nil {
 		return fmt.Errorf(
-			"runtime shutdown deadline exceeded: %w",
-			ctx.Err(),
+			"runtime shutdown failed after %s: %w",
+			time.Since(started),
+			err,
 		)
 	}
+
+	log.Printf(
+		"VM runtime stopped: duration=%s active_handlers=%d",
+		time.Since(started),
+		r.lifecycle.Active(),
+	)
+
+	return nil
 }

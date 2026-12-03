@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync"
 )
 
 const BufferSize = 32 * 1024
@@ -40,9 +41,13 @@ func Relay(
 ) (Result, error) {
 	var result Result
 
+	var closeOnce sync.Once
+
 	closeConnections := func() {
-		_ = left.Close()
-		_ = right.Close()
+		closeOnce.Do(func() {
+			_ = left.Close()
+			_ = right.Close()
+		})
 	}
 
 	defer closeConnections()

@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
+	"os"
+	"os/signal"
 
 	"controlled-connectivity/internal/policy"
 
@@ -14,6 +17,20 @@ import (
 const serviceID = "00000400-FACB-11E6-BD58-64006A7986D3"
 
 func main() {
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+	)
+	defer stop()
+
+	if err := run(ctx); err != nil {
+		log.Fatal("Host process failed: ", err)
+	}
+
+	log.Println("Host process stopped")
+}
+
+func run(ctx context.Context) error {
 	vmID := flag.String(
 		"vm-id",
 		"",
@@ -41,24 +58,28 @@ func main() {
 	flag.Parse()
 
 	if *enableLocalTest && *enableLocalRelay {
-		log.Fatal(
-			"Local echo and relay test modes are mutually exclusive",
+		return fmt.Errorf(
+			"local echo and relay test modes are mutually exclusive",
 		)
 	}
 
 	accessPolicy, err := policy.New(*allowedDestination)
 	if err != nil {
-		log.Fatal("Invalid access policy: ", err)
+		return fmt.Errorf("invalid access policy: %w", err)
 	}
 
 	vm, err := guid.FromString(*vmID)
 	if err != nil {
-		log.Fatal("Invalid VM ID: ", err)
+		return fmt.Errorf("invalid VM ID: %w", err)
 	}
 
 	service, err := guid.FromString(serviceID)
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("invalid service ID: %w", err)
+	}
+
+	if ctx.Err() != nil {
+		return nil
 	}
 
 	listener, err := winio.ListenHvsock(&winio.HvsockAddr{
@@ -66,24 +87,57 @@ func main() {
 		ServiceID: service,
 	})
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("create Hyper-V listener: %w", err)
 	}
 	defer listener.Close()
+
+	// Closing the listener interrupts a pending Accept call.
+	listenerCleanupDone := make(chan struct{})
+
+	stopListenerCleanup := context.AfterFunc(ctx, func() {
+		defer close(listenerCleanupDone)
+
+		log.Println("Host process shutdown requested")
+
+		_ = listener.Close()
+	})
+
+	defer func() {
+		if !stopListenerCleanup() {
+			<-listenerCleanupDone
+		}
+	}()
 
 	log.Println("Isolated gVisor networking experiment")
 	log.Println("External forwarding: disabled")
 	log.Printf("Local TCP test: %t", *enableLocalTest)
 	log.Printf("Local relay test: %t", *enableLocalRelay)
 	log.Println("Runtime isolation: per authorized VM transport")
+	log.Println("Controlled process shutdown: enabled")
 
 	var runtimeID uint64
 
 	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+
 		log.Println("Waiting for authorized VM...")
 
 		conn, err := listener.Accept()
 		if err != nil {
-			log.Fatal(err)
+			if ctx.Err() != nil {
+				return nil
+			}
+
+			return fmt.Errorf("accept VM transport: %w", err)
+		}
+
+		// Reject connections accepted concurrently with
+		// process cancellation.
+		if ctx.Err() != nil {
+			_ = conn.Close()
+			return nil
 		}
 
 		remote, ok := conn.RemoteAddr().(*winio.HvsockAddr)
@@ -101,7 +155,7 @@ func main() {
 		)
 
 		runtime, err := newNetworkRuntime(
-			context.Background(),
+			ctx,
 			accessPolicy,
 			*enableLocalTest,
 			*enableLocalRelay,
@@ -114,7 +168,11 @@ func main() {
 			)
 
 			if shutdownErr := runtime.Shutdown(conn); shutdownErr != nil {
-				log.Fatal("Runtime cleanup failed: ", shutdownErr)
+				return fmt.Errorf(
+					"runtime initialization cleanup failed: runtime=%d: %w",
+					runtimeID,
+					shutdownErr,
+				)
 			}
 
 			continue
@@ -139,8 +197,8 @@ func main() {
 		}
 
 		if err := runtime.Shutdown(conn); err != nil {
-			log.Fatalf(
-				"VM runtime shutdown failed: runtime=%d error=%v",
+			return fmt.Errorf(
+				"VM runtime shutdown failed: runtime=%d: %w",
 				runtimeID,
 				err,
 			)

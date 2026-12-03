@@ -511,6 +511,95 @@ evaluation points.
 
 External forwarding remains disabled.
 
+#### Stage 7 – Runtime lifecycle hardening
+
+Validated on 2026-12-03.
+
+The existing runtime lifecycle was extended with
+synchronized relay connection closure, concurrent session
+cancellation tests, an ordered shutdown coordinator, and
+controlled host process termination.
+
+Automated validation covered:
+
+- Cancellation during blocked relay reads and writes.
+- Context deadline expiration.
+- Transfer and half-close failure handling.
+- Exactly-once relay-owned connection closure.
+- Concurrent cancellation of eight relay sessions.
+- Session capacity enforcement and complete release.
+- Independent runtime admission.
+- Ordered shutdown execution.
+- Shutdown error propagation.
+- Blocked cleanup operation handling.
+- Shutdown deadline enforcement.
+
+The six relay termination tests passed 20 repeated runs.
+
+The concurrent runtime cancellation test passed 50
+repeated runs.
+
+The five shutdown coordinator tests passed 20 repeated runs.
+
+All tests were executed with the Go race detector enabled.
+
+Windows host static analysis and compilation completed
+successfully.
+
+Integrated Hyper-V acceptance demonstrated:
+
+- Eight concurrent TCP relay sessions.
+- Rejection of an additional session at capacity.
+- Cancellation of all eight sessions following guest
+  transport disconnection.
+- Completion of all five ordered runtime shutdown steps.
+- Complete runtime handler release.
+- Independent runtime recovery without restarting
+  the Windows host.
+- Controlled host termination with four active TCP sessions.
+- Controlled host termination while waiting for a VM.
+- Successful process exit with exit code zero in both
+  controlled host shutdown scenarios.
+
+All 12 integrated acceptance criteria passed.
+
+The guest disconnect scenario recorded a runtime shutdown
+duration of 4.0202 milliseconds with eight active handlers
+at shutdown entry.
+
+The controlled host interrupt scenario recorded a runtime
+shutdown duration of 737.2 microseconds after four active
+relay sessions had already been canceled.
+
+Both scenarios completed with zero remaining active
+runtime handlers.
+
+These measurements are individual observations and do not
+establish general performance guarantees.
+
+The pinned gVisor implementation retains two identified
+lifecycle limitations:
+
+- Asynchronous forwarder handler startup without
+  synchronous runtime admission.
+- TCP endpoint creation without direct context cancellation.
+
+No additional gVisor dependency patch was introduced.
+
+Component-level shutdown failure handling was validated
+through automated fault injection.
+
+Actual host termination following a deliberately blocked
+gVisor shutdown remains unvalidated.
+
+Integrated blocked-write cancellation and complete service
+shutdown error propagation also remain open.
+
+Controlled host shutdown currently covers Ctrl+C handling,
+not Windows Service Control or forced process termination.
+
+External forwarding remains disabled.
+
 #### Security boundaries and limitations
 
 The bounded local TCP echo service operates entirely inside
@@ -591,6 +680,20 @@ Independent network runtimes additionally demonstrated
 controlled session cancellation, resource cleanup, and
 connectivity recovery following guest transport disconnection
 without restarting the Windows host process.
+
+Runtime lifecycle hardening additionally demonstrated
+concurrent cancellation of eight established TCP relay
+sessions, complete handler release, independent runtime
+recovery, and controlled Windows host termination.
+
+The remaining lifecycle limitations concern asynchronous
+gVisor forwarder admission, pending TCP endpoint creation,
+integrated blocked-write behavior, and exceptional
+shutdown conditions.
+
+The results support continued evaluation of the existing
+networking architecture without establishing production
+readiness.
 
 The runtime lifecycle remains experimental, particularly
 for concurrent session cancellation and endpoint creation

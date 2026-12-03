@@ -909,3 +909,367 @@ The results do not guarantee bounded cleanup for every
 possible gVisor endpoint creation or shutdown condition.
 
 External forwarding remains disabled.
+
+## Stage 7: Runtime lifecycle hardening
+
+Date: 2026-12-03
+
+### Motivation
+
+Stage 6 introduced independent network runtimes and
+demonstrated cancellation of an established TCP relay
+session following VM transport disconnection.
+
+Stage 7 extends lifecycle validation to concurrent sessions,
+abnormal relay termination, bounded shutdown coordination,
+and controlled host process termination.
+
+### Relay termination hardening
+
+Relay-owned connection closure is synchronized using
+`sync.Once`.
+
+This prevents multiple full connection closure operations
+initiated by concurrent relay cleanup paths.
+
+The existing streaming implementation, fixed-size buffers,
+TCP half-close behavior, and transfer accounting remain
+unchanged.
+
+Six additional automated tests validate:
+
+- Cancellation during blocked write operations.
+- Cancellation during blocked read operations.
+- Context deadline expiration.
+- Transfer failure propagation.
+- Handling of an already canceled context.
+- Half-close failure handling.
+
+The tests use instrumented `net.Pipe` connections to
+exercise controlled blocking I/O conditions.
+
+All six tests passed 20 repeated runs with the Go race
+detector enabled.
+
+These tests validate relay component behavior rather than
+native gVisor or Windows socket behavior under blocked writes.
+
+### Concurrent runtime cancellation
+
+An additional integration test combines the lifecycle,
+session, and relay packages.
+
+The test establishes eight simultaneous relay sessions
+within a shared runtime context.
+
+It validates:
+
+- Admission of eight concurrent sessions.
+- Rejection of an additional session at capacity.
+- Cancellation propagation to all active sessions.
+- Closure of all 16 relay-owned connections.
+- Exactly-once relay connection closure.
+- Complete runtime handler release.
+- Complete session capacity release.
+- Independent admission within a subsequent runtime.
+
+The test passed 50 repeated runs with the Go race detector
+enabled.
+
+### Shutdown coordinator
+
+The ordered runtime shutdown procedure was extracted into
+a platform-independent lifecycle component.
+
+The coordinator executes cleanup steps sequentially within
+a shared context deadline.
+
+It preserves the original cleanup error and identifies
+the failed or blocked shutdown step.
+
+Subsequent cleanup steps are not started after a failure
+or cancellation.
+
+Five automated tests validate:
+
+- Ordered shutdown execution.
+- Shutdown step failure.
+- Handling of a blocked cleanup operation.
+- Shutdown deadline enforcement.
+- Handling of an already canceled shutdown context.
+
+All five tests passed 20 repeated runs with the Go race
+detector enabled.
+
+A cleanup operation that does not observe cancellation may
+remain active after the coordinator returns.
+
+The host must therefore treat incomplete runtime cleanup
+as fatal and must not reuse the affected runtime.
+
+### Runtime shutdown integration
+
+The host runtime uses the shutdown coordinator to execute
+five ordered cleanup steps:
+
+1. Close transport.
+2. Stop internal services.
+3. Drain admitted handlers.
+4. Drain service workers.
+5. Destroy network stack.
+
+Each step reports its measured execution duration.
+
+The runtime additionally reports its total shutdown duration
+and remaining active handler count.
+
+The existing experimental shutdown budget remains
+15 seconds.
+
+A failed runtime shutdown prevents subsequent runtime
+initialization by terminating the host process.
+
+### Controlled host process shutdown
+
+The Windows host now derives its process context from
+`signal.NotifyContext` and `os.Interrupt`.
+
+Each VM network runtime derives its context from the
+host process context.
+
+Process cancellation:
+
+- Closes the Hyper-V listener.
+- Interrupts a pending connection acceptance operation.
+- Cancels active runtime and TCP session contexts.
+- Closes the active transport connection.
+- Executes the controlled runtime shutdown sequence.
+
+Runtime cleanup retains an independent shutdown deadline,
+allowing cleanup to proceed after process cancellation.
+
+Transport and listener cancellation callbacks are
+synchronized with their respective owning functions.
+
+A successful process shutdown returns exit code zero.
+
+### Automated validation
+
+All internal package tests passed with the Go race detector:
+
+    go test -race -count=1 ./internal/...
+
+The Windows host static analysis completed successfully:
+
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+        go vet ./cmd/host
+
+The Windows AMD64 host build completed successfully.
+
+### Host configuration
+
+Build the Windows host binary from the experiment directory:
+
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+        go build -trimpath \
+        -o dist/controlled-connectivity-hardened-host.exe \
+        ./cmd/host
+
+Start the host in local relay test mode:
+
+    .\controlled-connectivity-hardened-host.exe `
+        -vm-id $vmId `
+        -allow-tcp "192.168.127.1:9443" `
+        -enable-local-relay-test
+
+The existing persistent TAP interface and guest connector
+configuration remain unchanged.
+
+### Integrated Hyper-V acceptance
+
+| Test | Result |
+| --- | --- |
+| Windows binary integrity verification | PASS |
+| Eight concurrent TCP relay sessions | PASS |
+| Additional session rejected at capacity | PASS |
+| Disconnect with eight active handlers | PASS |
+| Cancellation of all eight session contexts | PASS |
+| Completion of all five shutdown steps | PASS |
+| Shutdown duration instrumentation | PASS |
+| Active handler count returned to zero | PASS |
+| Host remains running after guest disconnect | PASS |
+| Independent runtime recovery | PASS |
+| Controlled host shutdown with active sessions | PASS |
+| Controlled host shutdown while waiting for VM | PASS |
+
+All 12 acceptance criteria passed.
+
+### Concurrent session cancellation
+
+Eight concurrent TCP relay sessions were established
+within the same VM network runtime.
+
+Each session successfully transferred 21 bytes in both
+directions before transport disconnection.
+
+An additional TCP session was rejected with:
+
+    TCP session rejected: ... error=session capacity reached
+
+The runtime reported eight active handlers when the
+guest transport was deliberately disconnected.
+
+All eight relay sessions terminated with:
+
+    error=context canceled context_error=context canceled
+
+All five runtime shutdown steps completed successfully.
+
+The final runtime handler count was zero.
+
+The Windows host remained running and returned to the
+connection acceptance loop.
+
+### Runtime recovery
+
+A new independent runtime was established without restarting
+the Windows host process.
+
+The subsequent relay session started with one of eight
+session slots occupied.
+
+The session successfully transferred 33 bytes in both
+directions and terminated without a transfer or context error.
+
+This validates connectivity recovery after cancellation
+of all eight concurrent relay sessions.
+
+### Controlled host shutdown with active sessions
+
+Four concurrent TCP relay sessions were established
+within the second runtime.
+
+Each session successfully transferred 24 bytes in both
+directions.
+
+The Windows host was interrupted using Ctrl+C while the
+guest connector remained active.
+
+All four relay sessions terminated with context cancellation.
+
+The sessions completed their cleanup before the controlled
+runtime shutdown procedure began.
+
+All five runtime shutdown steps completed successfully.
+
+The Windows host reported:
+
+    VM runtime cleanup completed: runtime=2
+    Host process stopped
+
+The process returned exit code zero.
+
+### Controlled host shutdown while waiting for VM
+
+The Windows host was started without an active guest
+connector.
+
+The host was interrupted while waiting for an authorized
+VM connection.
+
+The host reported:
+
+    Host process shutdown requested
+    Host process stopped
+
+The process returned exit code zero.
+
+### Observed runtime shutdown durations
+
+| Shutdown scenario | Duration | Remaining handlers |
+| --- | ---: | ---: |
+| Guest disconnect with eight active sessions | 4.0202 ms | 0 |
+| Host interrupt following four session cancellations | 737.2 us | 0 |
+
+For the guest disconnect scenario, the individual measured
+shutdown step durations were:
+
+| Shutdown step | Duration |
+| --- | ---: |
+| Close transport | 0 s |
+| Stop internal services | 865.9 us |
+| Drain admitted handlers | 0 s |
+| Drain service workers | 0 s |
+| Destroy network stack | 348.1 us |
+
+Reported zero durations reflect the effective timing
+resolution and do not imply zero execution cost.
+
+The measurements represent individual acceptance test
+observations, not a performance benchmark.
+
+The two shutdown scenarios are not directly comparable
+because process cancellation terminated the active sessions
+before runtime shutdown timing began in the second scenario.
+
+### Validated host binary
+
+- Platform: Windows AMD64.
+- Binary: `controlled-connectivity-hardened-host.exe`.
+- SHA256:
+  `7119291415346e8a2002fd6d71d6f8aa8bc8f5e9145ee94d0a5978910c50cc79`
+
+The SHA256 hash was verified after transferring the binary
+to the Windows host.
+
+### Identified upstream limitations
+
+The pinned gVisor TCP forwarder starts request handlers
+asynchronously.
+
+The current runtime admission mechanism cannot account
+for a forwarder handler before its goroutine starts.
+
+Consequently, a pending handler may start after runtime
+admission has been stopped.
+
+The pinned gVisor endpoint creation implementation also
+waits for TCP handshake completion without accepting a
+cancellation context.
+
+Direct cancellation of a pending TCP endpoint creation
+is therefore not currently implemented.
+
+Potential future upstream improvements include:
+
+- Synchronous admission of actual forwarder requests.
+- Context-aware TCP endpoint creation.
+- Explicit forwarder shutdown and drain semantics.
+
+No additional gVisor dependency patch was introduced
+during this stage.
+
+### Remaining limitations
+
+- Synchronization of late-starting gVisor forwarder handlers.
+- Cancellation during TCP endpoint creation.
+- Integrated cancellation during blocked gVisor writes.
+- Complete propagation of internal service shutdown errors.
+- Host-level fault injection for incomplete runtime cleanup.
+- Bounded cancellation callback completion before runtime
+  shutdown begins.
+- Windows Service Control integration.
+- Operating system shutdown and forced process termination.
+- Repeated performance and resource consumption benchmarks.
+- Concurrent multi-VM isolation.
+- Authorized external network connectivity.
+
+The shutdown coordinator was validated using automated
+fault injection.
+
+Actual Windows host termination after a deliberately
+blocked gVisor shutdown was not tested.
+
+The runtime remains experimental.
+
+External forwarding remains disabled.

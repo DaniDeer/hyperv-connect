@@ -55,16 +55,47 @@
     - [x] Validate bounded graceful TCP shutdown
     - [ ] Evaluate production connection lifecycle and resource limits
     - [ ] Evaluate endpoint creation cancellation
+      - [x] Identify upstream handshake cancellation limitation
+      - [ ] Evaluate context-aware endpoint creation
+      - [ ] Validate cancellation during pending TCP handshakes
     - [ ] Propagate VM disconnection into session contexts
       - [x] Implement independent runtime lifecycle
       - [x] Derive TCP session contexts from runtime context
       - [x] Validate cancellation of an established TCP relay session
       - [x] Validate controlled runtime shutdown
       - [x] Validate independent runtime reconnection
-      - [ ] Validate cancellation of multiple active sessions
+      - [x] Validate cancellation of multiple active sessions
+      - [x] Validate cancellation of eight concurrent gVisor relay sessions
+      - [x] Validate complete runtime handler release
+      - [x] Identify asynchronous forwarder admission limitation
       - [ ] Synchronize late-starting forwarder handlers
       - [ ] Validate runtime shutdown failure handling
+        - [x] Implement ordered shutdown coordinator
+        - [x] Validate shutdown step failure propagation
+        - [x] Validate blocked shutdown operation handling
+        - [x] Validate shutdown deadline enforcement
+        - [x] Validate integrated successful shutdown
+        - [ ] Propagate internal service shutdown errors
+        - [ ] Validate fatal host exit after incomplete cleanup
+    - [ ] Evaluate controlled host process shutdown
+      - [x] Implement process-derived runtime contexts
+      - [x] Implement listener cancellation
+      - [x] Implement transport cancellation
+      - [x] Synchronize listener and transport cancellation callbacks
+      - [x] Validate Ctrl+C during active relay sessions
+      - [x] Validate Ctrl+C while waiting for VM connections
+      - [x] Verify successful process exit codes
+      - [ ] Evaluate Windows Service Control integration
+      - [ ] Evaluate operating system shutdown handling
+      - [ ] Validate bounded cancellation callback completion
     - [ ] Improve session termination logging
+      - [x] Record relay transfer counters and termination errors
+      - [x] Record context cancellation errors
+      - [x] Record individual runtime shutdown step durations
+      - [x] Record total runtime shutdown duration
+      - [x] Record remaining runtime handler count
+      - [ ] Distinguish expected transport closure from unexpected failures
+      - [ ] Evaluate production logging and observability requirements
     - [x] Validate native TCP transport primitives
     - [x] Validate buffered loopback relay
     - [x] Validate incremental TCP stream processing
@@ -72,17 +103,46 @@
     - [ ] Validate integrated relay cancellation
       - [x] Validate context cancellation in native loopback tests
       - [x] Validate connection cleanup and session capacity recovery
-      - [ ] Validate cancellation during blocked writes
       - [x] Validate cancellation of an established gVisor relay session
+      - [x] Validate relay component cancellation during blocked writes
+      - [x] Validate relay component cancellation during blocked reads
+      - [x] Validate relay component deadline expiration
+      - [x] Validate relay component transfer failure handling
+      - [x] Validate relay component half-close failure handling
+      - [x] Validate relay component handling of already canceled contexts
+      - [x] Validate exactly-once relay-owned connection closure
+      - [x] Validate concurrent runtime cancellation in component integration tests
+      - [x] Validate concurrent integrated relay session cancellation
+      - [ ] Validate cancellation during blocked gVisor writes
     - [x] Automate native streaming relay acceptance tests
     - [ ] Automate integrated Hyper-V data-path tests
     - [ ] Validate concurrent integrated relay sessions under load
+      - [x] Validate eight simultaneous integrated TCP relay sessions
+      - [x] Validate rejection of an additional session at capacity
+      - [x] Validate bidirectional payload transfer across concurrent sessions
+      - [x] Validate concurrent session cancellation and runtime recovery
+      - [ ] Validate sustained concurrent streaming under load
     - [ ] Validate relay deadline and transfer failure handling
+      - [x] Validate component-level context deadline expiration
+      - [x] Validate component-level transfer failure propagation
+      - [x] Validate component-level half-close failure handling
+      - [x] Validate integrated TCP session timeout
+      - [ ] Validate integrated relay transfer failure handling
+      - [ ] Validate integrated relay deadline behavior under load
     - [ ] Evaluate sustained throughput and resource consumption
+      - [x] Implement runtime shutdown duration instrumentation
+      - [x] Record shutdown duration with eight active relay sessions
+      - [x] Record shutdown duration following host process cancellation
+      - [ ] Benchmark runtime initialization and shutdown performance
+      - [ ] Benchmark sustained bidirectional throughput
+      - [ ] Benchmark concurrent streaming throughput
+      - [ ] Evaluate CPU and memory consumption
+      - [ ] Evaluate resource consumption across repeated runtime reconnections
   - [ ] Evaluate automatic reconnection
     - [x] Validate recovery after host process restart
     - [x] Validate recovery after guest transport disconnection
     - [x] Validate reconnection after active session cancellation
+    - [x] Validate recovery after concurrent session cancellation
     - [ ] Validate recovery after operating system restarts
     - [ ] Validate recovery after network and VPN changes
   - [ ] Evaluate multi-VM isolation
