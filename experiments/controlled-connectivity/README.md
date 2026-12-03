@@ -62,3 +62,59 @@ External forwarding remains disabled.
 - MTU: 1500
 
 No default route is required for the isolated tests.
+
+## Stage 2: Isolated TCP policy enforcement
+
+The TCP handler supports two operating modes:
+
+- Audit mode (default): evaluate the policy and reject
+  connection requests without creating a TCP endpoint.
+- Local test mode: enforce the policy before creating
+  a TCP endpoint and provide an isolated TCP echo service.
+
+Local test mode requires explicit activation:
+
+    -enable-local-test-forwarding
+
+The local test data path is restricted to:
+
+- 64 KiB maximum payload per connection
+- 10-second connection deadline
+- Explicitly permitted IPv4 address and TCP port
+- Default-deny behavior for unconfigured destinations
+
+No outgoing Windows network connections are established.
+External forwarding remains disabled.
+
+### Stage 2 validation
+
+Date: 2026-12-03
+
+| Test | Result |
+| --- | --- |
+| Audit mode: ALLOW with TCP reset | PASS |
+| Local test mode: TCP connection establishment | PASS |
+| Bidirectional TCP payload echo | PASS |
+| Non-allowed destination: DENY with TCP reset | PASS |
+| Empty allowlist: default-deny | PASS |
+| Internal HTTP regression | PASS |
+| Internal UDP echo regression | PASS |
+| Internal DNS resolution over UDP | PASS |
+| Internal DNS resolution over TCP | PASS |
+
+All nine manual acceptance tests passed.
+
+Automated policy tests passed with the Go race detector.
+Windows AMD64 cross-compilation succeeded.
+The transferred Windows binary was verified using SHA256.
+
+### Remaining work
+
+- Persistent guest TAP interface configuration
+- Automated integration tests for the TCP data path
+- Controlled host-side TCP relay in an authorized environment
+- Runtime policy enforcement for outbound connections
+- Connection lifecycle and resource management
+
+External connectivity and corporate network integration
+are outside the scope of this validation.

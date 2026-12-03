@@ -52,8 +52,9 @@ func main() {
 	allowedDestination := flag.String(
 		"allow-tcp",
 		"",
-		"Allowed TCP destination for policy audit (IPv4:port)",
+		"Allowed TCP destination (IPv4:port)",
 	)
+	enableLocalTest := flag.Bool("enable-local-test-forwarding", false, "Enable isolated TCP echo test; no external forwarding")
 	flag.Parse()
 
 	accessPolicy, err := policy.New(*allowedDestination)
@@ -71,7 +72,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	s, networkSwitch, err := createNetwork(accessPolicy)
+	s, networkSwitch, err := createNetwork(accessPolicy, *enableLocalTest)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -91,6 +92,7 @@ func main() {
 
 	log.Println("Isolated gVisor networking experiment")
 	log.Println("External forwarding: disabled")
+	log.Printf("Local TCP test: %t", *enableLocalTest)
 	log.Println("Waiting for authorized VM...")
 
 	for {
@@ -116,7 +118,7 @@ func main() {
 	}
 }
 
-func createNetwork(p policy.Policy) (*stack.Stack, *tap.Switch, error) {
+func createNetwork(p policy.Policy, enableLocalTest bool) (*stack.Stack, *tap.Switch, error) {
 	endpoint, err := tap.NewLinkEndpoint(
 		false, mtu, gatewayMAC, gatewayIP, nil,
 	)
@@ -145,7 +147,7 @@ func createNetwork(p policy.Policy) (*stack.Stack, *tap.Switch, error) {
 		return nil, nil, fmt.Errorf("create NIC: %s", err)
 	}
 
-	registerTCPAuditHandler(s, p)
+	registerTCPHandler(s, p, enableLocalTest)
 
 	address := tcpip.AddrFrom4Slice(
 		net.ParseIP(gatewayIP).To4(),
