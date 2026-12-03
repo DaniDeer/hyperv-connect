@@ -367,7 +367,8 @@ Remaining evaluation:
 - Recovery across operating system and network changes.
 - Multi-VM isolation.
 - Docker and development tool compatibility.
-- Upstream submission of the TAP persistence patch.
+- Upstream review and acceptance of the TAP persistence patch.
+- Adoption of an upstream release containing the fix.
 
 [Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/README.md)
 

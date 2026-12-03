@@ -7,7 +7,11 @@ required by hyperv-connect.
 
 - Upstream: <https://github.com/containers/gvisor-tap-vsock>
 - Validated version: v0.9.1
-- Status: Nix package and runtime validated, upstream submission pending
+- Status: Nix package and runtime validated, upstream review pending
+- Upstream issue: [#798](https://github.com/containers/gvisor-tap-vsock/issues/798)
+- Upstream pull request: [#799](https://github.com/containers/gvisor-tap-vsock/pull/799)
+- Upstream contribution date: 2026-12-03
+- Upstream contribution commit: `902626cb`
 - Validation date: 2026-12-03
 
 ### Problem
@@ -107,8 +111,21 @@ separate declarative interface and service configuration.
 
 ### Upstream strategy
 
-Submit the fix upstream and remove the local patch
-once a corrected upstream release is available.
+The TAP persistence fix has been submitted upstream:
+
+- [Issue #798](https://github.com/containers/gvisor-tap-vsock/issues/798)
+- [Pull request #799](https://github.com/containers/gvisor-tap-vsock/pull/799)
+
+The patch applies cleanly to upstream main at commit
+`3711fba6d1383bfb3be5d600ae17ea9cd3ffd31b`.
+
+Compilation and CLI verification passed against this revision.
+
+The local patch remains necessary until the upstream change
+is accepted and included in a suitable release.
+
+Remove the local patch after upgrading to a validated
+upstream release containing the fix.
 
 ### Developer Platform integration
 

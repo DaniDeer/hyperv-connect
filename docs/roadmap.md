@@ -25,7 +25,9 @@
   - [x] Identify and resolve TAP persistence limitation
   - [x] Package patched gvforwarder with Nix
   - [x] Validate Nix-built gvforwarder under Hyper-V
-  - [ ] Submit TAP persistence patch upstream
+  - [x] Submit TAP persistence patch upstream
+  - [ ] Track upstream review and acceptance
+  - [ ] Adopt upstream release containing TAP persistence fix
   - [ ] Evaluate upstream integration alternatives
 - [x] Review wsl-vpnkit
 - [ ] Validate promising approaches

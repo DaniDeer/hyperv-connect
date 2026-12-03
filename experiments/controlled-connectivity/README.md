@@ -406,7 +406,12 @@ setting to the underlying TAP implementation.
 The default remains false for backward compatibility.
 
 The patch is maintained under `patches/gvisor-tap-vsock/`
-pending upstream submission.
+pending upstream acceptance.
+
+The fix has been submitted upstream in
+[pull request #799](https://github.com/containers/gvisor-tap-vsock/pull/799),
+addressing
+[issue #798](https://github.com/containers/gvisor-tap-vsock/issues/798).
 
 ### Nix package
 
