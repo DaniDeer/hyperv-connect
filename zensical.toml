@@ -11,6 +11,7 @@ use_directory_urls = true
 
 nav = [
   { "Home" = "index.md" },
+  { "Requirements" = "requirements.md" },
   { "Architecture" = "architecture.md" },
   { "Evaluation" = "evaluation.md" },
   { "Decisions" = "adr/README.md" },
