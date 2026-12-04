@@ -9,6 +9,7 @@ import (
 	"os/signal"
 
 	"controlled-connectivity/internal/policy"
+	"controlled-connectivity/internal/transport"
 
 	"github.com/Microsoft/go-winio"
 	"github.com/Microsoft/go-winio/pkg/guid"
@@ -55,17 +56,62 @@ func run(ctx context.Context) error {
 		"Enable isolated TCP streaming relay test",
 	)
 
+	enableExternalTest := flag.Bool(
+		"enable-external-tcp-test",
+		false,
+		"Enable authorized external TCP connectivity test",
+	)
+
 	flag.Parse()
 
-	if *enableLocalTest && *enableLocalRelay {
+	mode := forwardingAuditOnly
+	enabledModes := 0
+
+	if *enableLocalTest {
+		mode = forwardingLocalEcho
+		enabledModes++
+	}
+
+	if *enableLocalRelay {
+		mode = forwardingLocalRelay
+		enabledModes++
+	}
+
+	if *enableExternalTest {
+		mode = forwardingExternalTest
+		enabledModes++
+	}
+
+	if enabledModes > 1 {
 		return fmt.Errorf(
-			"local echo and relay test modes are mutually exclusive",
+			"forwarding test modes are mutually exclusive",
+		)
+	}
+
+	if mode == forwardingExternalTest &&
+		*allowedDestination == "" {
+		return fmt.Errorf(
+			"external TCP test requires an explicit destination",
 		)
 	}
 
 	accessPolicy, err := policy.New(*allowedDestination)
 	if err != nil {
 		return fmt.Errorf("invalid access policy: %w", err)
+	}
+
+	var t transport.Transport
+	var externalForwardingEnabled bool
+
+	if mode == forwardingExternalTest {
+		t, err = transport.NewDirect(transport.NewConfig())
+		if err != nil {
+			return fmt.Errorf(
+				"external TCP transport initialization: %w", err,
+			)
+		}
+
+		externalForwardingEnabled = true
 	}
 
 	vm, err := guid.FromString(*vmID)
@@ -108,10 +154,16 @@ func run(ctx context.Context) error {
 		}
 	}()
 
-	log.Println("Isolated gVisor networking experiment")
-	log.Println("External forwarding: disabled")
-	log.Printf("Local TCP test: %t", *enableLocalTest)
-	log.Printf("Local relay test: %t", *enableLocalRelay)
+	log.Println("Controlled gVisor networking experiment")
+	log.Printf("Forwarding mode: %s", mode)
+	if externalForwardingEnabled {
+		log.Println("External TCP forwarding: configured")
+	} else {
+		log.Println("External TCP forwarding: disabled")
+	}
+
+	log.Println("External UDP forwarding: not integrated")
+	log.Println("External DNS connectivity: not validated")
 	log.Println("Runtime isolation: per authorized VM transport")
 	log.Println("Controlled process shutdown: enabled")
 
@@ -157,8 +209,8 @@ func run(ctx context.Context) error {
 		runtime, err := newNetworkRuntime(
 			ctx,
 			accessPolicy,
-			*enableLocalTest,
-			*enableLocalRelay,
+			mode,
+			t,
 		)
 		if err != nil {
 			log.Printf(

@@ -7,9 +7,12 @@ import (
 	"time"
 
 	"controlled-connectivity/internal/echo"
+	"controlled-connectivity/internal/externalrelay"
 	"controlled-connectivity/internal/lifecycle"
 	"controlled-connectivity/internal/policy"
+	"controlled-connectivity/internal/relay"
 	"controlled-connectivity/internal/session"
+	"controlled-connectivity/internal/transport"
 
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
@@ -22,16 +25,25 @@ const (
 	maxActive    = 8
 	testTimeout  = 10 * time.Second
 	maxTestBytes = 64 * 1024
+
+	externalSessionLifetime = 0 * time.Second
+	externalIdleTimeout     = 5 * time.Minute
 )
 
 func registerTCPHandler(
 	s *stack.Stack,
 	runtime *lifecycle.Runtime,
 	p policy.Policy,
-	enableLocalTest bool,
-	enableLocalRelay bool,
+	mode forwardingMode,
+	t transport.Transport,
 ) {
-	sessions, err := session.New(maxActive, testTimeout)
+	sessionLifetime := testTimeout
+
+	if mode == forwardingExternalTest {
+		sessionLifetime = externalSessionLifetime
+	}
+
+	sessions, err := session.New(maxActive, sessionLifetime)
 	if err != nil {
 		log.Fatal("Invalid session configuration: ", err)
 	}
@@ -66,25 +78,54 @@ func registerTCPHandler(
 					"TCP policy: DENY destination=%s",
 					destination,
 				)
+
 				request.Complete(true)
 				return
 			}
 
-			if !enableLocalTest && !enableLocalRelay {
+			switch mode {
+			case forwardingAuditOnly:
 				log.Printf(
 					"TCP policy: ALLOW destination=%s (audit only)",
 					destination,
 				)
+
 				request.Complete(true)
 				return
-			}
 
-			if enableLocalRelay &&
-				destination != localRelayDestination {
+			case forwardingLocalEcho:
+				// Preserve the existing isolated echo mode.
+
+			case forwardingLocalRelay:
+				if destination != localRelayDestination {
+					log.Printf(
+						"TCP local relay: DENY destination=%s",
+						destination,
+					)
+
+					request.Complete(true)
+					return
+				}
+
+			case forwardingExternalTest:
+				if t == nil {
+					log.Printf(
+						"TCP external relay: DENY destination=%s "+
+							"reason=transport unavailable",
+						destination,
+					)
+
+					request.Complete(true)
+					return
+				}
+
+			default:
 				log.Printf(
-					"TCP local relay: DENY destination=%s",
+					"TCP handler: DENY destination=%s "+
+						"reason=unknown forwarding mode",
 					destination,
 				)
+
 				request.Complete(true)
 				return
 			}
@@ -96,6 +137,7 @@ func registerTCPHandler(
 					destination,
 					err,
 				)
+
 				request.Complete(true)
 				return
 			}
@@ -115,6 +157,7 @@ func registerTCPHandler(
 					"TCP endpoint creation failed: %v",
 					endpointErr,
 				)
+
 				request.Complete(ctx.Err() == nil)
 				return
 			}
@@ -122,12 +165,12 @@ func registerTCPHandler(
 			conn := gonet.NewTCPConn(&queue, endpoint)
 			defer conn.Close()
 
-			deadline, _ := ctx.Deadline()
-
-			if err := conn.SetDeadline(deadline); err != nil {
-				log.Printf("TCP deadline failed: %v", err)
-				request.Complete(ctx.Err() == nil)
-				return
+			if deadline, exists := ctx.Deadline(); exists {
+				if err := conn.SetDeadline(deadline); err != nil {
+					log.Printf("TCP deadline failed: %v", err)
+					request.Complete(ctx.Err() == nil)
+					return
+				}
 			}
 
 			if ctx.Err() != nil {
@@ -150,11 +193,6 @@ func registerTCPHandler(
 				}
 			}()
 
-			mode := "local echo test"
-			if enableLocalRelay {
-				mode = "local relay test"
-			}
-
 			log.Printf(
 				"TCP policy: ALLOW destination=%s (%s)",
 				destination,
@@ -169,7 +207,8 @@ func registerTCPHandler(
 				sessions.Capacity(),
 			)
 
-			if enableLocalRelay {
+			switch mode {
+			case forwardingLocalRelay:
 				result, err := serveLocalRelay(ctx, conn)
 
 				log.Printf(
@@ -183,19 +222,39 @@ func registerTCPHandler(
 					ctx.Err(),
 				)
 
-				return
+			case forwardingLocalEcho:
+				n, err := echo.Serve(ctx, conn, maxTestBytes)
+
+				log.Printf(
+					"TCP local test ended: destination=%s "+
+						"bytes=%d error=%v context_error=%v",
+					destination,
+					n,
+					err,
+					ctx.Err(),
+				)
+
+			case forwardingExternalTest:
+				result, err := externalrelay.ServeRelayWithIdleTimeout(
+					ctx,
+					conn,
+					destination,
+					p,
+					t,
+					externalIdleTimeout,
+				)
+
+				log.Printf(
+					"TCP external relay ended: destination=%s "+
+						"guest_to_external=%d external_to_guest=%d "+
+						"error=%v context_error=%v",
+					destination,
+					result.LeftToRight,
+					result.RightToLeft,
+					err,
+					ctx.Err(),
+				)
 			}
-
-			n, err := echo.Serve(ctx, conn, maxTestBytes)
-
-			log.Printf(
-				"TCP local test ended: destination=%s "+
-					"bytes=%d error=%v context_error=%v",
-				destination,
-				n,
-				err,
-				ctx.Err(),
-			)
 		},
 	)
 
@@ -203,4 +262,16 @@ func registerTCPHandler(
 		tcp.ProtocolNumber,
 		forwarder.HandlePacket,
 	)
+}
+
+// serveExternalRelay wraps the internal externalrelay.ServeRelay function
+// to maintain compatibility with existing tests and code.
+func serveExternalRelay(
+	ctx context.Context,
+	guest relay.Connection,
+	destination netip.AddrPort,
+	p policy.Policy,
+	t transport.Transport,
+) (relay.Result, error) {
+	return externalrelay.ServeRelay(ctx, guest, destination, p, t)
 }

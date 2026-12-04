@@ -16,7 +16,6 @@ func TestInvalidConfiguration(t *testing.T) {
 	}{
 		{"zero capacity", 0, time.Second},
 		{"negative capacity", -1, time.Second},
-		{"zero timeout", 1, 0},
 		{"negative timeout", 1, -time.Second},
 	}
 
@@ -188,5 +187,88 @@ func TestConcurrentRelease(t *testing.T) {
 
 	if m.Active() != 0 {
 		t.Fatalf("unexpected active count: %d", m.Active())
+	}
+}
+
+func TestUnlimitedSessionLifetime(t *testing.T) {
+	m, err := New(1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parent, cancel := context.WithCancel(
+		context.Background(),
+	)
+	defer cancel()
+
+	ctx, release, err := m.Acquire(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	if _, exists := ctx.Deadline(); exists {
+		t.Fatal("unlimited session must not have a deadline")
+	}
+
+	if err := ctx.Err(); err != nil {
+		t.Fatalf("unexpected context error: %v", err)
+	}
+
+	if m.Active() != 1 {
+		t.Fatalf("unexpected active count: %d", m.Active())
+	}
+
+	cancel()
+
+	select {
+	case <-ctx.Done():
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			t.Fatalf("unexpected context error: %v", ctx.Err())
+		}
+
+	case <-time.After(2 * time.Second):
+		t.Fatal("parent cancellation not propagated")
+	}
+
+	release()
+
+	if m.Active() != 0 {
+		t.Fatal("session slot not released")
+	}
+}
+
+func TestUnlimitedSessionInheritsParentDeadline(t *testing.T) {
+	m, err := New(1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(time.Second)
+
+	parent, cancel := context.WithDeadline(
+		context.Background(),
+		deadline,
+	)
+	defer cancel()
+
+	ctx, release, err := m.Acquire(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	actual, exists := ctx.Deadline()
+
+	if !exists {
+		t.Fatal("parent deadline was not inherited")
+	}
+
+	if !actual.Equal(deadline) {
+		t.Fatalf(
+			"unexpected deadline: got %v, want %v",
+			actual,
+			deadline,
+		)
 	}
 }

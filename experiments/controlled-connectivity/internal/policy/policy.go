@@ -5,22 +5,62 @@ import (
 	"net/netip"
 )
 
-// Policy permits at most one explicitly configured TCP destination.
+// Policy permits access to explicitly configured TCP and
+// UDP destinations independently.
+//
 // Its zero value denies all destinations.
 type Policy struct {
-	destination netip.AddrPort
+	tcpDestination netip.AddrPort
+	udpDestination netip.AddrPort
 }
 
-// New creates a restrictive destination policy.
-// An empty destination creates a deny-all policy.
+// New creates a TCP-only destination policy.
 func New(destination string) (Policy, error) {
+	return NewWithUDP(destination, "")
+}
+
+// NewWithTCPAndUDP explicitly authorizes both protocols
+// for the same destination.
+func NewWithTCPAndUDP(destination string) (Policy, error) {
+	return NewWithUDP(destination, destination)
+}
+
+// NewWithUDP creates independent TCP and UDP authorization
+// rules. Empty destinations deny the respective protocol.
+func NewWithUDP(
+	tcpDestination string,
+	udpDestination string,
+) (Policy, error) {
+	tcp, err := parseDestination(tcpDestination)
+	if err != nil {
+		return Policy{}, fmt.Errorf("TCP policy: %w", err)
+	}
+
+	udp, err := parseDestination(udpDestination)
+	if err != nil {
+		return Policy{}, fmt.Errorf("UDP policy: %w", err)
+	}
+
+	return Policy{
+		tcpDestination: tcp,
+		udpDestination: udp,
+	}, nil
+}
+
+// parseDestination validates an explicitly configured
+// IPv4 destination. An empty value represents deny-all.
+func parseDestination(
+	destination string,
+) (netip.AddrPort, error) {
 	if destination == "" {
-		return Policy{}, nil
+		return netip.AddrPort{}, nil
 	}
 
 	addr, err := netip.ParseAddrPort(destination)
 	if err != nil {
-		return Policy{}, fmt.Errorf("invalid destination: %w", err)
+		return netip.AddrPort{}, fmt.Errorf(
+			"invalid destination: %w", err,
+		)
 	}
 
 	ip := addr.Addr()
@@ -30,21 +70,30 @@ func New(destination string) (Policy, error) {
 		ip.IsLoopback() ||
 		ip.IsLinkLocalUnicast() ||
 		addr.Port() == 0 {
-		return Policy{}, fmt.Errorf("unsupported destination")
+		return netip.AddrPort{}, fmt.Errorf(
+			"unsupported destination",
+		)
 	}
 
-	return Policy{
-		destination: addr,
-	}, nil
+	return addr, nil
 }
 
-// AllowsTCP reports whether an exact TCP destination is permitted.
+// AllowsTCP reports whether an exact TCP destination
+// is explicitly authorized.
 func (p Policy) AllowsTCP(destination netip.AddrPort) bool {
-	return p.destination.IsValid() &&
-		destination == p.destination
+	return p.tcpDestination.IsValid() &&
+		destination == p.tcpDestination
 }
 
-// AllowsUDP always denies external UDP traffic.
-func (p Policy) AllowsUDP(_ netip.AddrPort) bool {
-	return false
+// AllowsUDP reports whether an exact UDP destination
+// is explicitly authorized.
+func (p Policy) AllowsUDP(destination netip.AddrPort) bool {
+	return p.udpDestination.IsValid() &&
+		destination == p.udpDestination
+}
+
+// TCPDestination returns the explicitly authorized TCP destination.
+// The second return value indicates whether a destination is configured.
+func (p Policy) TCPDestination() (netip.AddrPort, bool) {
+	return p.tcpDestination, p.tcpDestination.IsValid()
 }

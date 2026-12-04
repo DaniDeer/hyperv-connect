@@ -12,7 +12,9 @@ import (
 
 	"controlled-connectivity/internal/lifecycle"
 	"controlled-connectivity/internal/policy"
+	"controlled-connectivity/internal/transport"
 
+	"github.com/containers/gvisor-tap-vsock/pkg/services/dhcp"
 	"github.com/containers/gvisor-tap-vsock/pkg/tap"
 	"github.com/containers/gvisor-tap-vsock/pkg/types"
 	"github.com/miekg/dns"
@@ -52,6 +54,7 @@ type networkRuntime struct {
 	lifecycle     *lifecycle.Runtime
 	stack         *stack.Stack
 	networkSwitch *tap.Switch
+	t             transport.Transport
 
 	closers []func(context.Context)
 	workers sync.WaitGroup
@@ -60,32 +63,34 @@ type networkRuntime struct {
 func newNetworkRuntime(
 	parent context.Context,
 	p policy.Policy,
-	enableLocalTest bool,
-	enableLocalRelay bool,
+	mode forwardingMode,
+	t transport.Transport,
 ) (*networkRuntime, error) {
-	r := &networkRuntime{
+	runtime := &networkRuntime{
 		lifecycle: lifecycle.New(parent),
+		t:         t,
 	}
 
-	if err := r.createNetwork(
-		p,
-		enableLocalTest,
-		enableLocalRelay,
-	); err != nil {
-		return r, err
+	if mode == forwardingExternalTest && t == nil {
+		return runtime, fmt.Errorf(
+			"external forwarding requires a transport provider",
+		)
 	}
 
-	if err := r.startServices(); err != nil {
-		return r, err
+	if err := runtime.createNetwork(p, mode); err != nil {
+		return runtime, err
 	}
 
-	return r, nil
+	if err := runtime.startServices(); err != nil {
+		return runtime, err
+	}
+
+	return runtime, nil
 }
 
 func (r *networkRuntime) createNetwork(
 	p policy.Policy,
-	enableLocalTest bool,
-	enableLocalRelay bool,
+	mode forwardingMode,
 ) error {
 	endpoint, err := tap.NewLinkEndpoint(
 		false, mtu, gatewayMAC, gatewayIP, nil,
@@ -150,12 +155,46 @@ func (r *networkRuntime) createNetwork(
 		},
 	})
 
+	if mode == forwardingExternalTest {
+		destination, ok := p.TCPDestination()
+		if !ok {
+			return fmt.Errorf(
+				"external forwarding requires a TCP destination",
+			)
+		}
+
+		if destination.Addr().String() != gatewayIP {
+			if err := r.stack.AddProtocolAddress(
+				nicID,
+				tcpip.ProtocolAddress{
+					Protocol: ipv4.ProtocolNumber,
+					AddressWithPrefix: tcpip.AddressWithPrefix{
+						Address: tcpip.AddrFrom4(
+							destination.Addr().As4(),
+						),
+						PrefixLen: 32,
+					},
+				},
+				stack.AddressProperties{},
+			); err != nil {
+				return fmt.Errorf(
+					"register external destination: %s", err,
+				)
+			}
+		}
+
+		log.Printf(
+			"External TCP destination registered: %s",
+			destination,
+		)
+	}
+
 	registerTCPHandler(
 		r.stack,
 		r.lifecycle,
 		p,
-		enableLocalTest,
-		enableLocalRelay,
+		mode,
+		r.t,
 	)
 
 	return nil
@@ -257,7 +296,11 @@ func (r *networkRuntime) startServices() error {
 		}
 	})
 
-	return r.startDNS()
+	if err := r.startDNS(); err != nil {
+		return err
+	}
+
+	return r.startDHCP()
 }
 
 func (r *networkRuntime) startDNS() error {
@@ -567,6 +610,73 @@ func (r *networkRuntime) Shutdown(conn net.Conn) error {
 		time.Since(started),
 		r.lifecycle.Active(),
 	)
+
+	return nil
+}
+
+// newDHCPPool creates an address pool for an isolated VM network.
+func newDHCPPool() (*tap.IPPool, error) {
+	pool, err := tap.NewIPPool(subnet)
+	if err != nil {
+		return nil, fmt.Errorf("create DHCP pool: %w", err)
+	}
+
+	if err := pool.Reserve(gatewayIP, gatewayMAC); err != nil {
+		return nil, fmt.Errorf("reserve gateway address: %w", err)
+	}
+
+	if err := pool.Reserve(
+		"192.168.127.255",
+		"reserved-broadcast",
+	); err != nil {
+		return nil, fmt.Errorf("reserve broadcast address: %w", err)
+	}
+
+	return pool, nil
+}
+
+// startDHCP starts the DHCP service for the isolated VM network.
+func (r *networkRuntime) startDHCP() error {
+	pool, err := newDHCPPool()
+	if err != nil {
+		return err
+	}
+
+	configuration := &types.Configuration{
+		MTU:               mtu,
+		Subnet:            subnet,
+		GatewayIP:         gatewayIP,
+		GatewayMacAddress: gatewayMAC,
+	}
+
+	server, err := dhcp.New(
+		configuration,
+		r.stack,
+		pool,
+	)
+	if err != nil {
+		return fmt.Errorf("create DHCP server: %w", err)
+	}
+
+	r.closers = append(r.closers, func(context.Context) {
+		_ = server.Underlying.Close()
+	})
+
+	r.startWorker(func() {
+		log.Printf(
+			"DHCP service started: subnet=%s gateway=%s",
+			subnet,
+			gatewayIP,
+		)
+
+		err := server.Serve()
+
+		if r.lifecycle.Context().Err() == nil {
+			log.Printf("DHCP service ended unexpectedly: %v", err)
+		} else {
+			log.Println("DHCP service stopped")
+		}
+	})
 
 	return nil
 }

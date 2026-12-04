@@ -12,15 +12,18 @@ var (
 	ErrInvalidConfiguration = errors.New("invalid session configuration")
 )
 
-// Manager bounds the number and duration of active sessions.
+// Manager bounds the number and optionally the lifetime
+// of active sessions.
 type Manager struct {
 	slots   chan struct{}
 	timeout time.Duration
 }
 
 // New creates a session manager with explicit resource limits.
+// A zero timeout disables the session lifetime limit.
+// Parent context cancellation and deadlines remain effective.
 func New(maxActive int, timeout time.Duration) (*Manager, error) {
-	if maxActive <= 0 || timeout <= 0 {
+	if maxActive <= 0 || timeout < 0 {
 		return nil, ErrInvalidConfiguration
 	}
 
@@ -47,7 +50,14 @@ func (m *Manager) Acquire(parent context.Context) (
 		return nil, nil, ErrCapacity
 	}
 
-	ctx, cancel := context.WithTimeout(parent, m.timeout)
+	var ctx context.Context
+	var cancel context.CancelFunc
+
+	if m.timeout > 0 {
+		ctx, cancel = context.WithTimeout(parent, m.timeout)
+	} else {
+		ctx, cancel = context.WithCancel(parent)
+	}
 
 	var once sync.Once
 

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"time"
 )
 
 const BufferSize = 32 * 1024
@@ -28,16 +29,30 @@ type transferResult struct {
 	err         error
 }
 
-// Relay transfers data bidirectionally between two TCP connections.
+// Relay transfers data bidirectionally without an additional
+// idle timeout.
+func Relay(
+	ctx context.Context,
+	left, right Connection,
+) (Result, error) {
+	return RelayWithIdleTimeout(ctx, left, right, 0)
+}
+
+// RelayWithIdleTimeout transfers data bidirectionally between
+// two TCP connections.
+//
+// A zero idle timeout disables inactivity monitoring.
+// A positive timeout applies to combined activity in both directions.
 //
 // Relay takes ownership of both connections and closes them before
 // returning. A successful EOF is propagated using TCP half-close.
 //
 // Cancellation or a transfer error terminates both directions.
-// Relay waits for both transfer goroutines before returning.
-func Relay(
-	ctx context.Context,
+// Relay waits for all workers before returning.
+func RelayWithIdleTimeout(
+	parent context.Context,
 	left, right Connection,
+	idleTimeout time.Duration,
 ) (Result, error) {
 	var result Result
 
@@ -52,7 +67,17 @@ func Relay(
 
 	defer closeConnections()
 
-	if err := ctx.Err(); err != nil {
+	if idleTimeout < 0 {
+		return result, fmt.Errorf(
+			"invalid idle timeout: %s",
+			idleTimeout,
+		)
+	}
+
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+
+	if err := context.Cause(ctx); err != nil {
 		return result, err
 	}
 
@@ -69,6 +94,32 @@ func Relay(
 		}
 	}()
 
+	var tracker *idleTracker
+
+	if idleTimeout > 0 {
+		tracker = &idleTracker{
+			lastActivity: time.Now(),
+		}
+
+		idleDone := make(chan struct{})
+
+		go func() {
+			defer close(idleDone)
+
+			watchIdle(
+				ctx,
+				idleTimeout,
+				tracker,
+				cancel,
+			)
+		}()
+
+		defer func() {
+			cancel(nil)
+			<-idleDone
+		}()
+	}
+
 	results := make(chan transferResult, 2)
 
 	transfer := func(
@@ -80,7 +131,15 @@ func Relay(
 		// Restrict the copy operation to Reader and Writer so
 		// optional optimized copy methods cannot bypass the buffer.
 		reader := struct{ io.Reader }{src}
-		writer := struct{ io.Writer }{dst}
+
+		var writer io.Writer = struct{ io.Writer }{dst}
+
+		if tracker != nil {
+			writer = activityWriter{
+				writer:  writer,
+				tracker: tracker,
+			}
+		}
 
 		n, err := io.CopyBuffer(writer, reader, buffer)
 
@@ -123,7 +182,7 @@ func Relay(
 		}
 	}
 
-	if err := ctx.Err(); err != nil {
+	if err := context.Cause(ctx); err != nil {
 		return result, err
 	}
 
