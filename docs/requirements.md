@@ -16,6 +16,20 @@ NixOS and the associated developer platform represent
 an initial integration use case rather than a restriction
 of the overall architecture.
 
+The connector should provide a practical networking experience
+for developers using Hyper-V Linux virtual machines.
+
+Guest applications should use standard operating system
+network interfaces and existing application authentication
+mechanisms.
+
+Network policies should be configurable by the user rather
+than require a fixed access model.
+
+The connector complements existing network infrastructure.
+It does not replace enterprise firewalls, VPN clients,
+authentication proxies, or organizational security systems.
+
 ## Requirement Classification
 
 Requirements are classified using three priorities:
@@ -54,6 +68,12 @@ the necessary functionality.
 | FR-12 | Host-guest file sharing | Optional |
 | FR-13 | Standalone guest operation without host integration | Required |
 | FR-14 | Distribution-independent Linux integration | Required |
+| FR-15 | Declarative host connectivity configuration | Required |
+| FR-16 | Reusable named network policy profiles | Required |
+| FR-17 | Independent VM-to-policy assignments | Required |
+| FR-18 | Explicitly configurable restrictive and permissive connectivity profiles | Required |
+| FR-19 | Automatic guest network configuration | Required |
+| FR-20 | Operation without connector-specific application configuration | Required |
 
 Transparent networking means that applications should
 be able to use standard operating system networking
@@ -178,12 +198,70 @@ validated separately from TCP streaming behavior.
 | DNS-07 | DNS response size and truncation handling | Required |
 | DNS-08 | Local service discovery | Optional |
 | DNS-09 | Encrypted DNS transport | Optional |
+| DNS-10 | Native host address resolution | Required |
+| DNS-11 | Per-profile DNS resolution configuration | Required |
+| DNS-12 | Bounded concurrent DNS requests | Required |
+| DNS-13 | DNS lookup timeout and cancellation | Required |
+| DNS-14 | Support for additional DNS record types | Required where applicable |
 
 DNS resolution must respect existing organizational
 network and DNS policies.
 
 Internal and external DNS namespaces must not be exposed
 to unauthorized resolvers.
+
+Native host address resolution should reuse the resolver
+configuration of the Windows operating system.
+
+The connector should not require hardcoded corporate DNS
+servers or duplicate host-specific DNS routing configuration
+when native host resolution can satisfy the requirements.
+
+Address resolution, general DNS message forwarding, split
+DNS behavior, and support for additional record types are
+distinct capabilities and must be evaluated separately.
+
+## Network Policy Requirements
+
+| ID | Requirement | Priority |
+| --- | --- | --- |
+| NP-01 | Declarative network policy configuration | Required |
+| NP-02 | Reusable named policy profiles | Required |
+| NP-03 | Explicit VM-to-policy assignments | Required |
+| NP-04 | Independent TCP and UDP policy evaluation | Required |
+| NP-05 | IPv4 address and CIDR destination matching | Required |
+| NP-06 | Individual destination ports and inclusive port ranges | Required |
+| NP-07 | Explicit allow and deny rules | Required |
+| NP-08 | Explicit default allow and default deny actions | Required |
+| NP-09 | Deny precedence for conflicting rules | Required |
+| NP-10 | Default-deny behavior for unspecified policies | Required |
+| NP-11 | Explicitly configurable native host DNS resolution | Required |
+| NP-12 | Configuration validation before runtime activation | Required |
+| NP-13 | IPv6 destination policy support | Optional |
+| NP-14 | Domain-based destination policies | Optional |
+| NP-15 | Configuration reload without host process restart | Optional |
+
+The connector must support different connectivity profiles
+for different virtual machines.
+
+A restrictive profile may permit only selected destinations
+and protocols.
+
+An explicitly permissive profile may permit general network
+connectivity while retaining configured exclusions and
+applicable host and network restrictions.
+
+Connector policies do not override existing operating system,
+VPN, proxy, or organizational network access controls.
+
+Policy support and protocol forwarding support must be
+validated independently.
+
+For example, implementing UDP policy evaluation does not
+establish that UDP forwarding is available.
+
+The configuration format should remain simple, declarative,
+and independent of individual Linux distributions.
 
 ## Security and Compliance Requirements
 
@@ -206,18 +284,28 @@ to unauthorized resolvers.
 | SEC-15 | Security-relevant event logging | Required |
 | SEC-16 | Centralized policy distribution | Optional |
 
-The connector must not bypass host firewall restrictions,
+The connector must respect existing host firewall restrictions,
 VPN restrictions, organizational proxy requirements,
-network segmentation, or other security controls.
+network segmentation, and other applicable security controls.
 
-External connectivity must be evaluated and operated
-within an authorized environment.
+Connector policies define the access permitted by the
+configured connector instance.
 
-Host-side connectivity must not grant virtual machines
-network access beyond their explicitly authorized scope.
+They are not a replacement for existing host or organizational
+network security policies.
 
-The selected architecture must preserve effective security
-policy enforcement across host-guest communication paths.
+Explicit VM authorization and secure default configuration
+remain mandatory, including when a permissive network policy
+is deliberately configured.
+
+Network access remains subject to the restrictions imposed
+by the underlying host and network environment.
+
+Successful connectivity alone does not demonstrate
+organizational policy compliance.
+
+The connector is not responsible for implementing a complete
+enterprise security or centralized policy management platform.
 
 ## Network Environment Requirements
 
@@ -295,6 +383,10 @@ environment without requiring connector-specific modifications.
 | OP-16 | Windows service integration | Optional |
 | OP-17 | Centralized deployment and configuration | Optional |
 | OP-18 | Automatic component updates | Optional |
+| OP-19 | Reusable regression and acceptance test procedures | Required |
+| OP-20 | Documented operating system and dependency compatibility baseline | Required |
+| OP-21 | Machine-readable acceptance test results | Required |
+| OP-22 | Compatibility validation after relevant component updates | Required |
 
 Automatic recovery does not require existing TCP sessions
 or UDP flow associations to survive transport interruption.
@@ -361,7 +453,12 @@ The initial project scope does not include:
 
 - Replacing organizational VPN infrastructure.
 - Bypassing host firewall or organizational security policies.
-- Providing unrestricted guest internet access.
+- Granting network access that overrides existing host or
+  organizational restrictions.
+- Replacing enterprise firewall or network security platforms.
+- Implementing centralized security policy management.
+- Implementing application-specific authentication mechanisms
+  when existing applications or proxy tools provide them.
 - Implementing a universal network router.
 - Implementing a custom VPN protocol.
 - Developing a custom kernel-level network driver.

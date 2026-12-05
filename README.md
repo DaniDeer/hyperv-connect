@@ -36,7 +36,11 @@ requirements are maintained in [Requirements](docs/requirements.md).
 
 **Early development – technology evaluation.**
 
-The networking architecture has not yet been selected.
+The current experiments demonstrate the feasibility of transparent
+IPv4 networking and policy-controlled external TCP connectivity
+using existing userspace networking components.
+
+The final networking architecture has not yet been selected.
 No production-ready implementation is currently available.
 
 ### Validated Capabilities
@@ -44,42 +48,45 @@ No production-ready implementation is currently available.
 Experimental validation has demonstrated:
 
 - Native Hyper-V socket communication.
-- Positive VM identity validation.
-- Rejection of unauthorized virtual machines.
+- Positive VM identity validation and unauthorized VM rejection.
 - Native Linux TAP and Ethernet networking.
 - Isolated networking using existing gVisor components.
 - Internal TCP, UDP, ICMP, and DNS communication.
+- Declarative VM-to-network-policy assignments.
 - Destination-based TCP policy enforcement.
+- Automatic IPv4 configuration using DHCP.
+- Policy-controlled external IPv4 TCP forwarding.
+- Native host address resolution through guest DNS services.
+- DNS resolution over TCP and UDP.
 - Persistent TAP configuration across transport interruptions.
 - Reproducible guest connector packaging with Nix.
-- Automatic transport reconnection.
+- Automatic transport reconnection after host process restart.
+- Transport recovery after guest connector restart.
 - Bidirectional TCP streaming relay.
-- End-to-end payload integrity up to 8 MiB.
+- End-to-end payload integrity up to 8 MiB in isolated relay tests.
 - Independent network runtimes per transport connection.
-- Eight concurrent TCP relay sessions.
-- Session capacity enforcement.
-- Concurrent session cancellation and runtime recovery.
+- Eight concurrent TCP relay sessions in isolated runtime tests.
+- Session capacity enforcement and concurrent session cancellation.
 - Controlled runtime and Windows host process shutdown.
+- Reusable automated regression and Hyper-V acceptance tests.
+
+External TCP forwarding requires explicit activation and is
+subject to the configured network policy.
 
 ### Current Evaluation Priorities
 
-The next architecture feasibility milestone focuses on:
-
-- Authorized external TCP connectivity.
-- Authorized external UDP connectivity.
-- External DNS integration.
+- External UDP connectivity.
 - Compatibility with QUIC and HTTP/3.
+- Application-specific proxy and development tool compatibility.
+- Declarative guest network and service configuration.
 - Preservation of host and organizational network policies.
+- Comparison with alternative networking approaches.
 
-External network forwarding remains disabled in the
-controlled connectivity experiment.
+Authorized external TCP connectivity has been demonstrated
+in a controlled Hyper-V environment.
 
-Successful isolated networking does not establish
-external connectivity or organizational policy compliance.
-
-The feasibility of authorized external connectivity must
-be demonstrated before the current architecture candidate
-can be considered viable for its intended use.
+These results do not establish general network compatibility
+or organizational policy compliance.
 
 ### Remaining Evaluation
 
@@ -87,8 +94,9 @@ Additional evaluation is required for:
 
 - Outstanding network runtime lifecycle limitations.
 - Concurrent multi-VM isolation.
+- IPv6 packet forwarding.
+- Broader DNS protocol support.
 - Docker and development tool compatibility.
-- Declarative guest network configuration.
 - Recovery after network, VPN, and operating system changes.
 - Administrative and operational requirements.
 - Sustained throughput and resource consumption.
@@ -97,8 +105,10 @@ Additional evaluation is required for:
 Existing technologies remain preferred over custom
 networking components.
 
-See the [experiments](experiments/README.md) and
-[technology evaluation](docs/evaluation.md) for details.
+See the [experiments](experiments/README.md),
+[technology evaluation](docs/evaluation.md), and
+[compatibility baseline](experiments/controlled-connectivity/tests/acceptance/COMPATIBILITY.md)
+for details.
 
 ## Design Principles
 

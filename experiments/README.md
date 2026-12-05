@@ -16,26 +16,52 @@ own dependencies.
 | [Hyper-V Socket Transport](hvsock-transport/README.md) | Transport validated |
 | [Native TAP Networking](tap-networking/README.md) | Isolated TAP networking validated |
 | [Virtual Networking](virtual-networking/README.md) | Isolated network services validated |
-| [Controlled Connectivity](controlled-connectivity/README.md) | Local TCP policy enforcement validated |
+| [Controlled Connectivity](controlled-connectivity/README.md) | Authorized external IPv4 TCP and native host DNS validated |
 
 ## Controlled Connectivity Progress
 
 | Stage | Status |
 | --- | --- |
-| TCP policy auditing | 6/6 manual tests passed |
-| Isolated TCP policy enforcement | 9/9 manual tests passed |
-| Authorized host-side TCP relay | Pending |
+| TCP policy auditing | Validated |
+| Isolated TCP policy enforcement | Validated |
 | Session lifecycle and resource limits | Partially validated |
 | Bounded graceful TCP shutdown | Validated |
+| Native TCP streaming relay | Validated |
+| Independent VM runtime lifecycle | Validated within the tested scope |
+| Runtime lifecycle hardening | Partially validated |
+| Authorized external TCP forwarding | Validated |
+| Declarative VM policy assignments | Validated |
+| Automatic guest IPv4 configuration | Validated |
+| Native host address resolution | Validated |
+| External UDP forwarding | Pending |
+| Automated regression workflow | Implemented, CI execution pending |
+| Reusable Hyper-V acceptance suite | Validated within the tested scope |
 | Production lifecycle integration | Pending |
+
+## Compatibility and Regression Testing
+
+The controlled connectivity experiment maintains automated Go
+regression tests and reusable host and guest acceptance scripts.
+
+The [compatibility baseline](controlled-connectivity/tests/acceptance/COMPATIBILITY.md)
+records the validated operating systems, dependencies, and
+acceptance results.
+
+Automated component and integration tests complement, but do
+not replace, acceptance testing in a real Hyper-V environment.
 
 ## Evaluation Boundaries
 
 Experimental validation does not imply production readiness.
 
-External network connectivity, organizational policy compliance,
-multi-VM isolation, and automatic recovery remain subject to
-further evaluation.
+Authorized external IPv4 TCP connectivity and native host
+address resolution have been demonstrated in a controlled
+Hyper-V environment.
+
+External UDP forwarding, broader DNS protocol support, IPv6
+forwarding, concurrent multi-VM isolation, recovery across
+operating system and network changes, and organizational
+policy compliance remain subject to further evaluation.
 
 See the [technology evaluation](../docs/evaluation.md) and
 [roadmap](../docs/roadmap.md) for overall project progress.

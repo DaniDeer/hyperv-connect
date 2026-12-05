@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 
-	"controlled-connectivity/internal/policy"
 	"controlled-connectivity/internal/transport"
 
 	"github.com/Microsoft/go-winio"
@@ -32,6 +31,12 @@ func main() {
 }
 
 func run(ctx context.Context) error {
+	configPath := flag.String(
+		"config",
+		"",
+		"Path to declarative YAML configuration",
+	)
+
 	vmID := flag.String(
 		"vm-id",
 		"",
@@ -89,15 +94,31 @@ func run(ctx context.Context) error {
 	}
 
 	if mode == forwardingExternalTest &&
+		*configPath == "" &&
 		*allowedDestination == "" {
 		return fmt.Errorf(
 			"external TCP test requires an explicit destination",
 		)
 	}
 
-	accessPolicy, err := policy.New(*allowedDestination)
+	configuration, err := loadHostConfiguration(
+		*configPath,
+		*vmID,
+		*allowedDestination,
+	)
 	if err != nil {
-		return fmt.Errorf("invalid access policy: %w", err)
+		return fmt.Errorf(
+			"host configuration: %w",
+			err,
+		)
+	}
+
+	if configuration.declarative &&
+		(mode == forwardingLocalEcho ||
+			mode == forwardingLocalRelay) {
+		return fmt.Errorf(
+			"local forwarding test modes require legacy CLI configuration",
+		)
 	}
 
 	var t transport.Transport
@@ -112,11 +133,6 @@ func run(ctx context.Context) error {
 		}
 
 		externalForwardingEnabled = true
-	}
-
-	vm, err := guid.FromString(*vmID)
-	if err != nil {
-		return fmt.Errorf("invalid VM ID: %w", err)
 	}
 
 	service, err := guid.FromString(serviceID)
@@ -155,6 +171,16 @@ func run(ctx context.Context) error {
 	}()
 
 	log.Println("Controlled gVisor networking experiment")
+	if configuration.declarative {
+		log.Println("Configuration mode: declarative")
+	} else {
+		log.Println("Configuration mode: legacy CLI")
+	}
+
+	log.Printf(
+		"Authorized virtual machines: %d",
+		configuration.Count(),
+	)
 	log.Printf("Forwarding mode: %s", mode)
 	if externalForwardingEnabled {
 		log.Println("External TCP forwarding: configured")
@@ -163,7 +189,7 @@ func run(ctx context.Context) error {
 	}
 
 	log.Println("External UDP forwarding: not integrated")
-	log.Println("External DNS connectivity: not validated")
+	log.Println("DNS resolution: per-VM network policy")
 	log.Println("Runtime isolation: per authorized VM transport")
 	log.Println("Controlled process shutdown: enabled")
 
@@ -193,9 +219,22 @@ func run(ctx context.Context) error {
 		}
 
 		remote, ok := conn.RemoteAddr().(*winio.HvsockAddr)
-		if !ok || remote.VMID != vm {
+		if !ok {
 			_ = conn.Close()
-			log.Println("Rejected unauthorized VM")
+			log.Println("Rejected unknown transport address")
+			continue
+		}
+
+		accessPolicy, authorized := configuration.PolicyForVM(
+			remote.VMID,
+		)
+
+		if !authorized {
+			_ = conn.Close()
+			log.Printf(
+				"Rejected unauthorized VM: vm=%s",
+				remote.VMID,
+			)
 			continue
 		}
 

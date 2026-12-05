@@ -2,11 +2,31 @@
 
 ## Project
 
-hyperv-connect is a lightweight connector for Windows hosts
-and Hyper-V Linux guests.
+hyperv-connect is a lightweight networking and integration
+connector for Windows hosts and Hyper-V Linux guests.
+
+Its primary objective is transparent, reliable connectivity
+for standard Linux applications and developer workloads.
+
+Projects such as VPNKit, wsl-vpnkit, and Px provide useful
+functional and architectural references. Their implementations
+are not necessarily direct dependencies or architecture choices.
 
 Prioritize application transparency, simplicity, reliability,
-security, and minimal dependencies.
+maintainability, secure defaults, and minimal dependencies.
+
+The connector should provide user-configurable connectivity
+rather than impose a fixed network access model.
+
+Support restrictive network policies as well as explicitly
+configured permissive profiles.
+
+The connector is not an enterprise firewall, VPN replacement,
+network security platform, or centralized policy enforcement
+system.
+
+Existing operating system, network, VPN, proxy, and
+organizational security controls remain authoritative.
 
 The core implementation must remain independent of individual
 Linux distributions and application frameworks.
@@ -67,6 +87,16 @@ implementation already exists.
 - Do not mark requirements as validated without supporting evidence.
 - Do not present individual timing observations as benchmarks.
 - Do not introduce production guarantees based on experimental limits.
+- Prioritize representative developer workloads over artificial
+  test scenarios once basic component feasibility is established.
+- Distinguish implemented components from active runtime capabilities.
+- Do not infer application compatibility from transport support alone.
+- Reuse established regression tests instead of repeatedly
+  rebuilding equivalent validation infrastructure.
+- Preserve compatibility baselines for operating system and
+  dependency updates.
+- Prefer focused application acceptance over unnecessary
+  experimental infrastructure.
 
 When a fundamental feasibility requirement cannot be satisfied,
 reassess the architecture before investing in further implementation.
@@ -111,28 +141,48 @@ reassess the architecture before investing in further implementation.
 - Never disable quality checks merely to make CI pass.
 - Report validation failures and untested behavior explicitly.
 
-## Security
+## Security and Network Policy
 
 - Apply least privilege and secure defaults.
-- Authenticate and authorize host-guest communication.
-- Preserve virtual machine isolation.
+- Require explicit authorization of virtual machine connections.
+- Preserve independent virtual machine network state.
+- Keep network policy independent of transport implementation.
+- Support declarative, user-configurable network policies.
+- Support restrictive and explicitly permissive policy profiles.
+- Keep TCP and UDP policy evaluation independent.
+- Preserve default-deny behavior for unspecified policies.
+- Enforce configured protocol and destination rules.
 - Respect operating system and organizational security policies.
-- Never bypass firewall, VPN, proxy, or network segmentation controls.
+- Do not circumvent firewall, VPN, proxy, or network segmentation controls.
 - Never commit credentials, secrets, or private configurations.
-- Never expose unrestricted forwarding or file access by default.
 - Treat external input and guest requests as untrusted.
-- Enforce explicit protocol and destination access policies.
 - Protect credentials and sensitive diagnostic information.
-- Fail closed on authorization failure.
+- Fail closed on VM authorization failure.
 - Fail closed when runtime cleanup cannot be completed safely.
 
-External connectivity experiments require an authorized environment
-and an explicitly defined connectivity scope.
+Connector policies define the connectivity that hyperv-connect
+permits for a virtual machine.
 
-Successful isolated networking does not establish authorization
-for external network forwarding.
+They do not grant access that is prohibited by the underlying
+operating system or network environment.
 
-Do not weaken security controls to make connectivity tests pass.
+An explicitly permissive connector policy is a supported
+configuration choice. It does not imply unrestricted network
+access or exemption from external security controls.
+
+Do not require individual destination allowlisting when a
+user-configured broader policy satisfies the intended use case.
+
+Do not introduce enterprise security platform functionality
+without an explicit project requirement.
+
+External connectivity must be evaluated using authorized
+network environments and appropriate test destinations.
+
+Distinguish successful connectivity from evidence of
+organizational policy compliance.
+
+Do not weaken existing security controls to make tests pass.
 
 ## Documentation
 

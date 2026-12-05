@@ -16,6 +16,27 @@ Use sequential filenames:
 
 Keep records concise and focused on the decision.
 
+## Status Definitions
+
+| Status | Meaning |
+| --- | --- |
+| Proposed | Architecture or design candidate under evaluation |
+| Accepted | Established project decision |
+| Accepted for the experimental implementation | Decision applicable to the current experiment |
+| Superseded | Replaced by a subsequent architecture decision |
+| Rejected | Evaluated but not selected |
+
+An accepted experimental decision does not establish
+production readiness.
+
 ## Decisions
 
-No architecture decisions recorded yet.
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-reuse-existing-networking-components.md) | Reuse existing networking components | Accepted |
+| [0002](0002-declarative-network-policies.md) | Declarative network policies | Accepted for the experimental implementation |
+| [0003](0003-native-host-address-resolution.md) | Native host address resolution | Accepted for the experimental implementation |
+| [0004](0004-hyper-v-userspace-networking.md) | Hyper-V socket-based userspace networking | Proposed |
+
+The final production architecture selection remains subject
+to the documented technology evaluation.

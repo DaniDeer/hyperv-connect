@@ -1,11 +1,12 @@
 module controlled-connectivity
 
-go 1.26.10
+go 1.26.11
 
 require (
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/containers/gvisor-tap-vsock v0.9.1
 	github.com/miekg/dns v1.1.73
+	go.yaml.in/yaml/v3 v3.0.5
 	gvisor.dev/gvisor v0.0.0-20260413194555-9680d69bf798
 )
 

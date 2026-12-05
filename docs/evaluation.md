@@ -159,7 +159,9 @@ Docker compatibility, and multi-VM isolation remain pending.
 
 ### Controlled Connectivity
 
-Status: Partially validated on 2026-12-03.
+Status: External IPv4 TCP and native host address resolution
+validated on 2026-12-05. Production suitability remains under
+evaluation.
 
 The experiment extends isolated virtual networking with
 explicit destination-based TCP policy decisions.
@@ -600,113 +602,268 @@ not Windows Service Control or forced process termination.
 
 External forwarding remains disabled.
 
+#### Stage 8 – Authorized external connectivity
+
+Validated on 2026-12-05.
+
+The controlled connectivity experiment extends the existing
+gVisor networking data path with a generic IPv4 TCP gateway,
+native host address resolution, automatic guest network
+configuration, and declarative VM network policies.
+
+##### Implementation
+
+The external TCP data path reuses the existing Hyper-V socket
+transport, Ethernet switch, gVisor network stack, runtime
+lifecycle, session manager, and bidirectional streaming relay.
+
+Native host TCP connections are established through an
+independent transport implementation.
+
+The destination policy is evaluated before endpoint creation
+and again before the native external connection is established.
+
+The generic IPv4 gateway supports multiple destination
+addresses without registering an individual virtual network
+address for each permitted target.
+
+External forwarding requires explicit activation.
+
+The default mode remains policy auditing without external
+TCP forwarding.
+
+##### Declarative configuration
+
+The configuration supports:
+
+- Explicitly authorized virtual machine identifiers.
+- Named network policy profiles.
+- VM-to-policy assignments.
+- Independent TCP and UDP policies.
+- IPv4 address and CIDR destination matching.
+- Single ports and inclusive port ranges.
+- Explicit allow and deny rules.
+- Deny precedence and implicit default-deny behavior.
+- Per-profile native host DNS resolution settings.
+
+Configuration loading rejects unknown fields, unsupported
+configuration versions, invalid rules, duplicate virtual
+machine identifiers, and unknown policy assignments.
+
+UDP policy evaluation is implemented and tested independently.
+External UDP forwarding is not integrated into the runtime.
+
+##### Native host address resolution
+
+The DNS service uses the native host resolver for supported
+address lookups.
+
+The implementation supports:
+
+- Local gateway address records.
+- Native IPv4 and IPv6 address lookup interfaces.
+- DNS requests over UDP and TCP.
+- Bounded concurrent resolver requests.
+- Lookup deadlines and runtime context cancellation.
+- UDP response truncation and EDNS0 buffer limits.
+
+Positive native IPv4 resolution was validated in the real
+Hyper-V environment.
+
+IPv6 address lookup behavior was validated with an injected
+resolver, but positive native AAAA resolution remains
+unvalidated in the real host environment.
+
+The implementation is an address-resolution gateway rather
+than a general-purpose DNS forwarding server.
+
+##### Regression validation
+
+All nine internal Go packages passed with the race detector
+enabled.
+
+Windows AMD64 cross-compilation and Windows integration
+tests completed successfully.
+
+Integration tests validated Ethernet frame transport,
+generic IPv4 gateway forwarding, destination policy
+enforcement, extended TCP sessions, bidirectional transfer,
+and runtime cleanup.
+
+A GitHub Actions regression workflow was implemented.
+Its first execution remains pending.
+
+##### Real Hyper-V acceptance
+
+The final acceptance run used a Windows 11 host and a
+NixOS 26.05 guest.
+
+| Test area | Result |
+| --- | --- |
+| Host regression | 5 passed, 0 failed, 2 skipped |
+| Guest network and service acceptance | 12 passed, 0 failed, 0 skipped |
+| Transport recovery | 3 passed, 0 failed, 0 skipped |
+| Host controlled shutdown | 21 passed, 0 failed, 3 skipped |
+
+The external TCP acceptance verified successful communication
+with an authorized HTTP endpoint and rejection of a destination
+outside the configured policy.
+
+Native host DNS resolution was validated over both guest DNS
+transport protocols and through the guest system resolver.
+
+Host-side relay counters confirmed bidirectional transfer
+without relay or context errors.
+
+An invalid zero-value VM identifier was rejected during
+transport recovery.
+
+##### Runtime recovery and shutdown
+
+The guest connector was deliberately stopped and restarted
+while the Windows host remained running.
+
+The host destroyed the previous network runtime and
+initialized an independent replacement runtime.
+
+The observed guest connectivity recovery interval was
+21 seconds, including manual connector restart.
+
+This observation does not establish an automatic
+reconnection latency or performance guarantee.
+
+Controlled Windows host shutdown completed all five
+ordered runtime cleanup steps and reported zero remaining
+active handlers.
+
+Complete shutdown evidence was captured using direct
+stdout and stderr redirection.
+
+##### Acceptance infrastructure
+
+Reusable host, guest, and recovery scripts record
+machine-readable TAP results.
+
+The scripts were validated in the real Hyper-V environment
+after correcting issues in PowerShell parameter syntax,
+DNS output parsing, and curl error interpretation.
+
+A PowerShell logging pipeline initially omitted final
+shutdown messages. Direct file redirection captured the
+complete shutdown sequence.
+
+No Go runtime changes were required to resolve these
+acceptance tooling issues.
+
+The validated operating systems, dependencies, and binary
+identities are recorded in the
+[compatibility baseline](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/tests/acceptance/COMPATIBILITY.md).
+
+##### Evaluation boundaries
+
+The results demonstrate authorized external IPv4 TCP
+connectivity and native host address resolution within
+the tested environment.
+
+They do not demonstrate external UDP forwarding, IPv6
+packet forwarding, concurrent multi-VM operation, general
+application compatibility, or organizational policy compliance.
+
+The architecture remains experimental.
+
 #### Security boundaries and limitations
 
-The bounded local TCP echo service operates entirely inside
-the isolated gVisor network stack.
+The controlled connectivity experiment supports isolated
+local test modes and explicitly activated external TCP
+forwarding.
 
-The integrated streaming relay connects exclusively to a
-dedicated native TCP loopback test service created by the
-host process.
+VM authorization and network destination policies are
+independent of the underlying transport implementation.
 
-The experiment does not establish connections to external
-network destinations or existing host network services.
+The configured network policy controls forwarded TCP
+connection requests. It does not replace Windows security
+controls or organizational network policies.
 
-No guest-provided address is used as a native connection
-target.
+Internal HTTP, UDP, DHCP, and DNS services operate within
+the virtual network and have independent service behavior.
 
-External forwarding remains disabled.
+Native host address resolution is explicitly configurable
+per network profile.
 
-The TCP policy applies to forwarded connection requests
-and does not replace the independently configured
-internal HTTP, UDP, and DNS services.
+External TCP forwarding was validated using explicitly
+authorized test destinations.
 
-The results demonstrate experimental policy enforcement
-within the isolated network, not enforcement of Windows
-or organizational network policies.
-
-Successful local relay validation does not establish
-authorization for external network connectivity.
+Successful external connectivity does not establish
+authorization for additional destinations or demonstrate
+general organizational policy compliance.
 
 Remaining evaluation:
 
-- Authorized external TCP connectivity.
 - Host and organizational network policy compliance.
-- Automated integrated Hyper-V data-path tests.
-- Concurrent integrated relay sessions under load.
-- Cancellation during blocked writes.
-- Cancellation of multiple simultaneous gVisor relay sessions.
-- Explicit relay deadline and transfer failure validation.
+- External UDP forwarding and IPv6 packet forwarding.
+- Broader DNS protocol support.
+- Application-specific proxy compatibility.
+- Concurrent integrated relay sessions under sustained load.
+- Integrated cancellation during blocked gVisor writes.
+- Integrated relay deadline and transfer failure validation.
 - Cancellation during TCP endpoint creation.
 - Synchronization of late-starting forwarder handlers.
-- Runtime shutdown failure handling.
-- Host process shutdown and operating system signal handling.
-- Session termination reason logging.
+- Complete internal service shutdown error propagation.
+- Host-level fault injection for incomplete runtime cleanup.
+- Operating system shutdown and service lifecycle integration.
+- Expected transport closure logging.
 - Sustained throughput and resource consumption benchmarking.
 - Production connection lifecycle and resource management.
 - Declarative guest network and service configuration.
-- External UDP and DNS requirements.
 - Recovery across operating system and network changes.
-- Multi-VM isolation.
+- Concurrent multi-VM isolation.
 - Docker and development tool compatibility.
 - Upstream review and acceptance of the TAP persistence patch.
 - Adoption of an upstream release containing the fix.
 
-[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/README.md)
+See the [controlled connectivity experiment](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/README.md)
+for implementation details and acceptance procedures.
 
 ### Preliminary Assessment
 
 Selective reuse of gvisor-tap-vsock and gVisor components
-is a promising approach.
+remains a promising architecture candidate.
 
-Experimental validation demonstrates that transparent
-guest networking and destination-based TCP policy
-enforcement can be implemented within an isolated
-network without developing a custom network stack.
+Experimental validation demonstrates that transparent guest
+networking, destination-based policy enforcement, native
+host TCP connections, and native host address resolution
+can be integrated without implementing a custom network stack.
 
-The integrated streaming relay additionally demonstrates
-that the existing gVisor data path can be connected to
-native host-side TCP connections.
+The isolated experiments established bidirectional payload
+integrity, concurrent TCP sessions, session capacity
+enforcement, and controlled runtime cancellation.
 
-Byte-exact bidirectional payload transfers of up to 8 MiB
-per direction were validated under Hyper-V while retaining
-the existing experimental session limits.
+The subsequent external connectivity experiment demonstrated
+a generic IPv4 gateway with declarative VM network policies
+and native host connectivity.
 
-Automatic transport recovery and persistent guest network
-configuration were demonstrated following a host process
-restart.
+Automatic guest network configuration, transport recovery,
+and controlled host shutdown were validated in a real
+Hyper-V environment.
 
-Independent network runtimes additionally demonstrated
-controlled session cancellation, resource cleanup, and
-connectivity recovery following guest transport disconnection
-without restarting the Windows host process.
-
-Runtime lifecycle hardening additionally demonstrated
-concurrent cancellation of eight established TCP relay
-sessions, complete handler release, independent runtime
-recovery, and controlled Windows host termination.
+Reusable regression and acceptance tests provide a baseline
+for evaluating future dependency and operating system updates.
 
 The remaining lifecycle limitations concern asynchronous
 gVisor forwarder admission, pending TCP endpoint creation,
-integrated blocked-write behavior, and exceptional
-shutdown conditions.
+integrated blocked-write behavior, and exceptional shutdown
+conditions.
+
+External UDP forwarding, IPv6 forwarding, broader application
+compatibility, concurrent multi-VM operation, and organizational
+policy compliance remain open.
 
 The results support continued evaluation of the existing
 networking architecture without establishing production
 readiness.
 
-The runtime lifecycle remains experimental, particularly
-for concurrent session cancellation and endpoint creation
-during shutdown.
-
-The experiments have not yet demonstrated authorized
-external connectivity, host network policy compliance,
-multi-VM isolation, or production-ready lifecycle
-management.
-
-Further practical validation and comparison with
-alternative approaches are required before selecting
-the final architecture.
+Further practical validation and comparison with alternative
+approaches are required before selecting the final architecture.
 
 ## Decision
 

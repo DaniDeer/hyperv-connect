@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"controlled-connectivity/internal/dnsproxy"
 	"controlled-connectivity/internal/lifecycle"
 	"controlled-connectivity/internal/policy"
 	"controlled-connectivity/internal/transport"
@@ -55,6 +56,7 @@ type networkRuntime struct {
 	stack         *stack.Stack
 	networkSwitch *tap.Switch
 	t             transport.Transport
+	dnsResolver   dnsproxy.Resolver
 
 	closers []func(context.Context)
 	workers sync.WaitGroup
@@ -92,6 +94,12 @@ func (r *networkRuntime) createNetwork(
 	p policy.Policy,
 	mode forwardingMode,
 ) error {
+	if p.DNSResolver() == policy.DNSResolverHost {
+		r.dnsResolver = dnsproxy.NewSystemResolver()
+	} else {
+		r.dnsResolver = nil
+	}
+
 	endpoint, err := tap.NewLinkEndpoint(
 		false, mtu, gatewayMAC, gatewayIP, nil,
 	)
@@ -156,37 +164,11 @@ func (r *networkRuntime) createNetwork(
 	})
 
 	if mode == forwardingExternalTest {
-		destination, ok := p.TCPDestination()
-		if !ok {
-			return fmt.Errorf(
-				"external forwarding requires a TCP destination",
-			)
+		if err := configureGateway(r.stack); err != nil {
+			return err
 		}
 
-		if destination.Addr().String() != gatewayIP {
-			if err := r.stack.AddProtocolAddress(
-				nicID,
-				tcpip.ProtocolAddress{
-					Protocol: ipv4.ProtocolNumber,
-					AddressWithPrefix: tcpip.AddressWithPrefix{
-						Address: tcpip.AddrFrom4(
-							destination.Addr().As4(),
-						),
-						PrefixLen: 32,
-					},
-				},
-				stack.AddressProperties{},
-			); err != nil {
-				return fmt.Errorf(
-					"register external destination: %s", err,
-				)
-			}
-		}
-
-		log.Printf(
-			"External TCP destination registered: %s",
-			destination,
-		)
+		log.Println("Generic IPv4 gateway enabled")
 	}
 
 	registerTCPHandler(
@@ -304,76 +286,77 @@ func (r *networkRuntime) startServices() error {
 }
 
 func (r *networkRuntime) startDNS() error {
+	ctx, cancel := context.WithCancel(r.lifecycle.Context())
+
+	handler, err := dnsproxy.NewHandler(
+		ctx,
+		r.dnsResolver,
+		dnsName,
+		net.ParseIP(gatewayIP),
+		dnsproxy.DefaultLookupTimeout,
+	)
+	if err != nil {
+		cancel()
+		return fmt.Errorf(
+			"create DNS handler: %w",
+			err,
+		)
+	}
+
 	address := virtualAddress(53)
 
 	udpConn, err := gonet.DialUDP(
-		r.stack, &address, nil, ipv4.ProtocolNumber,
+		r.stack,
+		&address,
+		nil,
+		ipv4.ProtocolNumber,
 	)
 	if err != nil {
+		cancel()
 		return err
 	}
 
 	tcpListener, err := gonet.ListenTCP(
-		r.stack, address, ipv4.ProtocolNumber,
+		r.stack,
+		address,
+		ipv4.ProtocolNumber,
 	)
 	if err != nil {
+		cancel()
 		_ = udpConn.Close()
 		return err
 	}
 
-	handler := dns.HandlerFunc(func(
-		w dns.ResponseWriter,
-		req *dns.Msg,
-	) {
-		response := new(dns.Msg)
-		response.SetReply(req)
-		response.Authoritative = true
-		response.RecursionAvailable = false
+	newDNSHandler := func(udp bool) dns.Handler {
+		return dns.HandlerFunc(func(
+			w dns.ResponseWriter,
+			req *dns.Msg,
+		) {
+			response := handler.Resolve(req)
 
-		if len(req.Question) != 1 {
-			response.Rcode = dns.RcodeFormatError
-		} else {
-			q := req.Question[0]
-
-			log.Printf(
-				"DNS query: %s type=%d",
-				q.Name,
-				q.Qtype,
+			dnsproxy.PrepareResponse(
+				req,
+				response,
+				udp,
 			)
 
-			if q.Qclass != dns.ClassINET {
-				response.Rcode = dns.RcodeRefused
-			} else if dns.CanonicalName(q.Name) != dnsName {
-				response.Rcode = dns.RcodeNameError
-			} else if q.Qtype == dns.TypeA {
-				response.Answer = append(
-					response.Answer,
-					&dns.A{
-						Hdr: dns.RR_Header{
-							Name:   q.Name,
-							Rrtype: dns.TypeA,
-							Class:  dns.ClassINET,
-							Ttl:    60,
-						},
-						A: net.ParseIP(gatewayIP).To4(),
-					},
+			if err := w.WriteMsg(response); err != nil {
+				log.Printf(
+					"DNS response failed: %v",
+					err,
 				)
 			}
-		}
-
-		if err := w.WriteMsg(response); err != nil {
-			log.Printf("DNS response failed: %v", err)
-		}
-	})
+		})
+	}
 
 	udpServer := &dns.Server{
 		PacketConn: udpConn,
-		Handler:    handler,
+		Handler:    newDNSHandler(true),
 	}
 
 	tcpServer := &dns.Server{
 		Listener: tcpListener,
-		Handler:  handler,
+		Handler:  newDNSHandler(false),
 	}
 
 	r.startDNSServer(
@@ -387,6 +370,21 @@ func (r *networkRuntime) startDNS() error {
 		tcpServer,
 		func() { _ = tcpListener.Close() },
 	)
+
+	// Service closers execute in reverse registration order.
+	// Cancel pending DNS lookups before stopping the servers.
+	r.closers = append(
+		r.closers,
+		func(context.Context) {
+			cancel()
+		},
+	)
+
+	if r.dnsResolver != nil {
+		log.Println("DNS resolver: native host")
+	} else {
+		log.Println("DNS resolver: local records only")
+	}
 
 	return nil
 }
@@ -677,6 +675,26 @@ func (r *networkRuntime) startDHCP() error {
 			log.Println("DHCP service stopped")
 		}
 	})
+
+	return nil
+}
+
+// configureGateway enables nonlocal IPv4 address handling
+// for policy-controlled external TCP forwarding.
+func configureGateway(s *stack.Stack) error {
+	if err := s.SetSpoofing(nicID, true); err != nil {
+		return fmt.Errorf(
+			"enable gateway spoofing: %s",
+			err,
+		)
+	}
+
+	if err := s.SetPromiscuousMode(nicID, true); err != nil {
+		return fmt.Errorf(
+			"enable gateway promiscuous mode: %s",
+			err,
+		)
+	}
 
 	return nil
 }

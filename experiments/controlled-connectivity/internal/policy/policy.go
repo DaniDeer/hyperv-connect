@@ -5,13 +5,25 @@ import (
 	"net/netip"
 )
 
-// Policy permits access to explicitly configured TCP and
-// UDP destinations independently.
-//
-// Its zero value denies all destinations.
+// Policy contains immutable, validated network rules.
+// Its zero value denies all external connections.
 type Policy struct {
-	tcpDestination netip.AddrPort
-	udpDestination netip.AddrPort
+	rules *NetworkRules
+}
+
+// NewFromRules creates a validated network policy.
+func NewFromRules(rules NetworkRules) (Policy, error) {
+	if err := rules.Validate(); err != nil {
+		return Policy{}, err
+	}
+
+	return Policy{
+		rules: &NetworkRules{
+			TCP: rules.TCP.clone(),
+			UDP: rules.UDP.clone(),
+			DNS: rules.DNS,
+		},
+	}, nil
 }
 
 // New creates a TCP-only destination policy.
@@ -41,14 +53,44 @@ func NewWithUDP(
 		return Policy{}, fmt.Errorf("UDP policy: %w", err)
 	}
 
-	return Policy{
-		tcpDestination: tcp,
-		udpDestination: udp,
-	}, nil
+	return NewFromRules(NetworkRules{
+		TCP: exactDestinationRules(tcp),
+		UDP: exactDestinationRules(udp),
+	})
 }
 
-// parseDestination validates an explicitly configured
-// IPv4 destination. An empty value represents deny-all.
+// exactDestinationRules converts a legacy destination
+// into the generic network rule representation.
+func exactDestinationRules(
+	destination netip.AddrPort,
+) ProtocolRules {
+	rules := ProtocolRules{
+		Default: Deny,
+	}
+
+	if destination.IsValid() {
+		rules.Rules = []Rule{
+			{
+				Action: Allow,
+				Destination: netip.PrefixFrom(
+					destination.Addr(),
+					32,
+				),
+				Ports: []PortRange{
+					{
+						From: destination.Port(),
+						To:   destination.Port(),
+					},
+				},
+			},
+		}
+	}
+
+	return rules
+}
+
+// parseDestination validates a legacy IPv4 destination.
+// An empty value represents deny-all.
 func parseDestination(
 	destination string,
 ) (netip.AddrPort, error) {
@@ -59,17 +101,12 @@ func parseDestination(
 	addr, err := netip.ParseAddrPort(destination)
 	if err != nil {
 		return netip.AddrPort{}, fmt.Errorf(
-			"invalid destination: %w", err,
+			"invalid destination: %w",
+			err,
 		)
 	}
 
-	ip := addr.Addr()
-
-	if !ip.Is4() ||
-		!ip.IsGlobalUnicast() ||
-		ip.IsLoopback() ||
-		ip.IsLinkLocalUnicast() ||
-		addr.Port() == 0 {
+	if !validDestination(addr) {
 		return netip.AddrPort{}, fmt.Errorf(
 			"unsupported destination",
 		)
@@ -78,22 +115,24 @@ func parseDestination(
 	return addr, nil
 }
 
-// AllowsTCP reports whether an exact TCP destination
-// is explicitly authorized.
+// AllowsTCP reports whether the TCP destination is allowed.
 func (p Policy) AllowsTCP(destination netip.AddrPort) bool {
-	return p.tcpDestination.IsValid() &&
-		destination == p.tcpDestination
+	return p.rules != nil &&
+		p.rules.TCP.allows(destination)
 }
 
-// AllowsUDP reports whether an exact UDP destination
-// is explicitly authorized.
+// AllowsUDP reports whether the UDP destination is allowed.
 func (p Policy) AllowsUDP(destination netip.AddrPort) bool {
-	return p.udpDestination.IsValid() &&
-		destination == p.udpDestination
+	return p.rules != nil &&
+		p.rules.UDP.allows(destination)
 }
 
-// TCPDestination returns the explicitly authorized TCP destination.
-// The second return value indicates whether a destination is configured.
-func (p Policy) TCPDestination() (netip.AddrPort, bool) {
-	return p.tcpDestination, p.tcpDestination.IsValid()
+// DNSResolver returns the configured DNS resolution mode.
+// External resolution is disabled by default.
+func (p Policy) DNSResolver() DNSResolver {
+	if p.rules == nil || p.rules.DNS == "" {
+		return DNSResolverDisabled
+	}
+
+	return p.rules.DNS
 }

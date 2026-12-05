@@ -3,10 +3,14 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+
+    # Temporary Go security update until nixos-26.05
+    # provides the fixed version for GO-2026-6859.
+    nixpkgs-go.url = "github:NixOS/nixpkgs/0239e8531fa85b5e6c75eb4bac462c20a9aae230";
   };
 
   outputs =
-    { nixpkgs, ... }:
+    { nixpkgs, nixpkgs-go, ... }:
     let
       supportedSystems = [
         "x86_64-linux"
@@ -22,9 +26,16 @@
         };
 
       toolchainPackages =
-        pkgs: with pkgs; [
+        pkgs:
+        let
+          goPkgs = import nixpkgs-go {
+            inherit (pkgs.stdenv.hostPlatform) system;
+          };
+        in
+        with pkgs;
+        [
           # Go development
-          go
+          goPkgs.go_1_26
           gopls
           delve
           golangci-lint

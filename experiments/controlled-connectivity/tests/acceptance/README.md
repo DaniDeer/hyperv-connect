@@ -1,0 +1,531 @@
+# Hyper-V Acceptance Runbook
+
+## Purpose
+
+This runbook provides reproducible acceptance procedures for
+the controlled connectivity experiment.
+
+Use it after relevant changes to:
+
+- hyperv-connect source code.
+- Go and networking dependencies.
+- Windows or Hyper-V components.
+- Linux kernels and guest networking.
+- The guest forwarder.
+- Network configuration and integration.
+
+The suite complements automated component and Windows
+integration tests.
+
+It does not establish general production readiness.
+
+## Test Levels
+
+| Level | Scope |
+| --- | --- |
+| Unit | Independent package behavior |
+| Component integration | Relay, transport, policy, and lifecycle |
+| Windows integration | Native Windows networking and gVisor data path |
+| Hyper-V acceptance | Actual Windows-to-Linux connectivity |
+
+All applicable levels should be evaluated after relevant
+component updates.
+
+## Prerequisites
+
+- Authorized Windows Hyper-V test host.
+- Linux Hyper-V guest.
+- Validated or reproducibly built guest forwarder.
+- Configured VM identity and network policy.
+- Appropriate authorized test endpoints.
+- Bash, curl, host, ip, awk, and grep on the guest.
+- Windows PowerShell or PowerShell on the host.
+
+The acceptance scripts do not configure firewall rules,
+VPN settings, TAP interfaces, or organizational proxies.
+
+Guest networking must be prepared separately.
+
+See the [Experiment README](../../README.md).
+
+## Acceptance Artifacts
+
+| Artifact | Purpose |
+| --- | --- |
+| `controlled-connectivity-host.exe` | Windows host runtime |
+| `controlled-connectivity-host.test.exe` | Windows integration tests |
+| `host.ps1` | Host acceptance and runtime evidence |
+| `guest.sh` | Guest connectivity acceptance |
+| `recovery.sh` | Transport interruption and recovery |
+| `build-info.txt` | Build and dependency metadata |
+| `SHA256SUMS` | Artifact integrity manifest |
+
+## 1. Build and Internal Regression
+
+From the controlled connectivity experiment directory:
+
+```sh
+mkdir -p dist/acceptance
+
+git diff --check
+
+go test -race -count=1 -timeout=120s ./internal/...
+
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+    go build -trimpath \
+    -o dist/controlled-connectivity-host.exe \
+    ./cmd/host/
+
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+    go test -c \
+    -o dist/controlled-connectivity-host.test.exe \
+    ./cmd/host/
+```
+
+Stop the acceptance procedure if a required regression
+test or build fails.
+
+## 2. Build Metadata
+
+Record the source identity, toolchain, dependencies, and
+executable build information.
+
+```sh
+{
+    date -u +%FT%TZ
+
+    git rev-parse HEAD
+    git branch --show-current
+    git status --short
+
+    go version
+    go env GOOS GOARCH
+    go list -m all
+
+    go version -m dist/controlled-connectivity-host.exe
+
+    sha256sum \
+        dist/controlled-connectivity-host.exe \
+        dist/controlled-connectivity-host.test.exe
+
+} > dist/acceptance/build-info.txt
+```
+
+Prefer acceptance runs from an identifiable committed
+source state.
+
+A Git revision alone is insufficient to identify a modified
+working tree.
+
+Preserve a local source snapshot when validating
+uncommitted changes.
+
+## 3. Package Artifacts
+
+```sh
+cp dist/controlled-connectivity-host.exe \
+    dist/controlled-connectivity-host.test.exe \
+    dist/acceptance/
+
+cp tests/acceptance/host.ps1 \
+    tests/acceptance/guest.sh \
+    tests/acceptance/recovery.sh \
+    dist/acceptance/
+
+(
+    cd dist/acceptance
+
+    sha256sum \
+        controlled-connectivity-host.exe \
+        controlled-connectivity-host.test.exe \
+        host.ps1 \
+        guest.sh \
+        recovery.sh \
+        build-info.txt \
+        > SHA256SUMS
+
+    sha256sum -c SHA256SUMS
+)
+
+tar -czf dist/controlled-connectivity-acceptance.tar.gz \
+    -C dist/acceptance .
+```
+
+Transfer the archive to the Windows host.
+
+Do not include environment-specific configuration or secrets.
+
+## 4. Windows Deployment
+
+Stop the previous host process before replacing its binaries.
+
+Extract the archive into a dedicated local test directory:
+
+```powershell
+tar.exe -xzf .\controlled-connectivity-acceptance.tar.gz
+```
+
+Verify transferred artifact integrity:
+
+```powershell
+Get-Content .\SHA256SUMS | ForEach-Object {
+    $expected, $file = $_ -split '\s+', 2
+
+    $actual = (Get-FileHash `
+        -LiteralPath $file.Trim() `
+        -Algorithm SHA256).Hash
+
+    if ($actual -ne $expected) {
+        throw "SHA256 mismatch: $file"
+    }
+
+    Write-Host "[PASS] $file"
+}
+```
+
+The checksum manifest verifies transfer integrity.
+
+It does not establish the authenticity of an untrusted
+artifact source.
+
+Validate PowerShell syntax before executing the script:
+
+```powershell
+$tokens = $null
+$parseErrors = $null
+
+$null = [System.Management.Automation.Language.Parser]::ParseFile(
+    (Resolve-Path .\host.ps1).Path,
+    [ref]$tokens,
+    [ref]$parseErrors
+)
+
+if ($parseErrors.Count -ne 0) {
+    $parseErrors | Format-List
+    throw "Invalid acceptance script syntax"
+}
+```
+
+## 5. Windows Regression
+
+Set the expected binary hashes using the trusted build
+manifest from the build environment.
+
+```powershell
+.\host.ps1 `
+    -ExpectedHostSHA256 $expectedHostHash `
+    -ExpectedTestSHA256 $expectedTestHash `
+    -ReportPath ".\host-regression.tap"
+```
+
+Runtime evidence and lifecycle checks are intentionally
+skipped during this phase.
+
+The Windows regression suite must pass before continuing.
+
+## 6. Start the Host Runtime
+
+Prepare a local declarative configuration with the intended
+VM identity, network profile, and authorized test scope.
+
+Start the host with direct file redirection:
+
+```powershell
+cmd.exe /c '.\controlled-connectivity-host.exe -config config.yaml -enable-external-tcp-test > host-acceptance.log 2>&1'
+```
+
+In a separate PowerShell session, observe the runtime log:
+
+```powershell
+Get-Content .\host-acceptance.log -Tail 20 -Wait
+```
+
+Direct file redirection preserves shutdown evidence.
+
+Windows PowerShell pipelines using `Tee-Object` may stop
+recording before controlled process shutdown completes.
+
+Use a fresh log for each acceptance run.
+
+## 7. Prepare the Guest
+
+Transfer `guest.sh` and `recovery.sh` to the guest.
+
+Verify their hashes against the trusted build manifest.
+
+```sh
+chmod +x guest.sh recovery.sh
+
+bash -n guest.sh
+bash -n recovery.sh
+```
+
+Prepare the persistent TAP interface, guest connector,
+IPv4 configuration, and DNS integration as documented
+in the [Experiment README](../../README.md).
+
+Keep the guest forwarder running in a separate shell.
+
+## 8. Guest Acceptance
+
+### Configuration
+
+| Environment variable | Default |
+| --- | --- |
+| `GUEST_INTERFACE` | `tap0` |
+| `GATEWAY_IP` | `192.168.127.1` |
+| `GUEST_ADDRESS` | `192.168.127.2/24` |
+| `GATEWAY_NAME` | `gateway.hyperv-connect.test` |
+| `TEST_FQDN` | Unset |
+| `EXPECTED_IPV4` | Unset |
+| `TEST_ALLOWED_URL` | Unset |
+| `EXPECTED_HTTP_STATUS` | `200` |
+| `TEST_DENIED_URL` | Unset |
+| `ACCEPTANCE_REPORT` | `guest-acceptance.tap` |
+
+Configure authorized external endpoints locally.
+
+The negative TCP endpoint must be outside the permitted
+connector policy.
+
+The positive endpoint must have a known expected HTTP
+response status.
+
+For a complete external TCP acceptance run, configure
+all external test parameters.
+
+Unset optional parameters result in skipped checks.
+
+### Execution
+
+```sh
+bash guest.sh
+```
+
+The script verifies:
+
+- Guest interface availability.
+- Expected IPv4 configuration.
+- Default route through the virtual gateway.
+- Local HTTP connectivity.
+- Local DNS over UDP and TCP.
+- Guest system resolver integration.
+- Native host address resolution.
+- Authorized external HTTP connectivity.
+- Rejection of a disallowed TCP connection.
+
+Review the generated report:
+
+```sh
+cat guest-acceptance.tap
+```
+
+A full configured acceptance run contains twelve checks.
+
+A failed TCP connection alone does not establish that the
+connector rejected the destination.
+
+Host-side policy evidence is required.
+
+The address and route checks establish the configured
+network state, not the DHCP transaction mechanism itself.
+
+## 9. Transport Recovery
+
+Keep the Windows host running.
+
+In a separate guest shell:
+
+```sh
+RECOVERY_TIMEOUT=120 \
+ACCEPTANCE_REPORT="recovery-acceptance.tap" \
+bash recovery.sh
+```
+
+After the script confirms initial connectivity:
+
+1. Stop the guest forwarder using Ctrl+C.
+2. Wait until the script observes interrupted connectivity.
+3. Restart the guest forwarder with the same persistent TAP.
+4. Confirm restored connectivity.
+
+Review the report:
+
+```sh
+cat recovery-acceptance.tap
+```
+
+All three recovery checks must pass.
+
+The host log must establish cleanup of the previous runtime
+before the replacement runtime is initialized.
+
+The observed recovery duration includes manual intervention
+and probe timing. It is not a performance benchmark.
+
+## 10. Controlled Host Shutdown
+
+Keep the guest forwarder connected.
+
+Interrupt the host process using Ctrl+C.
+
+The host log must contain the complete shutdown sequence:
+
+1. Host process shutdown requested.
+2. Transport closure completed.
+3. Internal service shutdown completed.
+4. Admitted handlers drained.
+5. Service workers drained.
+6. Network stack destruction completed.
+7. Zero remaining active handlers.
+8. Runtime cleanup completed.
+9. Host process stopped.
+
+An expected transport closure error during controlled shutdown
+does not independently establish a shutdown failure.
+
+Verify the subsequent cleanup and termination evidence.
+
+If possible, also record the host process exit status.
+
+## 11. Final Host Evidence
+
+After the host has stopped:
+
+```powershell
+.\host.ps1 `
+    -HostLog ".\host-acceptance.log" `
+    -ExpectedAllowedDestination $allowedDestination `
+    -ExpectedDeniedDestination $deniedDestination `
+    -ExpectedHostSHA256 $expectedHostHash `
+    -ExpectedTestSHA256 $expectedTestHash `
+    -RequireRecovery `
+    -RequireShutdown `
+    -SkipRegression `
+    -ReportPath ".\host-acceptance.tap"
+```
+
+The destination variables contain the expected IPv4 address
+and TCP port of the corresponding configured test endpoints.
+
+Review the report:
+
+```powershell
+Get-Content .\host-acceptance.tap
+```
+
+Regression is skipped here because it was executed separately
+before runtime acceptance.
+
+If recovery and controlled shutdown were recorded in separate
+runs, evaluate their logs separately with the applicable
+parameters.
+
+Do not combine unrelated runtime logs to manufacture a
+successful lifecycle sequence.
+
+## Acceptance Criteria
+
+The applicable acceptance run is successful when:
+
+- Required Go regression tests pass.
+- Windows integration tests pass.
+- Artifact integrity verification passes.
+- All required guest connectivity checks pass.
+- Expected policy authorization and rejection are observed.
+- Transport recovery succeeds.
+- Runtime cleanup completes.
+- No active handlers remain after shutdown.
+- The host process terminates cleanly.
+- No required acceptance checks are skipped.
+
+Optional checks may be skipped only when outside the
+explicitly defined acceptance scope.
+
+Record skipped and failed checks rather than silently
+excluding them.
+
+## Test Reports
+
+The acceptance scripts generate TAP version 13 reports.
+
+| Report | Scope |
+| --- | --- |
+| `host-regression.tap` | Host environment and Windows regression |
+| `guest-acceptance.tap` | Guest networking and external TCP |
+| `recovery-acceptance.tap` | Interruption and recovery |
+| `host-acceptance.tap` | Final runtime and lifecycle evidence |
+
+Separate shutdown-only reports may be generated when
+necessary.
+
+A complete report includes a TAP plan and the recorded
+test results.
+
+An interrupted or incomplete report must not be interpreted
+as a successful acceptance run.
+
+## Exit Codes
+
+The guest and recovery scripts use:
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | All executed checks passed |
+| 1 | At least one acceptance check failed |
+| 2 | Invalid setup or reporting failure |
+
+The host script returns zero for successful executed checks
+and one for recorded acceptance failures.
+
+Unexpected PowerShell execution errors must also be treated
+as unsuccessful acceptance.
+
+## Compatibility Evidence
+
+Record the following for each new compatibility baseline:
+
+- Source revision and working tree state.
+- Go toolchain and dependency versions.
+- Windows version and build.
+- PowerShell version.
+- Hyper-V environment information.
+- Guest distribution and kernel.
+- Guest forwarder build identity.
+- Binary and script checksums.
+- Applicable acceptance reports.
+- Observed limitations and skipped checks.
+
+See the [Compatibility Baseline](COMPATIBILITY.md) for the
+previously validated environment.
+
+## Coverage Limitations
+
+The current acceptance suite does not automate every
+historical experiment.
+
+Additional acceptance coverage remains necessary for:
+
+- Sustained concurrent TCP streaming.
+- External UDP forwarding.
+- QUIC and HTTP/3.
+- IPv6 packet forwarding.
+- Concurrent multi-VM operation.
+- Guest and host operating system restart recovery.
+- Network and VPN changes.
+- Application-specific proxy authentication.
+- Representative development workloads and Docker.
+
+Component regression and a successful external HTTP request
+do not establish general application compatibility.
+
+## Evidence Handling
+
+Keep private configurations, VM identifiers, external
+test destinations, runtime logs, generated binaries, and
+unsanitized acceptance reports outside version control.
+
+Review all evidence before publishing compatibility results.
+
+Only sanitized, environment-independent information belongs
+in the public repository.

@@ -25,3 +25,9 @@ Thumbs.db
 
 # Experiment build artifacts
 /experiments/**/dist/
+
+# Controlled connectivity local configuration and evidence
+/experiments/controlled-connectivity/config.yaml
+/experiments/controlled-connectivity/config.local.yaml
+/experiments/controlled-connectivity/*.log
+/experiments/controlled-connectivity/*.tap

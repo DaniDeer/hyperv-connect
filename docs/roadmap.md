@@ -36,14 +36,24 @@
   - [x] Validate isolated TCP policy enforcement
   - [x] Validate bidirectional TCP payload transfer
   - [x] Validate internal service regression tests
-  - [ ] Evaluate host-side TCP relay in an authorized environment
+  - [x] Evaluate host-side TCP relay in an authorized environment
     - [x] Validate isolated native host-side TCP relay
     - [x] Integrate streaming relay into the gVisor data path
     - [x] Validate end-to-end payload integrity up to 8 MiB
     - [x] Validate policy and internal service regressions
-    - [ ] Evaluate authorized external TCP connectivity
+    - [x] Evaluate authorized external TCP connectivity
   - [ ] Validate host and organizational policy compliance
   - [ ] Evaluate external DNS and UDP requirements
+    - [x] Integrate native host address resolution
+    - [x] Validate external IPv4 address resolution
+    - [x] Validate native host resolution over guest DNS UDP and TCP
+    - [x] Validate DNS response truncation and EDNS0 handling
+    - [x] Validate DNS lookup cancellation and concurrency limits
+    - [ ] Validate positive AAAA resolution in a real host environment
+    - [ ] Evaluate broader DNS record and protocol support
+    - [ ] Integrate external UDP forwarding
+    - [ ] Validate external UDP forwarding
+    - [ ] Validate QUIC and HTTP/3 compatibility
   - [ ] Evaluate persistent guest network configuration
     - [x] Retain TAP configuration across transport loss
     - [ ] Validate declarative configuration across guest reboots
@@ -149,6 +159,36 @@
   - [ ] Evaluate Docker and development tool compatibility
   - [ ] Evaluate administrative requirements
   - [ ] Compare implementation complexity and dependencies
+- [ ] Evaluate declarative networking configuration
+  - [x] Implement named network policy profiles
+  - [x] Implement declarative VM-to-policy assignments
+  - [x] Validate configuration and VM identifiers
+  - [x] Validate IPv4 CIDR and TCP/UDP port rules
+  - [x] Validate default-deny and deny precedence
+  - [x] Configure native DNS resolution per network profile
+  - [x] Validate automatic guest IPv4 configuration using DHCP
+  - [ ] Validate declarative guest configuration across reboots
+  - [ ] Evaluate configuration reload and lifecycle integration
+- [ ] Establish a reusable compatibility regression baseline
+  - [x] Automate Linux package regression tests
+  - [x] Automate Windows host integration tests
+  - [x] Validate the integrated Ethernet gateway data path
+  - [x] Implement GitHub Actions regression workflow
+  - [ ] Validate GitHub Actions execution
+  - [x] Implement reusable host and guest acceptance scripts
+  - [x] Generate machine-readable acceptance reports
+  - [x] Validate external TCP connectivity and policy enforcement
+  - [x] Validate transport interruption and recovery
+  - [x] Validate controlled host shutdown
+  - [x] Record the validated operating systems and dependencies
+  - [ ] Capture exact guest forwarder build identity
+  - [ ] Extend acceptance coverage to concurrent multi-VM operation
+  - [ ] Extend acceptance coverage to external UDP and IPv6
+- [ ] Validate application compatibility
+  - [ ] Validate application-specific proxy connectivity
+  - [ ] Validate HTTPS application connectivity
+  - [ ] Validate Git and development tool connectivity
+  - [ ] Validate Docker connectivity
 - [ ] Select the simplest viable architecture
 - [ ] Record the architecture decision in an ADR
 
