@@ -4,7 +4,40 @@
 
 ### Completed Milestone
 
-Stage 9 – Real-World Application Compatibility
+Stage 10.1 – Declarative Guest Networking
+
+- Status: completed for the defined experimental scope.
+- Completion date: 2026-12-06.
+- Branch: `research/networking-evaluation`.
+- Tested source revision:
+  `8568644e6f7784a600eacda1bec4258e6a0aa10e`.
+- Nix integration CI run: 47658537508 — successful.
+- All 30 automated guest module evaluation checks passed.
+- Signed incremental offline deployment validated.
+- Successful boot into the updated NixOS system.
+- Declarative persistent TAP provisioning validated.
+- Native DHCP, routing, and DNS configuration validated.
+- Network configuration cleanup after carrier loss validated.
+- Automatic network configuration recovery after manual
+  guest forwarder restart validated.
+- Declarative authentication proxy integration validated.
+- Declarative Nix daemon proxy configuration validated.
+- Authorized HTTP, HTTPS, and Nix binary cache access validated.
+- Authentication proxy continuity across transport interruption
+  and recovery validated.
+
+The operating system manages network configuration and
+its lifecycle independently of the guest forwarder.
+
+Managed forwarder process startup and supervision remain
+subject to Stage 10.2.
+
+See [Technology Evaluation](evaluation.md) for detailed
+acceptance results and remaining limitations.
+
+### Previous Milestones
+
+#### Stage 9 – Real-World Application Compatibility
 
 - Status: completed for the defined experimental scope.
 - Completion date: 2026-12-06.
@@ -33,9 +66,7 @@ of the guest operating system and its managed services.
 The experimental implementation is not yet a production
 release.
 
-### Previous Milestone
-
-Stage 8 – Declarative Hyper-V Networking Evaluation
+#### Stage 8 – Declarative Hyper-V Networking Evaluation
 
 - Status: completed for the defined experimental scope.
 - Completion date: 2026-12-05.
@@ -74,34 +105,73 @@ into a reproducible, declaratively managed developer platform.
 - [x] Validate complete NixOS configuration evaluation.
 - [x] Implement automated guest module evaluation checks.
 - [x] Validate all 30 module checks on x86_64-linux.
-- [ ] Validate Nix integration CI execution.
-- [ ] Validate declarative deployment into a real Hyper-V guest.
-- [ ] Validate runtime TAP creation and interface properties.
-- [ ] Validate native DHCP, routes, and DNS integration.
-- [ ] Validate configuration persistence across guest reboots.
-- [ ] Preserve compatibility with offline system provisioning.
+- [x] Validate Nix integration CI execution.
+- [x] Validate declarative deployment into a real Hyper-V guest.
+- [x] Validate runtime TAP creation and interface properties.
+- [x] Validate native DHCP, routes, and DNS integration.
+- [x] Validate configuration persistence across guest reboots.
+- [x] Preserve compatibility with offline system provisioning.
+- [x] Validate network configuration cleanup after carrier loss.
+- [x] Validate automatic DHCP, routing, and DNS configuration
+      recovery after manual guest forwarder restart.
+- [x] Validate signed incremental offline system deployment.
+
+Status: completed within the defined experimental scope.
 
 #### Stage 10.2 – Managed Guest Lifecycle
 
+Status: next implementation priority.
+
+The operating system already manages persistent TAP
+provisioning and network configuration recovery.
+
+The managed service should focus on the guest forwarder
+process lifecycle without duplicating networkd responsibilities.
+
 - [ ] Implement a managed guest forwarder systemd service.
 - [ ] Define service startup and shutdown dependencies.
-- [ ] Integrate network readiness detection.
+- [ ] Integrate TAP device readiness detection.
+- [ ] Avoid dependency on network-online.target during startup.
+- [ ] Validate interface identity and properties before attachment.
+- [ ] Define restart policy and bounded restart delays.
+- [ ] Prevent concurrent managed forwarder instances.
+- [ ] Preserve the persistent TAP during service shutdown.
+- [ ] Keep network configuration under systemd-networkd ownership.
+- [ ] Distinguish process readiness from network connectivity.
 - [ ] Implement bounded automatic reconnection.
 - [ ] Validate recovery after host process restart.
 - [ ] Validate recovery after guest transport interruption.
 - [ ] Validate recovery after operating system restarts.
 - [ ] Validate startup timeout and termination behavior.
+- [ ] Validate guest startup while the host connector is unavailable.
+- [ ] Validate recovery when the host connector becomes available.
+- [ ] Validate unexpected guest forwarder process termination.
+- [ ] Validate authentication proxy continuity during managed
+      transport recovery.
+- [ ] Investigate the observed initial zero-value VM identifier
+      without relaxing host authorization.
 
 #### Stage 10.3 – Declarative Proxy Integration
 
-- [ ] Integrate an existing authorized authentication proxy.
-- [ ] Configure the system-wide proxy environment.
-- [ ] Configure local proxy exclusions.
-- [ ] Configure the Nix daemon proxy environment.
-- [ ] Validate effective service proxy configuration.
-- [ ] Define proxy service dependencies and readiness.
-- [ ] Preserve existing authentication and secret management.
-- [ ] Validate application connectivity after system reboot.
+Status: partially validated during Stage 10.1.
+
+The downstream developer platform provides the proxy
+configuration. Authentication credentials and proxy-specific
+configuration remain outside hyperv-connect.
+
+- [x] Integrate an existing authorized authentication proxy.
+- [x] Configure the system-wide proxy environment.
+- [x] Configure local proxy exclusions.
+- [x] Configure the Nix daemon proxy environment.
+- [x] Validate effective service proxy configuration.
+- [x] Validate proxy startup without an established transport.
+- [x] Validate proxy continuity across transport interruption.
+- [x] Validate Nix binary cache substitution without temporary
+      proxy configuration.
+- [ ] Finalize proxy readiness integration with the managed
+      guest forwarder service.
+- [x] Preserve existing authentication and secret management.
+- [x] Validate application connectivity after system reboot.
 
 Proxy integration must preserve existing organizational
 network and authentication policies.
@@ -111,8 +181,12 @@ hyperv-connect.
 
 #### Stage 10.4 – Developer Platform Integration
 
-- [ ] Enable required Nix experimental features declaratively.
-- [ ] Support Nix command and flake-based workflows.
+Status: partially validated during Stage 10.1.
+
+- [x] Enable required Nix experimental features declaratively.
+- [x] Support Nix command and flake-based workflows.
+- [x] Validate binary cache substitution after system provisioning.
+- [x] Validate execution of a newly downloaded Nix package.
 - [ ] Preserve local build capability.
 - [ ] Support repository-pinned development toolchains.
 - [ ] Validate reproducible development environments.
@@ -141,6 +215,10 @@ as production security defaults.
 #### Stage 10.6 – Platform Acceptance
 
 - [ ] Validate declarative deployment into a clean guest.
+- [ ] Validate independent workstation enrollment.
+- [ ] Validate rollback to a previous system generation.
+- [ ] Investigate external DNS resolution in the evaluated
+      guest environment.
 - [ ] Validate managed service startup.
 - [ ] Validate network and proxy readiness.
 - [ ] Validate automatic connection recovery.
@@ -244,14 +322,19 @@ results separately when the tested implementation changes.
     - [x] Validate native host resolution over guest DNS UDP and TCP
     - [x] Validate DNS response truncation and EDNS0 handling
     - [x] Validate DNS lookup cancellation and concurrency limits
+    - [ ] Investigate external address resolution in the evaluated
+          declarative guest environment
     - [ ] Validate positive AAAA resolution in a real host environment
     - [ ] Evaluate broader DNS record and protocol support
     - [ ] Integrate external UDP forwarding
     - [ ] Validate external UDP forwarding
     - [ ] Validate QUIC and HTTP/3 compatibility
-  - [ ] Evaluate persistent guest network configuration
+  - [x] Evaluate persistent guest network configuration
     - [x] Retain TAP configuration across transport loss
-    - [ ] Validate declarative configuration across guest reboots
+    - [x] Validate declarative configuration across guest reboots
+    - [x] Validate DHCP and route cleanup after carrier loss
+    - [x] Validate network configuration recovery after manual
+          forwarder restart
   - [ ] Evaluate connection lifecycle and resource limits
     - [x] Implement independent session management
     - [x] Validate concurrent session capacity
@@ -362,7 +445,7 @@ results separately when the tested implementation changes.
   - [x] Validate default-deny and deny precedence
   - [x] Configure native DNS resolution per network profile
   - [x] Validate automatic guest IPv4 configuration using DHCP
-  - [ ] Validate declarative guest configuration across reboots
+  - [x] Validate declarative guest configuration across reboots
   - [ ] Evaluate configuration reload and lifecycle integration
 - [ ] Establish a reusable compatibility regression baseline
   - [x] Automate Linux package regression tests
@@ -376,7 +459,10 @@ results separately when the tested implementation changes.
   - [x] Validate transport interruption and recovery
   - [x] Validate controlled host shutdown
   - [x] Record the validated operating systems and dependencies
-  - [ ] Capture exact guest forwarder build identity
+  - [x] Capture exact guest forwarder build identity
+    - Nix-built executable matched the previously validated binary.
+  - [x] Validate signed incremental offline integration deployment
+  - [x] Validate declarative guest networking lifecycle
   - [ ] Extend acceptance coverage to concurrent multi-VM operation
   - [ ] Extend acceptance coverage to external UDP and IPv6
 - [ ] Validate application compatibility

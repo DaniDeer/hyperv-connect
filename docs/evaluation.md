@@ -859,6 +859,186 @@ The next evaluation priority is declarative guest
 platform integration, managed lifecycle operation,
 and automatic connection recovery.
 
+#### Stage 10.1 – Declarative guest networking
+
+Validated on 2026-12-06 using a Windows 11 host and a
+NixOS 26.05 developer workstation.
+
+Reference commit: `8568644`.
+
+##### Declarative integration
+
+The guest networking module integrates the packaged
+gvforwarder with native systemd-networkd configuration.
+
+The operating system manages the persistent TAP interface,
+MAC address, MTU, DHCP client, routing, and DNS integration.
+
+The guest forwarder is responsible for Ethernet transport
+rather than operating system network configuration.
+
+The integration does not require imperative TAP preparation,
+manual IP configuration, or an additional DHCP client.
+
+##### Offline deployment acceptance
+
+The networking module was integrated into a downstream
+NixOS developer platform and deployed to an existing
+development workstation.
+
+The deployment used the existing signed incremental
+offline update mechanism.
+
+Results:
+
+- Successful baseline and target closure validation.
+- 1305 store paths in both system closures.
+- 49 new store paths in the incremental update.
+- Compressed incremental archive size of 4150244 bytes.
+- Successful deployment signature verification.
+- Successful offline registration of a new system generation.
+- Successful boot into the updated system.
+- Previous system generation retained.
+
+The existing offline deployment implementation did not
+require modifications for this integration.
+
+The acceptance environment was an existing development
+workstation rather than a fresh independently enrolled
+installation.
+
+##### Declarative network initialization
+
+The updated guest successfully initialized its network
+configuration before starting the guest forwarder.
+
+Results:
+
+- Automatic creation of the persistent TAP interface.
+- Correct interface ownership, MAC address, and MTU.
+- Interface administratively enabled without carrier.
+- No dependency on an established transport connection.
+- No requirement for the TAP interface to be online during boot.
+- Successful startup of systemd-networkd and systemd-resolved.
+- Successful startup of the existing authentication proxy.
+- Availability of the packaged guest forwarder.
+
+No manual network configuration was required after boot.
+
+##### Runtime connectivity
+
+The guest forwarder was started manually using the
+declaratively provisioned TAP interface.
+
+Runtime acceptance demonstrated:
+
+| Test | Result |
+| --- | --- |
+| Authorized VM transport connection | PASS |
+| Persistent TAP attachment | PASS |
+| Automatic carrier detection | PASS |
+| Native DHCP address acquisition | PASS |
+| Automatic default route configuration | PASS |
+| Configured DHCP route metric | PASS |
+| Automatic DNS server configuration | PASS |
+| Native gateway HTTP connectivity | PASS |
+| Local gateway DNS resolution | PASS |
+| Declarative application proxy environment | PASS |
+| Declarative Nix daemon proxy environment | PASS |
+| Authorized external HTTP connectivity | PASS |
+| HTTPS CONNECT and TLS verification | PASS |
+| Nix binary cache substitution | PASS |
+| Downloaded package execution | PASS |
+
+The Nix package acceptance used a previously absent
+package from a pinned Nixpkgs revision.
+
+Local builds were disabled for the acceptance command.
+The downloaded store path was successfully validated
+and the package executed.
+
+Host audit logs confirmed authorized external TCP
+connections and successful relay completion.
+
+No host policy changes, temporary proxy environment
+overrides, or guest service restarts were required.
+
+##### Declarative network lifecycle
+
+The guest forwarder was deliberately stopped while the
+Windows host connector remained active.
+
+systemd-networkd automatically detected carrier loss and
+removed the DHCP address and associated routes.
+
+systemd-resolved removed the DHCP-provided DNS server
+and DNS default route.
+
+The persistent TAP interface retained its interface index,
+MAC address, MTU, and administrative state.
+
+The authentication proxy remained active with the same
+process identifier and zero service restarts.
+
+After manually restarting the guest forwarder:
+
+- The host authorized the replacement transport connection.
+- The existing TAP interface regained carrier.
+- Native DHCP automatically restored the IPv4 address.
+- Native routing automatically restored the default route.
+- Native DNS configuration was restored.
+- Gateway HTTP connectivity recovered.
+- HTTPS proxy connectivity recovered.
+- TLS certificate verification remained successful.
+- The authentication proxy continued without a restart.
+
+No imperative network recovery operations were required.
+
+##### Open observations
+
+An initial connection attempt reported a zero-value VM
+identifier and was rejected by the host authorization policy.
+
+The guest forwarder automatically retried and established
+an authorized connection.
+
+The cause of the initial zero-value identifier remains
+unresolved. Authorization requirements were not relaxed.
+
+Local gateway DNS resolution succeeded, but the tested
+external hostname did not return the requested address
+records through the native host resolver.
+
+External HTTP and HTTPS connectivity through the
+authorized authentication proxy remained functional.
+
+This does not establish general external DNS availability.
+
+##### Evaluation result
+
+Stage 10.1 is complete within its defined declarative
+guest networking acceptance scope.
+
+Native operating system components successfully manage
+network provisioning, DHCP, routing, DNS configuration,
+carrier loss, and network configuration recovery.
+
+The guest forwarder does not need to implement these
+operating system responsibilities.
+
+Managed forwarder startup, process supervision, recovery
+after host failure, and additional operating system
+lifecycle scenarios remain subject to Stage 10.2 and
+subsequent evaluation.
+
+Fresh workstation enrollment and execution of an actual
+system generation rollback remain unvalidated in this
+acceptance run.
+
+The results do not establish production readiness,
+general organizational policy compliance, or authorization
+for additional external destinations.
+
 #### Security boundaries and limitations
 
 The controlled connectivity experiment supports isolated
@@ -902,7 +1082,10 @@ Remaining evaluation:
 - Expected transport closure logging.
 - Sustained throughput and resource consumption benchmarking.
 - Production connection lifecycle and resource management.
-- Declarative guest network and service configuration.
+- Managed declarative guest forwarder service configuration.
+- External DNS resolution in the evaluated guest environment.
+- Initial zero-value VM identifier during connection startup.
+- Fresh workstation enrollment and offline rollback acceptance.
 - Recovery across operating system and network changes.
 - Concurrent multi-VM isolation.
 - Docker and development tool compatibility.
@@ -936,6 +1119,21 @@ Hyper-V environment.
 
 Reusable regression and acceptance tests provide a baseline
 for evaluating future dependency and operating system updates.
+
+Declarative NixOS guest integration subsequently validated
+persistent TAP provisioning, native systemd-networkd DHCP
+and routing, systemd-resolved integration, and automatic
+network configuration recovery following carrier changes.
+
+A signed incremental offline update successfully deployed
+the integration to an existing development workstation.
+
+The evaluated authentication proxy and Nix daemon operated
+using declaratively configured proxy settings.
+
+Guest forwarder process management remains manual.
+Managed service supervision and additional failure recovery
+scenarios are the next evaluation priorities.
 
 The remaining lifecycle limitations concern asynchronous
 gVisor forwarder admission, pending TCP endpoint creation,
