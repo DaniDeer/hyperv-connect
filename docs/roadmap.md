@@ -38,6 +38,14 @@ Objective: validate representative developer applications
 using the existing networking implementation before
 introducing additional networking features.
 
+- [x] Establish a repeatable manual runtime startup sequence.
+- [x] Validate reusable host and guest startup scripts.
+- [x] Validate controlled shutdown using the startup scripts.
+- [x] Record startup compatibility evidence.
+- [ ] Extend startup lifecycle validation during platform integration.
+  - [ ] Validate host wrapper shutdown during an active VM connection.
+  - [ ] Validate scripted startup after operating system reboots.
+  - [ ] Validate startup timeout and forced termination paths.
 - [ ] Validate an authorized authentication proxy, initially CNTLM.
 - [ ] Validate HTTP application connectivity.
 - [ ] Validate HTTPS and HTTP CONNECT compatibility.

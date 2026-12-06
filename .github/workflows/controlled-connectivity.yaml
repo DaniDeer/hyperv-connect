@@ -64,6 +64,7 @@ jobs:
         run: |
           bash -n tests/acceptance/guest.sh
           bash -n tests/acceptance/recovery.sh
+          bash -n tests/acceptance/start-guest.sh
 
       - name: Run internal regression tests
         run: go test -race -count=1 -timeout=120s ./internal/...
@@ -113,21 +114,30 @@ jobs:
       - name: Verify module dependencies
         run: go mod verify
 
-      - name: Verify acceptance script syntax
+      - name: Verify PowerShell acceptance script syntax
         shell: pwsh
         run: |
-          $tokens = $null
-          $parseErrors = $null
-
-          $null = [System.Management.Automation.Language.Parser]::ParseFile(
-              (Resolve-Path tests/acceptance/host.ps1).Path,
-              [ref]$tokens,
-              [ref]$parseErrors
+          $scripts = @(
+              "tests/acceptance/host.ps1",
+              "tests/acceptance/start-host.ps1"
           )
 
-          if ($parseErrors.Count -ne 0) {
-              $parseErrors | Format-List
-              exit 1
+          foreach ($script in $scripts) {
+              Write-Host "Validating $script"
+
+              $tokens = $null
+              $parseErrors = $null
+
+              $null = [System.Management.Automation.Language.Parser]::ParseFile(
+                  (Resolve-Path $script).Path,
+                  [ref]$tokens,
+                  [ref]$parseErrors
+              )
+
+              if ($parseErrors.Count -ne 0) {
+                  $parseErrors | Format-List
+                  exit 1
+              }
           }
 
       - name: Run Windows regression tests

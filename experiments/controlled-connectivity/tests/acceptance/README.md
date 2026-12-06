@@ -529,3 +529,239 @@ Review all evidence before publishing compatibility results.
 
 Only sanitized, environment-independent information belongs
 in the public repository.
+
+## Runtime Startup and Shutdown
+
+The startup scripts provide a repeatable way to initialize
+the experimental host and guest networking environment.
+
+They are intended for development and acceptance testing,
+not production service management.
+
+### Prerequisites
+
+Windows host:
+
+- Previously built host executable.
+- Valid declarative network configuration.
+- Authorized Hyper-V virtual machine.
+- Authorized network destinations.
+- PowerShell.
+
+Linux guest:
+
+- Guest forwarder with TAP persistence support.
+- Administrative privileges for TAP configuration.
+- Native dhcpcd service running.
+- iproute2, curl, flock, and standard shell utilities.
+
+Keep local configurations and runtime evidence outside
+the public repository.
+
+### Windows Host Startup
+
+Place the following files in a dedicated local directory:
+
+- `controlled-connectivity-host.exe`
+- `start-host.ps1`
+- `config.yaml`
+
+Start the host connector:
+
+```powershell
+.\start-host.ps1
+```
+
+An alternative local configuration can be selected:
+
+```powershell
+.\start-host.ps1 -ConfigPath config.local.yaml
+```
+
+The script performs the following operations:
+
+1. Verify the configuration and executable exist.
+2. Check for an existing host connector process.
+3. Record the executable SHA256.
+4. Select a timestamped runtime log.
+5. Start the host connector in the foreground.
+
+The script enables experimental external TCP forwarding.
+
+Actual connectivity remains subject to the selected
+network policy and underlying host network controls.
+
+Monitor the generated runtime log in a second PowerShell
+using the command printed by the startup script.
+
+Keep the startup terminal open.
+
+### Linux Guest Startup
+
+Place the following files in a dedicated guest directory:
+
+- `gvforwarder-nix`
+- `start-guest.sh`
+
+Ensure both files are executable:
+
+```bash
+chmod +x gvforwarder-nix start-guest.sh
+```
+
+Start the guest networking environment:
+
+```bash
+sudo ./start-guest.sh
+```
+
+The script performs the following operations:
+
+1. Verify required commands and privileges.
+2. Verify the native dhcpcd service is active.
+3. Acquire an interface-specific startup lock.
+4. Create or reuse a persistent TAP interface.
+5. Configure the interface MAC address and MTU.
+6. Start the forwarder using the preexisting TAP.
+7. Wait for Ethernet carrier.
+8. Request native DHCP configuration.
+9. Wait for the expected IPv4 address and default route.
+10. Validate the local gateway HTTP service.
+
+Keep the startup terminal open.
+
+The guest networking environment is ready when the script
+reports `Guest Network Ready`.
+
+### Default Guest Configuration
+
+| Parameter | Default |
+| --- | --- |
+| TAP interface | tap0 |
+| TAP MAC | 5a:94:ef:e4:0c:ee |
+| MTU | 1500 |
+| Guest IPv4 address | 192.168.127.2/24 |
+| Gateway | 192.168.127.1 |
+| Transport | vsock://2:1024/connect |
+| Carrier timeout | 30 seconds |
+| DHCP timeout | 30 seconds per readiness check |
+| Shutdown timeout | 10 seconds before forced termination |
+
+These defaults correspond to the controlled connectivity
+experiment.
+
+The startup script supports environment variable overrides
+for compatible experimental configurations.
+
+### Native DHCP Integration
+
+The forwarder must use the `-preexisting` option when
+the TAP interface is managed externally.
+
+This avoids the forwarder's dependency on dhclient
+for interface configuration.
+
+The startup script requests configuration from the
+existing dhcpcd service.
+
+A successful DHCP control command does not indicate
+that address assignment has completed.
+
+DHCP processing and duplicate address detection may
+continue asynchronously.
+
+The script therefore waits for the expected address and
+default route instead of using a fixed startup delay.
+
+### Network Readiness
+
+The guest startup script verifies:
+
+- Ethernet carrier.
+- Expected IPv4 address.
+- Expected default route.
+- Successful local gateway HTTP response.
+
+These checks establish initial runtime readiness.
+
+They do not replace the functional acceptance suite
+or establish external application compatibility.
+
+### Controlled Shutdown
+
+Stop the Windows host connector first when collecting
+host runtime shutdown evidence.
+
+1. Press Ctrl+C in the host startup terminal.
+2. Verify the runtime log contains all shutdown steps.
+3. Verify the runtime reports zero active handlers.
+4. Verify the host process has stopped.
+5. Stop the guest startup script using Ctrl+C.
+
+The guest startup script attempts to terminate its
+forwarder process gracefully.
+
+If the shutdown timeout is exceeded, the script
+attempts forced process termination.
+
+The persistent TAP interface is retained.
+
+Persistent TAP retention does not imply that the
+interface remains available after an operating
+system reboot.
+
+Do not delete the TAP interface while an active
+forwarder is using it.
+
+### Restart and Recovery
+
+After stopping the existing runtime, execute the
+host and guest startup scripts again.
+
+The guest startup script can reuse an existing
+persistent TAP interface without recreating it.
+
+After a guest operating system reboot, the startup
+script creates the TAP interface if it is absent.
+
+The startup scripts do not provide continuous
+service supervision or guaranteed automatic recovery
+from every transport interruption.
+
+Managed host and guest services remain separate
+platform integration tasks.
+
+### Troubleshooting
+
+| Symptom | Action |
+| --- | --- |
+| Host executable missing | Verify local artifact directory |
+| Host already running | Stop or reuse the existing runtime |
+| Guest forwarder missing | Verify binary location and permissions |
+| TAP already has carrier | Check for an existing forwarder |
+| No Ethernet carrier | Inspect host and guest transport logs |
+| DHCP timeout | Inspect the native dhcpcd service journal |
+| Default route missing | Verify DHCP and guest network state |
+| Gateway HTTP failure | Inspect the host runtime log |
+| External connection rejected | Review the authorized network policy |
+
+For DHCP diagnostics:
+
+```bash
+sudo journalctl -u dhcpcd.service -b -n 40 --no-pager
+```
+
+For guest network diagnostics:
+
+```bash
+ip -br addr
+ip route
+ip tuntap show
+ip link show tap0
+```
+
+Investigate the failing startup stage before repeating
+the complete initialization sequence.
+
+Do not weaken existing network controls to resolve
+connectivity failures.

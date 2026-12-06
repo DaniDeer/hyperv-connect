@@ -377,3 +377,105 @@ Stage 8 is complete for its defined experimental scope.
 Outstanding application compatibility, operational,
 networking, and dependency maintenance tasks remain
 tracked in the project roadmap.
+
+## Runtime Startup Script Acceptance
+
+### Validation Status
+
+- Date: 2026-12-06
+- Milestone: Stage 9.0
+- Status: PASS for the tested scope
+- Host implementation: unchanged Stage 8 baseline
+- Go version: 1.26.11
+
+Reusable startup scripts were introduced to eliminate
+repeated manual runtime initialization.
+
+No changes to the host networking implementation or
+guest forwarder were required.
+
+### Guest Forwarder Identity
+
+- Artifact: `gvforwarder-nix`
+- Build: Nix-built guest forwarder with TAP persistence patch
+
+SHA256:
+
+`0770e3d117e8436617556a95193434e27958b8cd3fab18cb8297a3bea4c42235`
+
+### Acceptance Results
+
+| ID | Validation | Result |
+| --- | --- | --- |
+| START-01 | Host startup | PASS |
+| START-02 | Timestamped runtime log | PASS |
+| START-03 | Duplicate host prevention | PASS |
+| START-04 | Persistent TAP reuse | PASS |
+| START-05 | Guest forwarder startup | PASS |
+| START-06 | DHCP address and default route | PASS |
+| START-07 | Gateway HTTP readiness | PASS |
+| START-08 | Duplicate guest prevention | PASS |
+| START-09 | Controlled host shutdown in listener state | PASS |
+| START-10 | Guest process cleanup | PASS |
+| START-11 | Persistent TAP retention | PASS |
+| START-12 | Scripted runtime restart | PASS |
+
+All twelve acceptance checks passed within the defined
+validation scope.
+
+### Native DHCP Integration
+
+The guest uses the existing NixOS dhcpcd service instead
+of the forwarder's built-in dhclient invocation.
+
+The persistent TAP interface is prepared before starting
+the forwarder with the preexisting interface option.
+
+The DHCP control command returns before address assignment
+and duplicate address detection necessarily complete.
+
+The startup script therefore verifies actual network
+readiness rather than relying on a fixed delay.
+
+The observed missing `/etc/dhcpcd.conf` warning did not
+prevent successful configuration through the running
+NixOS DHCP service.
+
+### Lifecycle Validation
+
+Duplicate host and guest startup attempts were rejected
+without interrupting the existing network runtime.
+
+Guest shutdown terminated the forwarder without requiring
+forced process termination.
+
+All five host runtime cleanup steps completed successfully
+after guest transport disconnection.
+
+Zero active handlers remained.
+
+The host startup wrapper successfully propagated controlled
+process cancellation while the host was waiting for an
+authorized VM connection.
+
+Both startup scripts subsequently restored the networking
+environment without additional manual TAP or DHCP commands.
+
+### Remaining Limitations
+
+- Controlled host wrapper shutdown during an active VM
+  connection has not been separately validated.
+- Fully scripted startup immediately after an operating
+  system reboot remains unvalidated.
+- Continuous service supervision is not implemented.
+- Automatic recovery from operating system restarts
+  remains outside the tested scope.
+- Timeout and forced termination paths have not been
+  practically exercised.
+- Application compatibility requires separate acceptance.
+
+The startup scripts are experimental development and
+acceptance tooling, not production service managers.
+
+The established Stage 8 networking compatibility baseline
+remains unchanged.
