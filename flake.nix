@@ -64,6 +64,18 @@
         ];
     in
     {
+      nixosModules = {
+        hyperv-connect = import ./nix/modules/hyperv-connect.nix;
+      };
+
+      checks = forAllSystems (system: {
+        guest-network-evaluation = import ./nix/tests/guest-network-evaluation.nix {
+          inherit nixpkgs system;
+
+          guestModule = import ./nix/modules/hyperv-connect.nix;
+        };
+      });
+
       packages = forAllSystems (
         system:
         let

@@ -64,11 +64,20 @@ into a reproducible, declaratively managed developer platform.
 
 #### Stage 10.1 – Declarative Guest Networking
 
-- [ ] Define the NixOS guest integration architecture.
-- [ ] Package the validated guest forwarder declaratively.
-- [ ] Configure the persistent TAP interface declaratively.
-- [ ] Configure interface identity, MAC address, and MTU.
-- [ ] Integrate native DHCP address configuration.
+- [x] Define the NixOS guest integration architecture.
+- [x] Select systemd-networkd as the initial networking backend.
+- [x] Reuse the existing declarative guest forwarder package.
+- [x] Export a reusable NixOS module.
+- [x] Implement declarative persistent TAP configuration.
+- [x] Implement interface identity, MAC address, and MTU configuration.
+- [x] Implement native networkd DHCP configuration.
+- [x] Validate complete NixOS configuration evaluation.
+- [x] Implement automated guest module evaluation checks.
+- [x] Validate all 30 module checks on x86_64-linux.
+- [ ] Validate Nix integration CI execution.
+- [ ] Validate declarative deployment into a real Hyper-V guest.
+- [ ] Validate runtime TAP creation and interface properties.
+- [ ] Validate native DHCP, routes, and DNS integration.
 - [ ] Validate configuration persistence across guest reboots.
 - [ ] Preserve compatibility with offline system provisioning.
 

@@ -37,6 +37,7 @@ production readiness.
 | [0002](0002-declarative-network-policies.md) | Declarative network policies | Accepted for the experimental implementation |
 | [0003](0003-native-host-address-resolution.md) | Native host address resolution | Accepted for the experimental implementation |
 | [0004](0004-hyper-v-userspace-networking.md) | Hyper-V socket-based userspace networking | Proposed |
+| [0005](0005-systemd-networkd-guest-integration.md) | systemd-networkd Guest Integration | Accepted for the initial NixOS integration |
 
 The final production architecture selection remains subject
 to the documented technology evaluation.

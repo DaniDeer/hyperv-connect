@@ -1,0 +1,111 @@
+name: Nix Integration
+
+on:
+  push:
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "nix/**"
+      - "patches/**"
+      - ".github/workflows/nix-integration.yaml"
+
+  pull_request:
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "nix/**"
+      - "patches/**"
+      - ".github/workflows/nix-integration.yaml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nix-integration:
+    name: Nix Integration Validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - name: Show environment
+        run: |
+          nix --version
+          uname -m
+
+      - name: Verify Nix formatting
+        run: |
+          nix develop --no-update-lock-file \
+            --command bash -euo pipefail -c '
+              git ls-files -z -- "*.nix" |
+                xargs -0 nixfmt --check
+            '
+
+      - name: Evaluate flake outputs
+        run: |
+          nix flake check \
+            --all-systems \
+            --no-build \
+            --no-update-lock-file \
+            --show-trace
+
+      - name: Validate guest network module
+        run: |
+          nix build \
+            .#checks.x86_64-linux.guest-network-evaluation \
+            --no-update-lock-file \
+            --out-link result-guest-network-evaluation \
+            -L
+
+          cat result-guest-network-evaluation/report.txt
+
+      - name: Build guest forwarder
+        run: |
+          nix build \
+            .#packages.x86_64-linux.gvforwarder \
+            --no-update-lock-file \
+            --out-link result-gvforwarder \
+            -L
+
+          test -x result-gvforwarder/bin/gvforwarder
+
+          sha256sum result-gvforwarder/bin/gvforwarder
+
+      - name: Validate guest forwarder interface
+        run: |
+          help="$(result-gvforwarder/bin/gvforwarder -help 2>&1)"
+
+          printf '%s\n' "$help"
+
+          for flag in \
+            iface \
+            mtu \
+            persist \
+            preexisting \
+            stop-if-exist \
+            url
+          do
+            if ! grep -Eq -- \
+              "^[[:space:]]*-${flag}([[:space:]]|$)" \
+              <<< "$help"
+            then
+              echo "Missing required forwarder flag: -${flag}"
+              exit 1
+            fi
+          done
+
+      - name: Verify unchanged flake lock
+        run: git diff --exit-code -- flake.lock
