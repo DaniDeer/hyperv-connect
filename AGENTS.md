@@ -196,6 +196,41 @@ Do not weaken existing security controls to make tests pass.
 - Avoid duplicating detailed requirements across multiple documents.
 - Do not claim production readiness without supporting evidence.
 
+## Development Continuity
+
+Use `docs/roadmap.md` as the authoritative source of
+development priorities and outstanding work.
+
+Before resuming development:
+
+- Identify the current active milestone.
+- Verify the repository branch and working tree state.
+- Review the relevant requirements, architecture decisions,
+  implementation, and compatibility baseline.
+- Continue from the existing validated implementation.
+- Do not reconstruct completed experiments from scratch.
+
+At the end of a development milestone:
+
+- Record completed and outstanding tasks in the roadmap.
+- Record validation evidence and known limitations.
+- Record relevant commit and CI references.
+- Identify the next actionable development task.
+- Document deferred maintenance and technical findings.
+- Preserve historical compatibility baselines.
+- Keep local test evidence and private configurations
+  outside the public repository.
+
+Use existing project documentation rather than creating
+temporary milestone-specific planning documents.
+
+A new agent should be able to resume development using
+the repository documentation without requiring access
+to previous conversations.
+
+Do not mark a milestone as production-ready solely because
+its experimental acceptance criteria have been satisfied.
+
 ## Git Workflow
 
 - Work on focused branches.

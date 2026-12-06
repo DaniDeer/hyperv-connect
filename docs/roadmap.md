@@ -1,5 +1,106 @@
 # Roadmap
 
+## Current Development Status
+
+### Completed Milestone
+
+Stage 8 – Declarative Hyper-V Networking Evaluation
+
+- Status: completed for the defined experimental scope.
+- Completion date: 2026-12-05.
+- Branch: `research/networking-evaluation`.
+- Reference commit: `b23869743671befc26b5a06346d6022b22b364b3`.
+- GitHub Actions run: 47532261785 — successful.
+- Internal regression: nine packages passed with race detection.
+- Windows regression: 22 top-level tests passed.
+- Final acceptance: 42 checks passed, zero failed,
+  and three intentional skips.
+- Validated Go toolchain: 1.26.11.
+
+The current implementation provides a validated experimental
+foundation for declarative VM authorization, configurable
+network policies, IPv4 gateway operation, DHCP, native host
+address resolution, external TCP forwarding, and controlled
+runtime lifecycle management.
+
+Detailed acceptance evidence, dependency versions, binary
+identities, and known limitations are maintained in the
+controlled connectivity compatibility baseline.
+
+The experimental implementation is not yet a production
+release.
+
+### Active Milestone
+
+Stage 9 – Real-World Application Compatibility
+
+Objective: validate representative developer applications
+using the existing networking implementation before
+introducing additional networking features.
+
+- [ ] Validate an authorized authentication proxy, initially CNTLM.
+- [ ] Validate HTTP application connectivity.
+- [ ] Validate HTTPS and HTTP CONNECT compatibility.
+- [ ] Validate authorized Git repository access.
+- [ ] Validate Go module retrieval.
+- [ ] Validate Nix inputs and binary cache access.
+- [ ] Validate Docker registry access.
+- [ ] Record application compatibility results and limitations.
+
+Use the existing accepted build and acceptance infrastructure
+where applicable.
+
+Preserve existing authentication and organizational network
+policies. Do not introduce application credentials into
+hyperv-connect.
+
+Introduce implementation changes only when supported by
+a demonstrated compatibility gap.
+
+### Planned Milestones
+
+| Stage | Objective |
+| --- | --- |
+| 9 | Real-world application compatibility |
+| 10 | Declarative platform and lifecycle integration |
+| 11 | Extended networking and operational validation |
+| 12 | Productization and release preparation |
+
+These milestones define the current development priorities.
+
+The detailed phase checklist below remains the authoritative
+backlog of technical requirements and evaluation tasks.
+
+Milestone ordering may change when application acceptance
+identifies a prerequisite or architectural limitation.
+
+### Dependency Maintenance
+
+- [ ] Resolve DHCP module vulnerability GO-2026-6237.
+  - No reachable vulnerable call path was identified
+    during the Stage 8 vulnerability assessment.
+  - Evaluate the corrected dependency version.
+  - Re-run affected DHCP and networking acceptance checks.
+- [ ] Remove the temporary `nixpkgs-go` input when the
+  stable Nixpkgs branch provides an appropriate patched
+  Go toolchain.
+  - Preserve reproducible toolchain configuration.
+  - Revalidate builds and applicable regression checks.
+
+### Resume Development
+
+1. Read `AGENTS.md` and this roadmap.
+2. Review the relevant requirements and architecture.
+3. Review the latest compatibility baseline.
+4. Verify the current branch and working tree state.
+5. Continue with the first incomplete active milestone task.
+
+Do not repeat completed experiments without a documented
+technical reason.
+
+Preserve historical validation evidence and record new
+results separately when the tested implementation changes.
+
 ## Phase 1 – Project Foundation
 
 - [x] Repository and licensing
@@ -125,7 +226,7 @@
       - [x] Validate concurrent integrated relay session cancellation
       - [ ] Validate cancellation during blocked gVisor writes
     - [x] Automate native streaming relay acceptance tests
-    - [ ] Automate integrated Hyper-V data-path tests
+    - [ ] Complete automated Hyper-V data-path validation
     - [ ] Validate concurrent integrated relay sessions under load
       - [x] Validate eight simultaneous integrated TCP relay sessions
       - [x] Validate rejection of an additional session at capacity
@@ -174,7 +275,7 @@
   - [x] Automate Windows host integration tests
   - [x] Validate the integrated Ethernet gateway data path
   - [x] Implement GitHub Actions regression workflow
-  - [ ] Validate GitHub Actions execution
+  - [x] Validate GitHub Actions execution
   - [x] Implement reusable host and guest acceptance scripts
   - [x] Generate machine-readable acceptance reports
   - [x] Validate external TCP connectivity and policy enforcement

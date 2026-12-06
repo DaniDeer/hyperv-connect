@@ -161,8 +161,10 @@ acceptance tooling issues.
   been validated by this acceptance run.
 - Simultaneous multi-VM runtime operation is not implemented.
 - Application-specific proxy acceptance remains outstanding.
-- The GitHub Actions regression workflow has not yet
-  been executed.
+- The GitHub Actions regression workflow had not yet
+  been executed at the time of this original acceptance.
+  The subsequent successful execution is recorded in
+  the final security-patched baseline.
 - Physical Hyper-V acceptance requires a separately
   configured test environment.
 
@@ -343,5 +345,35 @@ the exact accepted artifacts.
 - Host runtime acceptance: PASS
 - Controlled shutdown: PASS
 
-The GitHub Actions workflow has been validated locally
-but has not yet been executed on GitHub-hosted runners.
+### GitHub Actions Validation
+
+The first GitHub-hosted regression workflow completed
+successfully on 2026-12-05.
+
+| Property | Value |
+| --- | --- |
+| Workflow | Controlled Connectivity |
+| Event | Push |
+| Branch | research/networking-evaluation |
+| Commit | b23869743671befc26b5a06346d6022b22b364b3 |
+| Run ID | 47532261785 |
+| Duration | 2 minutes and 3 seconds |
+| Overall result | PASS |
+| Linux regression | PASS |
+| Windows regression | PASS |
+
+[GitHub Actions run](https://github.com/DaniDeer/hyperv-connect/actions/runs/47532261785)
+
+This workflow validates the committed Stage 8 source
+on GitHub-hosted runners.
+
+The physical Hyper-V acceptance was performed with
+the locally built artifacts identified above.
+
+The successful workflow does not imply identical binary
+hashes or replace physical Hyper-V acceptance.
+
+Stage 8 is complete for its defined experimental scope.
+Outstanding application compatibility, operational,
+networking, and dependency maintenance tasks remain
+tracked in the project roadmap.
