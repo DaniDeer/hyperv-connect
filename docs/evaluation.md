@@ -771,6 +771,94 @@ application compatibility, or organizational policy compliance.
 
 The architecture remains experimental.
 
+#### Stage 9 – Real-world application compatibility
+
+Stage 9 evaluated representative developer workflows
+using the previously accepted controlled connectivity
+implementation in a real Hyper-V environment.
+
+##### Runtime startup
+
+Reusable Windows host and Linux guest startup scripts
+were implemented and validated.
+
+The scripts provide a repeatable experimental startup
+workflow, including persistent TAP preparation, native
+DHCP configuration, runtime readiness checks, duplicate
+startup prevention, and controlled shutdown.
+
+Twelve practical startup acceptance checks passed
+within the defined validation scope.
+
+Managed service operation and additional lifecycle
+failure scenarios remain subject to Stage 10 evaluation.
+
+##### Application connectivity
+
+The generic TCP forwarding implementation successfully
+supported an existing authorized authentication proxy,
+HTTP, HTTPS CONNECT, TLS 1.3, and HTTP/2.
+
+Git repository discovery and cloning, Nix package
+provisioning, Go module retrieval, and container registry
+access completed successfully.
+
+No application-specific networking code was required.
+
+##### Reproducible development workflows
+
+The hyperv-connect repository was cloned inside the guest.
+
+Its pinned Nix development environment provided the
+required Go 1.26.11 toolchain.
+
+Go module retrieval and integrity verification completed
+successfully, followed by successful execution of all
+nine internal Go test packages.
+
+This demonstrated a complete representative developer
+workflow inside the evaluated NixOS guest.
+
+##### Container registry compatibility
+
+Skopeo successfully retrieved public container registry
+metadata and downloaded an image into a local OCI layout.
+
+The retrieved image layer matched the previously
+inspected registry metadata.
+
+This validates container image distribution workflows,
+not running container network connectivity.
+
+##### Guest integration findings
+
+The application evaluation identified several guest
+operating system integration requirements:
+
+- System-wide application proxy configuration.
+- Explicit Nix daemon proxy environment.
+- Declarative activation of Nix experimental features.
+- Local Nix build capability.
+- Repository-pinned development toolchains.
+- Explicit container image trust configuration.
+- Managed service dependencies and readiness.
+
+These requirements belong to declarative platform
+integration rather than application-specific
+networking implementations.
+
+##### Evaluation result
+
+The existing generic TCP data path successfully
+supported all selected application acceptance scenarios.
+
+Stage 9 is complete within its defined experimental
+scope.
+
+The next evaluation priority is declarative guest
+platform integration, managed lifecycle operation,
+and automatic connection recovery.
+
 #### Security boundaries and limitations
 
 The controlled connectivity experiment supports isolated

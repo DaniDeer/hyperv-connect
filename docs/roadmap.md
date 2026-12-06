@@ -4,12 +4,44 @@
 
 ### Completed Milestone
 
+Stage 9 – Real-World Application Compatibility
+
+- Status: completed for the defined experimental scope.
+- Completion date: 2026-12-06.
+- Branch: `research/networking-evaluation`.
+- Tested source revision:
+  `46a8a7605a6f72c26544c229198ff03d3a4ba810`.
+- Runtime startup acceptance: 12 checks passed.
+- HTTP and HTTPS application connectivity validated.
+- Authorized CNTLM upstream proxy connectivity validated.
+- Git repository discovery and cloning validated.
+- Nix package provisioning and pinned development
+  environments validated.
+- Go module retrieval and integrity verification validated.
+- Nine internal Go test packages passed inside the guest.
+- Container registry access and OCI image retrieval validated.
+- No networking implementation changes were required
+  during application acceptance.
+
+The existing generic TCP forwarding architecture supports
+the evaluated developer workflows without application-specific
+networking implementations.
+
+Application-specific configuration remains the responsibility
+of the guest operating system and its managed services.
+
+The experimental implementation is not yet a production
+release.
+
+### Previous Milestone
+
 Stage 8 – Declarative Hyper-V Networking Evaluation
 
 - Status: completed for the defined experimental scope.
 - Completion date: 2026-12-05.
 - Branch: `research/networking-evaluation`.
-- Reference commit: `b23869743671befc26b5a06346d6022b22b364b3`.
+- Reference commit:
+  `b23869743671befc26b5a06346d6022b22b364b3`.
 - GitHub Actions run: 47532261785 — successful.
 - Internal regression: nine packages passed with race detection.
 - Windows regression: 22 top-level tests passed.
@@ -17,59 +49,104 @@ Stage 8 – Declarative Hyper-V Networking Evaluation
   and three intentional skips.
 - Validated Go toolchain: 1.26.11.
 
-The current implementation provides a validated experimental
-foundation for declarative VM authorization, configurable
-network policies, IPv4 gateway operation, DHCP, native host
-address resolution, external TCP forwarding, and controlled
-runtime lifecycle management.
-
-Detailed acceptance evidence, dependency versions, binary
-identities, and known limitations are maintained in the
-controlled connectivity compatibility baseline.
-
-The experimental implementation is not yet a production
-release.
+Stage 8 established the experimental foundation for
+declarative VM authorization, configurable network policies,
+IPv4 gateway operation, DHCP, native host address resolution,
+external TCP forwarding, and controlled runtime lifecycle
+management.
 
 ### Active Milestone
 
-Stage 9 – Real-World Application Compatibility
+Stage 10 – Declarative Platform and Lifecycle Integration
 
-Objective: validate representative developer applications
-using the existing networking implementation before
-introducing additional networking features.
+Objective: integrate the validated networking implementation
+into a reproducible, declaratively managed developer platform.
 
-- [x] Establish a repeatable manual runtime startup sequence.
-- [x] Validate reusable host and guest startup scripts.
-- [x] Validate controlled shutdown using the startup scripts.
-- [x] Record startup compatibility evidence.
-- [ ] Extend startup lifecycle validation during platform integration.
-  - [ ] Validate host wrapper shutdown during an active VM connection.
-  - [ ] Validate scripted startup after operating system reboots.
-  - [ ] Validate startup timeout and forced termination paths.
-- [ ] Validate an authorized authentication proxy, initially CNTLM.
-- [ ] Validate HTTP application connectivity.
-- [ ] Validate HTTPS and HTTP CONNECT compatibility.
-- [ ] Validate authorized Git repository access.
-- [ ] Validate Go module retrieval.
-- [ ] Validate Nix inputs and binary cache access.
-- [ ] Validate Docker registry access.
-- [ ] Record application compatibility results and limitations.
+#### Stage 10.1 – Declarative Guest Networking
 
-Use the existing accepted build and acceptance infrastructure
-where applicable.
+- [ ] Define the NixOS guest integration architecture.
+- [ ] Package the validated guest forwarder declaratively.
+- [ ] Configure the persistent TAP interface declaratively.
+- [ ] Configure interface identity, MAC address, and MTU.
+- [ ] Integrate native DHCP address configuration.
+- [ ] Validate configuration persistence across guest reboots.
+- [ ] Preserve compatibility with offline system provisioning.
 
-Preserve existing authentication and organizational network
-policies. Do not introduce application credentials into
+#### Stage 10.2 – Managed Guest Lifecycle
+
+- [ ] Implement a managed guest forwarder systemd service.
+- [ ] Define service startup and shutdown dependencies.
+- [ ] Integrate network readiness detection.
+- [ ] Implement bounded automatic reconnection.
+- [ ] Validate recovery after host process restart.
+- [ ] Validate recovery after guest transport interruption.
+- [ ] Validate recovery after operating system restarts.
+- [ ] Validate startup timeout and termination behavior.
+
+#### Stage 10.3 – Declarative Proxy Integration
+
+- [ ] Integrate an existing authorized authentication proxy.
+- [ ] Configure the system-wide proxy environment.
+- [ ] Configure local proxy exclusions.
+- [ ] Configure the Nix daemon proxy environment.
+- [ ] Validate effective service proxy configuration.
+- [ ] Define proxy service dependencies and readiness.
+- [ ] Preserve existing authentication and secret management.
+- [ ] Validate application connectivity after system reboot.
+
+Proxy integration must preserve existing organizational
+network and authentication policies.
+
+Authentication credentials must remain outside
 hyperv-connect.
 
-Introduce implementation changes only when supported by
-a demonstrated compatibility gap.
+#### Stage 10.4 – Developer Platform Integration
+
+- [ ] Enable required Nix experimental features declaratively.
+- [ ] Support Nix command and flake-based workflows.
+- [ ] Preserve local build capability.
+- [ ] Support repository-pinned development toolchains.
+- [ ] Validate reproducible development environments.
+- [ ] Validate Git and Go workflows after system provisioning.
+- [ ] Evaluate declarative container tooling integration.
+- [ ] Define an explicit container image trust policy.
+- [ ] Evaluate Docker daemon proxy configuration.
+- [ ] Validate container runtime networking separately.
+
+Do not globally disable local Nix builds.
+
+Do not adopt temporary application acceptance trust policies
+as production security defaults.
+
+#### Stage 10.5 – Host Lifecycle Integration
+
+- [ ] Define the supported Windows host startup model.
+- [ ] Evaluate non-administrative operation requirements.
+- [ ] Validate host wrapper shutdown during an active
+      VM connection.
+- [ ] Validate scripted startup after operating system reboots.
+- [ ] Validate startup timeout and forced termination paths.
+- [ ] Evaluate Windows service integration where appropriate.
+- [ ] Preserve existing host security and network controls.
+
+#### Stage 10.6 – Platform Acceptance
+
+- [ ] Validate declarative deployment into a clean guest.
+- [ ] Validate managed service startup.
+- [ ] Validate network and proxy readiness.
+- [ ] Validate automatic connection recovery.
+- [ ] Validate developer application workflows.
+- [ ] Validate controlled shutdown and restart.
+- [ ] Record platform compatibility results and limitations.
+- [ ] Document deployment and troubleshooting procedures.
+
+Introduce networking implementation changes only when
+supported by a demonstrated integration or compatibility gap.
 
 ### Planned Milestones
 
 | Stage | Objective |
 | --- | --- |
-| 9 | Real-world application compatibility |
 | 10 | Declarative platform and lifecycle integration |
 | 11 | Extended networking and operational validation |
 | 12 | Productization and release preparation |
@@ -79,7 +156,7 @@ These milestones define the current development priorities.
 The detailed phase checklist below remains the authoritative
 backlog of technical requirements and evaluation tasks.
 
-Milestone ordering may change when application acceptance
+Milestone ordering may change when platform acceptance
 identifies a prerequisite or architectural limitation.
 
 ### Dependency Maintenance
@@ -294,10 +371,18 @@ results separately when the tested implementation changes.
   - [ ] Extend acceptance coverage to concurrent multi-VM operation
   - [ ] Extend acceptance coverage to external UDP and IPv6
 - [ ] Validate application compatibility
-  - [ ] Validate application-specific proxy connectivity
-  - [ ] Validate HTTPS application connectivity
-  - [ ] Validate Git and development tool connectivity
-  - [ ] Validate Docker connectivity
+  - [x] Validate application-specific proxy connectivity
+  - [x] Validate HTTP application connectivity
+  - [x] Validate HTTPS application connectivity
+  - [x] Validate Git repository access and cloning
+  - [x] Validate Go module retrieval and integrity verification
+  - [x] Validate reproducible Nix development environments
+  - [x] Validate Nix binary cache and package provisioning
+  - [x] Validate container registry connectivity
+  - [x] Validate OCI image retrieval and local inspection
+  - [ ] Validate Docker daemon connectivity
+  - [ ] Validate running container network connectivity
+  - [ ] Automate application compatibility regression tests
 - [ ] Select the simplest viable architecture
 - [ ] Record the architecture decision in an ADR
 

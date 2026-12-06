@@ -69,24 +69,42 @@ Experimental validation has demonstrated:
 - Session capacity enforcement and concurrent session cancellation.
 - Controlled runtime and Windows host process shutdown.
 - Reusable automated regression and Hyper-V acceptance tests.
+- Repeatable host and guest runtime startup.
+- Authorized application proxy connectivity.
+- HTTP, HTTPS CONNECT, TLS 1.3, and HTTP/2.
+- Git repository discovery and cloning.
+- Nix flake, package, and binary cache access.
+- Repository-pinned Nix development environments.
+- Go module retrieval and integrity verification.
+- Container registry access and OCI image retrieval.
 
 External TCP forwarding requires explicit activation and is
 subject to the configured network policy.
 
 ### Current Evaluation Priorities
 
-- External UDP connectivity.
-- Compatibility with QUIC and HTTP/3.
-- Application-specific proxy and development tool compatibility.
-- Declarative guest network and service configuration.
-- Preservation of host and organizational network policies.
-- Comparison with alternative networking approaches.
+Stage 9 application compatibility evaluation is complete
+within its defined experimental scope.
 
-Authorized external TCP connectivity has been demonstrated
-in a controlled Hyper-V environment.
+Current development focuses on Stage 10: declarative
+platform and lifecycle integration.
 
-These results do not establish general network compatibility
-or organizational policy compliance.
+The next evaluation priorities are:
+
+- Declarative persistent guest network configuration.
+- Managed host and guest runtime lifecycle.
+- Native DHCP and network readiness integration.
+- Automatic connection recovery.
+- Declarative application proxy integration.
+- Reproducible NixOS developer platform integration.
+- Explicit container tooling and trust configuration.
+- End-to-end platform acceptance.
+
+The existing networking implementation remains the
+validated experimental foundation.
+
+Additional networking functionality will be introduced
+when supported by demonstrated requirements.
 
 ### Remaining Evaluation
 

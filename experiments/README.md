@@ -38,6 +38,32 @@ own dependencies.
 | Reusable Hyper-V acceptance suite | Validated within the tested scope |
 | Production lifecycle integration | Pending |
 
+## Application Compatibility
+
+Stage 9 evaluated real developer application workflows
+using the existing controlled connectivity implementation.
+
+The following capabilities were successfully validated:
+
+- Authorized application proxy connectivity.
+- HTTP, HTTPS CONNECT, TLS 1.3, and HTTP/2.
+- Git repository access and cloning.
+- Reproducible Nix development environments.
+- Nix package and binary cache access.
+- Go module retrieval and integrity verification.
+- Go development and internal package testing.
+- Container registry access and OCI image retrieval.
+
+The existing generic TCP networking architecture
+supported these workloads without additional
+application-specific networking code.
+
+Detailed results are available in the
+[application compatibility baseline](controlled-connectivity/APPLICATION-COMPATIBILITY.md).
+
+The next development priority is declarative platform
+and lifecycle integration.
+
 ## Compatibility and Regression Testing
 
 The controlled connectivity experiment maintains automated Go

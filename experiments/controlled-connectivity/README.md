@@ -549,6 +549,43 @@ for execution instructions.
 See the [Compatibility Baseline](tests/acceptance/COMPATIBILITY.md)
 for validated versions and recorded results.
 
+## Application Compatibility
+
+The controlled connectivity experiment has successfully
+supported representative developer applications in a
+real Hyper-V environment.
+
+Validated application workflows include:
+
+| Capability | Result |
+| --- | --- |
+| Authorized CNTLM proxy connectivity | PASS |
+| HTTP and HTTPS application requests | PASS |
+| HTTP CONNECT and TLS 1.3 | PASS |
+| HTTP/2 | PASS |
+| Git repository discovery and cloning | PASS |
+| Nix flake and binary cache access | PASS |
+| Nix package provisioning | PASS |
+| Pinned Nix development environments | PASS |
+| Go module retrieval and verification | PASS |
+| Go internal package tests | PASS |
+| Container registry access | PASS |
+| OCI image retrieval and inspection | PASS |
+
+The evaluated application workflows required no changes
+to the existing networking implementation.
+
+Application-specific configuration remains the
+responsibility of the guest operating system.
+
+Detailed results and integration requirements are
+maintained in the
+[application compatibility baseline](APPLICATION-COMPATIBILITY.md).
+
+Managed service integration, automatic recovery, Docker
+daemon operation, and running container connectivity
+remain subject to further evaluation.
+
 ## Known Limitations
 
 - External UDP forwarding is not integrated.
