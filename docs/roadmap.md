@@ -35,6 +35,40 @@ subject to Stage 10.2.
 See [Technology Evaluation](evaluation.md) for detailed
 acceptance results and remaining limitations.
 
+### Guest Forwarder Persistence Hardening
+
+- Status: implementation and local validation completed.
+- Validation date: 2026-12-07.
+- Upstream contribution:
+  [gvisor-tap-vsock PR #799](https://github.com/containers/gvisor-tap-vsock/pull/799).
+- Empty interface names rejected when persistence is enabled.
+- Interface name allocation templates rejected when persistence is enabled.
+- Interface names longer than 15 bytes rejected when persistence is enabled.
+- All three upstream review corrections published with DCO sign-off.
+- Local gvforwarder v0.9.1 patch synchronized.
+- Exact source applicability validation without reported offsets.
+- Successful Nix package construction.
+- All 22 automated guest forwarder CLI checks passed.
+- ASCII and UTF-8 interface name boundary validation passed.
+- Startup compatibility without persistence validated.
+- All 30 existing guest network evaluation checks passed.
+- Combined local validation baseline: 52 successful automated checks.
+- Cross-architecture flake evaluation succeeded.
+- Existing Nix integration CI workflow extended.
+- Upstream version, source hash, and locked dependencies preserved.
+
+The corrected executable has not yet been practically
+validated under Hyper-V.
+
+Remote CI execution, native aarch64-linux execution,
+and final upstream acceptance remain pending.
+
+Practical runtime acceptance will be combined with
+Stage 10.2 managed guest lifecycle integration.
+
+See [Technology Evaluation](evaluation.md) for detailed
+validation results and executable identity.
+
 ### Previous Milestones
 
 #### Stage 9 – Real-World Application Compatibility
@@ -299,7 +333,13 @@ results separately when the tested implementation changes.
   - [x] Package patched gvforwarder with Nix
   - [x] Validate Nix-built gvforwarder under Hyper-V
   - [x] Submit TAP persistence patch upstream
-  - [ ] Track upstream review and acceptance
+  - [x] Address empty interface name review finding
+  - [x] Address interface name allocation template review finding
+  - [x] Address overlong interface name truncation review finding
+  - [x] Publish all three upstream review corrections with DCO sign-off
+  - [x] Synchronize review corrections into the local v0.9.1 patch
+  - [x] Validate exact patch application and Nix package construction
+  - [ ] Complete upstream review and acceptance
   - [ ] Adopt upstream release containing TAP persistence fix
   - [ ] Evaluate upstream integration alternatives
 - [x] Review wsl-vpnkit
@@ -460,7 +500,19 @@ results separately when the tested implementation changes.
   - [x] Validate controlled host shutdown
   - [x] Record the validated operating systems and dependencies
   - [x] Capture exact guest forwarder build identity
-    - Nix-built executable matched the previously validated binary.
+    - The Stage 10.1 Nix-built executable matched the previously
+      validated binary.
+  - [x] Record the hardened guest forwarder executable identity
+  - [x] Implement reusable guest forwarder CLI regression checks
+  - [x] Validate all 22 CLI checks on x86_64-linux
+  - [x] Validate 15-byte ASCII and UTF-8 startup boundary cases
+  - [x] Validate startup compatibility without TAP persistence
+  - [x] Revalidate all 30 guest network evaluation checks
+  - [x] Validate cross-architecture flake evaluation
+  - [x] Integrate CLI regression checks into Nix integration CI
+  - [ ] Validate remote execution of the expanded Nix integration CI
+  - [ ] Validate native aarch64-linux CLI check execution
+  - [ ] Validate the hardened executable under Hyper-V during Stage 10.2
   - [x] Validate signed incremental offline integration deployment
   - [x] Validate declarative guest networking lifecycle
   - [ ] Extend acceptance coverage to concurrent multi-VM operation

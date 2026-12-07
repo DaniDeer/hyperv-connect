@@ -8,7 +8,7 @@
  )
  
  func main() {
-@@ -45,6 +46,7 @@
+@@ -45,11 +46,20 @@
  	flag.BoolVar(&debug, "debug", false, "debug")
  	flag.IntVar(&mtu, "mtu", 4000, "mtu")
  	flag.BoolVar(&tapPreexists, "preexisting", false, "use preexisting/preconfigured TAP interface")
@@ -16,7 +16,20 @@
  	flag.Parse()
  
  	if version.ShowVersion() {
-@@ -94,7 +96,8 @@
+ 		fmt.Println(version.String())
+ 		os.Exit(0)
++	}
++
++	if tapPersist && (iface == "" || strings.Contains(iface, "%")) {
++		log.Fatal("-persist requires a non-empty interface name without allocation templates")
++	}
++
++	if tapPersist && len(iface) > 15 {
++		log.Fatal("-persist requires an interface name of at most 15 bytes")
+ 	}
+ 
+ 	expected := strings.Split(stopIfIfaceExist, ",")
+@@ -94,7 +104,8 @@
  	tap, err := water.New(water.Config{
  		DeviceType: water.TAP,
  		PlatformSpecificParams: water.PlatformSpecificParams{

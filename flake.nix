@@ -68,13 +68,25 @@
         hyperv-connect = import ./nix/modules/hyperv-connect.nix;
       };
 
-      checks = forAllSystems (system: {
-        guest-network-evaluation = import ./nix/tests/guest-network-evaluation.nix {
-          inherit nixpkgs system;
+      checks = forAllSystems (
+        system:
+        let
+          pkgs = mkPkgs system;
+        in
+        {
+          guest-network-evaluation = import ./nix/tests/guest-network-evaluation.nix {
+            inherit nixpkgs system;
 
-          guestModule = import ./nix/modules/hyperv-connect.nix;
-        };
-      });
+            guestModule = import ./nix/modules/hyperv-connect.nix;
+          };
+
+          guest-forwarder-cli = import ./nix/tests/guest-forwarder-cli.nix {
+            inherit pkgs;
+
+            gvforwarder = pkgs.callPackage ./nix/packages/gvforwarder.nix { };
+          };
+        }
+      );
 
       packages = forAllSystems (
         system:

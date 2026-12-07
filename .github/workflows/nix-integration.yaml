@@ -84,28 +84,15 @@ jobs:
 
           sha256sum result-gvforwarder/bin/gvforwarder
 
-      - name: Validate guest forwarder interface
+      - name: Validate guest forwarder CLI
         run: |
-          help="$(result-gvforwarder/bin/gvforwarder -help 2>&1)"
+          nix build \
+            .#checks.x86_64-linux.guest-forwarder-cli \
+            --no-update-lock-file \
+            --out-link result-guest-forwarder-cli \
+            -L
 
-          printf '%s\n' "$help"
-
-          for flag in \
-            iface \
-            mtu \
-            persist \
-            preexisting \
-            stop-if-exist \
-            url
-          do
-            if ! grep -Eq -- \
-              "^[[:space:]]*-${flag}([[:space:]]|$)" \
-              <<< "$help"
-            then
-              echo "Missing required forwarder flag: -${flag}"
-              exit 1
-            fi
-          done
+          cat result-guest-forwarder-cli/report.txt
 
       - name: Verify unchanged flake lock
         run: git diff --exit-code -- flake.lock

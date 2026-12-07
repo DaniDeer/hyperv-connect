@@ -1039,6 +1039,208 @@ The results do not establish production readiness,
 general organizational policy compliance, or authorization
 for additional external destinations.
 
+#### Guest forwarder persistence hardening
+
+Validated on 2026-12-07 following completion of Stage 10.1.
+
+##### Upstream contribution
+
+The optional TAP persistence implementation was submitted
+upstream through
+[gvisor-tap-vsock PR #799](https://github.com/containers/gvisor-tap-vsock/pull/799),
+addressing
+[issue #798](https://github.com/containers/gvisor-tap-vsock/issues/798).
+
+Automated code review identified three additional stability
+issues involving dynamically allocated or truncated interface
+names.
+
+With persistence enabled, an empty interface name or an
+allocation template can cause Linux to assign a different
+interface name from the configured value.
+
+Subsequent interface lookup can fail, allowing additional
+persistent TAP interfaces to accumulate across retries.
+
+Linux interface names are limited to 15 bytes, excluding
+the terminating null byte.
+
+An overlong interface name can be truncated during TAP
+creation, causing the same interface lookup failure.
+
+All three review findings were addressed through startup
+parameter validation.
+
+| Upstream commit | Change |
+| --- | --- |
+| `902626cb` | Add optional TAP interface persistence |
+| `b1d341d7` | Reject empty interface names with persistence |
+| `fdc7d199` | Reject interface name allocation templates with persistence |
+| `b201ff9c` | Reject overlong interface names with persistence |
+
+When persistence is enabled, the forwarder now requires
+a non-empty interface name without percent characters
+and with a maximum length of 15 bytes.
+
+The length validation uses the byte length rather than
+the Unicode character count.
+
+Validation occurs before network operations and before
+entering the transport retry loop.
+
+The original behavior without persistence remains
+unchanged by the new validation.
+
+Help and version handling remain available independently
+of the persistence parameter validation.
+
+All four upstream commits include DCO sign-off.
+
+All three review corrections were published to the existing
+upstream pull request.
+
+Final upstream acceptance and merge remain pending.
+
+##### Local package synchronization
+
+All three review corrections were incorporated into the
+existing local gvforwarder v0.9.1 patch.
+
+The patch was regenerated directly from the hash-pinned
+upstream source.
+
+The regenerated patch passed exact source applicability
+validation without reported offsets.
+
+The resulting Nix package was built successfully.
+
+No changes to the upstream version, source hash, package
+definition, or locked dependencies were required.
+
+| Property | Result |
+| --- | --- |
+| Package version | `v0.9.1` |
+| Build architecture | `x86_64-linux` |
+| Patch application | PASS |
+| Package construction | PASS |
+| Source and dependency integrity | PASS |
+
+Validated package store path:
+
+```text
+/nix/store/bkwy2fv1yjkis28rc4rv7pqans1ajb3r-gvforwarder-0.9.1
+```
+
+Validated executable SHA256:
+
+```text
+cf956c8a5de59bcfe46bbb8293d7c5985afd017c077e6f6e1bd17689edbfe67d
+```
+
+This executable differs from the previously validated
+Stage 10.1 runtime binary.
+
+##### Automated CLI regression validation
+
+A reusable Nix flake check was introduced in
+`nix/tests/guest-forwarder-cli.nix`.
+
+The check validates the packaged executable rather than
+a separately constructed development binary.
+
+| Validation group | Passed | Total |
+| --- | --- | --- |
+| Executable availability | 1 | 1 |
+| Required CLI flags | 6 | 6 |
+| Invalid persistent interface names | 8 | 8 |
+| Valid 15-byte boundary cases | 2 | 2 |
+| Non-persistent compatibility | 1 | 1 |
+| Version compatibility | 4 | 4 |
+| Total | 22 | 22 |
+
+The following invalid interface names were tested with
+persistence enabled:
+
+| Interface name | Expected exit status | Result |
+| --- | --- | --- |
+| Empty string | 1 | PASS |
+| `tap%d` | 1 | PASS |
+| `tap%02d` | 1 | PASS |
+| `tap%` | 1 | PASS |
+| `%d` | 1 | PASS |
+| `abcdefghijklmnop` | 1 | PASS |
+| `abcdefghijklmnopqrstuvwxyz` | 1 | PASS |
+| `äbcdefghijklmno` | 1 | PASS |
+
+Each invalid invocation returned the expected validation
+message before reaching the command timeout.
+
+Positive boundary validation also confirmed:
+
+| Interface name | Byte length | Startup validation |
+| --- | --- | --- |
+| `abcdefghijklmno` | 15 | PASS |
+| `äbcdefghijklmn` | 15 | PASS |
+
+Both valid boundary cases passed startup validation and
+exited through the existing loopback interface check
+before transport connection or TAP creation.
+
+An overlong interface name was not rejected by the new
+length validation when persistence was disabled.
+
+Version handling also remained available with an overlong
+interface name.
+
+The positive startup checks succeeded in the local Nix
+build environment without additional sandbox configuration
+changes.
+
+The new check is registered for both supported Linux
+architectures and integrated into the existing Nix
+integration CI workflow.
+
+Local validation additionally confirmed:
+
+- All 30 existing guest network evaluation checks passed.
+- All 22 automated guest forwarder CLI checks passed.
+- Cross-architecture flake evaluation succeeded.
+- Nix formatting validation reported no errors.
+- GitHub Actions workflow validation reported no errors.
+- The flake lock remained unchanged.
+
+The combined local validation baseline contains
+52 successful automated checks.
+
+Native binary execution was validated on x86_64-linux.
+Native aarch64-linux execution remains unvalidated.
+
+##### Acceptance boundaries
+
+The new validation addresses all three reported interface
+allocation and truncation failure modes.
+
+Positive boundary validation establishes startup parameter
+acceptance rather than successful TAP creation for every
+tested interface name.
+
+It does not establish comprehensive persistent TAP
+resource lifecycle correctness for other failure scenarios.
+
+The corrected executable has not yet been practically
+validated under Hyper-V.
+
+Remote CI execution of the expanded validation workflow
+also remains pending.
+
+Practical acceptance of the corrected executable will
+be combined with Stage 10.2 managed guest lifecycle
+integration.
+
+The historical Stage 10.1 runtime acceptance remains
+associated with its originally tested implementation
+and executable.
+
 #### Security boundaries and limitations
 
 The controlled connectivity experiment supports isolated
@@ -1089,8 +1291,11 @@ Remaining evaluation:
 - Recovery across operating system and network changes.
 - Concurrent multi-VM isolation.
 - Docker and development tool compatibility.
-- Upstream review and acceptance of the TAP persistence patch.
+- Final upstream review, acceptance, and merge of the TAP persistence patch.
 - Adoption of an upstream release containing the fix.
+- Remote CI validation of the expanded guest forwarder CLI checks.
+- Native aarch64-linux execution of the guest forwarder CLI checks.
+- Practical Hyper-V acceptance of the hardened guest forwarder executable.
 
 See the [controlled connectivity experiment](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/README.md)
 for implementation details and acceptance procedures.
