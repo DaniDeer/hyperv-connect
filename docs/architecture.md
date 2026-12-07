@@ -249,12 +249,121 @@ guest connector.
 Automatic guest IPv4 configuration through DHCP has been
 validated in the controlled connectivity experiment.
 
-Declarative installation, startup, network restoration,
-and managed service lifecycle remain evaluation topics.
-
 NixOS is the initial distribution integration target.
 The core connectivity implementation remains independent
 of individual Linux distributions.
+
+#### Declarative Guest Networking
+
+The reusable NixOS module provides declarative persistent
+TAP provisioning using systemd-networkd.
+
+The operating system manages:
+
+- Persistent TAP interface creation.
+- Interface identity, MAC address, and MTU.
+- Native DHCP configuration.
+- Routing and DNS configuration.
+- Network configuration recovery following carrier changes.
+
+Stage 10.1 validated this integration in a real Hyper-V
+guest using a signed incremental offline system update.
+
+The guest forwarder operates in preconfigured TAP mode
+without performing independent interface configuration
+or DHCP client management.
+
+See [ADR 0005](adr/0005-systemd-networkd-guest-integration.md)
+for the networking backend decision.
+
+#### Managed Guest Lifecycle
+
+Stage 10.2 introduces an optional systemd service for
+declarative guest forwarder process management.
+
+The managed service remains disabled by default.
+Existing manual operation remains supported.
+
+The integration separates three lifecycle responsibilities:
+
+| Component | Responsibility |
+| --- | --- |
+| systemd-networkd | Network provisioning and configuration recovery |
+| systemd | Process startup, supervision, restart, and shutdown |
+| gvforwarder | Ethernet transport, TAP attachment, and transport reconnection |
+
+The managed service does not introduce an additional
+long-running process supervisor.
+
+#### Guest Lifecycle Architecture
+
+```mermaid
+flowchart TD
+    A["Declarative NixOS configuration"]
+
+    subgraph Guest["Linux guest"]
+        B["systemd-networkd"]
+        C["systemd service"]
+        D["Read-only TAP readiness helper"]
+        E["Persistent TAP interface"]
+        F["gvforwarder"]
+        G["Native Linux networking"]
+    end
+
+    H["Authorized Windows host connector"]
+
+    A --> B
+    A --> C
+    B --> E
+    B --> G
+    C --> D
+    D -.->|Validate properties| E
+    D -->|Ready| F
+    C -.->|Supervise process| F
+    G <--> E
+    E <--> F
+    F <--> H
+```
+
+The readiness helper validates the configured TAP
+interface before the forwarder process starts.
+
+Validation includes interface type, persistence,
+single-queue configuration, ownership, MAC address,
+MTU, and administrative state.
+
+Neither carrier nor DHCP configuration is required
+for service startup.
+
+The service does not depend on network-online.target.
+
+Transport interruption is handled by the existing
+forwarder reconnection mechanism.
+
+Unexpected process termination is handled by systemd
+using a configurable restart delay.
+
+Network configuration changes remain the responsibility
+of systemd-networkd.
+
+Service shutdown does not explicitly remove or
+reconfigure the persistent TAP interface.
+
+The service uses restricted Linux capabilities and
+prevents additional privilege acquisition.
+
+A running service indicates process availability,
+not established transport connectivity.
+
+Manual and managed forwarder operation must not
+run concurrently on the same TAP interface.
+
+The current implementation has passed automated
+configuration evaluation and isolated helper tests.
+Integrated Hyper-V runtime acceptance remains pending.
+
+See [ADR 0006](adr/0006-managed-guest-forwarder-lifecycle.md)
+for the managed lifecycle decision and its limitations.
 
 ### Host Integration
 
@@ -505,6 +614,31 @@ The validated operating systems and dependency versions
 are recorded in the
 [compatibility baseline](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/tests/acceptance/COMPATIBILITY.md).
 
+The declarative NixOS integration additionally provides
+four reproducible flake checks:
+
+| Check | Validation scope | Checks |
+| --- | --- | --- |
+| Guest network evaluation | Declarative network configuration | 30 |
+| Guest forwarder CLI | Packaged executable behavior | 22 |
+| TAP readiness | Isolated sysfs fixture validation | 27 |
+| Guest service evaluation | Declarative systemd configuration | 36 |
+| Total | Automated Nix integration validation | 115 |
+
+All 115 checks passed locally on x86_64-linux.
+
+Flake evaluation additionally covers aarch64-linux.
+Native ARM execution remains unvalidated.
+
+The checks are integrated into the Nix integration
+CI workflow.
+
+Fixture-based readiness validation does not establish
+the actual behavior of kernel TAP interfaces.
+
+Configuration evaluation does not establish successful
+systemd service execution.
+
 Component and CI tests do not replace real Hyper-V
 acceptance following relevant operating system or
 dependency changes.
@@ -529,11 +663,23 @@ dependency changes.
 - Cancellation callback completion before runtime shutdown
   is not fully bounded.
 - Windows Service Control integration remains open.
-- Declarative guest network restoration after operating
+- Automatic managed forwarder startup after guest operating
   system restarts remains unvalidated.
+- Managed service execution with restricted capabilities
+  remains unvalidated under Hyper-V.
+- Real kernel TAP readiness attributes and single-queue
+  attachment exclusivity remain subject to runtime acceptance.
+- TAP readiness validation does not guarantee continued
+  interface availability during transport reconnects.
+- Bounded recovery from indefinitely blocked transport
+  operations is not guaranteed.
 - Recovery after network and VPN changes remains unvalidated.
-- Docker, proxy authentication, and representative developer
-  workload compatibility remain unvalidated.
+- Authentication proxy continuity during managed service
+  recovery remains unvalidated.
+- Docker daemon and running container network compatibility
+  remain unvalidated.
+- Compatibility beyond the evaluated developer workloads
+  remains open.
 - Sustained throughput and resource consumption have not
   been comprehensively benchmarked.
 - Administrator-free daily operation has not been fully
@@ -585,6 +731,17 @@ transport recovery, and controlled runtime shutdown.
 Existing gVisor components and native operating system
 networking provide a viable basis for these validated
 capabilities.
+
+Declarative guest networking has been validated through
+native operating system network management and signed
+incremental offline deployment.
+
+Managed guest forwarder process supervision is implemented
+and validated through automated configuration evaluation
+and isolated readiness tests.
+
+The managed lifecycle implementation remains subject
+to integrated Hyper-V runtime acceptance.
 
 Remaining protocol, application, lifecycle, multi-VM,
 operational, and compatibility requirements must still

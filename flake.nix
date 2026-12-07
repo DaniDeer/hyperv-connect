@@ -85,6 +85,16 @@
 
             gvforwarder = pkgs.callPackage ./nix/packages/gvforwarder.nix { };
           };
+
+          tap-readiness = import ./nix/tests/tap-readiness.nix {
+            inherit pkgs;
+          };
+
+          guest-service-evaluation = import ./nix/tests/guest-service-evaluation.nix {
+            inherit nixpkgs system;
+
+            guestModule = import ./nix/modules/hyperv-connect.nix;
+          };
         }
       );
 

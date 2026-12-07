@@ -9,6 +9,8 @@ let
   cfg = config.services.hyperv-connect;
   interfaceName = cfg.interface.name;
   networkName = "20-hyperv-connect-${interfaceName}";
+
+  tapReadiness = pkgs.callPackage ../packages/tap-readiness.nix { };
 in
 {
   options.services.hyperv-connect = {
@@ -24,6 +26,45 @@ in
         Guest forwarder package providing the Hyper-V socket
         transport and persistent TAP support.
       '';
+    };
+
+    forwarder = {
+      enable = lib.mkEnableOption ''
+        managed Hyper-V Connect guest forwarder service
+      '';
+
+      endpoint = lib.mkOption {
+        type = lib.types.strMatching "vsock://[0-9]+:[0-9]+/connect";
+        default = "vsock://2:1024/connect";
+        description = ''
+          Hyper-V socket endpoint used by the managed guest
+          forwarder.
+
+          The initial managed service integration supports
+          the vsock transport.
+        '';
+      };
+
+      restartSec = lib.mkOption {
+        type = lib.types.ints.between 1 300;
+        default = 5;
+        description = ''
+          Delay in seconds before restarting a terminated
+          guest forwarder process.
+        '';
+      };
+
+      tapReadyTimeoutSec = lib.mkOption {
+        type = lib.types.ints.between 1 300;
+        default = 30;
+        description = ''
+          Maximum waiting time in seconds for the declaratively
+          configured persistent TAP interface to become ready.
+
+          Readiness does not require carrier, DHCP configuration,
+          or an established host transport connection.
+        '';
+      };
     };
 
     interface = {
@@ -102,6 +143,66 @@ in
       "tun"
       "hv_sock"
     ];
+
+    systemd.services.hyperv-connect = lib.mkIf cfg.forwarder.enable {
+      description = "Hyper-V Connect guest forwarder";
+
+      wantedBy = [ "multi-user.target" ];
+
+      after = [ "systemd-networkd.service" ];
+      requires = [ "systemd-networkd.service" ];
+
+      unitConfig = {
+        StartLimitIntervalSec = 0;
+      };
+
+      serviceConfig = {
+        Type = "exec";
+
+        User = "root";
+        Group = "root";
+
+        ExecStartPre = lib.escapeShellArgs [
+          "${tapReadiness}/bin/hyperv-connect-tap-ready"
+          interfaceName
+          cfg.interface.macAddress
+          (toString cfg.interface.mtu)
+          (toString cfg.forwarder.tapReadyTimeoutSec)
+        ];
+
+        ExecStart = lib.escapeShellArgs [
+          "${cfg.package}/bin/gvforwarder"
+          "-iface"
+          interfaceName
+          "-mtu"
+          (toString cfg.interface.mtu)
+          "-persist"
+          "-preexisting"
+          "-stop-if-exist="
+          "-url"
+          cfg.forwarder.endpoint
+        ];
+
+        Restart = "always";
+        RestartSec = cfg.forwarder.restartSec;
+
+        TimeoutStartSec = cfg.forwarder.tapReadyTimeoutSec + 5;
+        TimeoutStopSec = 10;
+
+        KillMode = "control-group";
+        KillSignal = "SIGTERM";
+
+        NoNewPrivileges = true;
+
+        CapabilityBoundingSet = [
+          "CAP_NET_ADMIN"
+        ];
+
+        AmbientCapabilities = [
+          "CAP_NET_ADMIN"
+        ];
+      };
+    };
 
     systemd.network.netdevs.${networkName} = {
       netdevConfig = {

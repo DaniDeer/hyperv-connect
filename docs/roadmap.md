@@ -29,15 +29,17 @@ Stage 10.1 – Declarative Guest Networking
 The operating system manages network configuration and
 its lifecycle independently of the guest forwarder.
 
-Managed forwarder process startup and supervision remain
-subject to Stage 10.2.
+Managed forwarder process startup and supervision have
+been implemented during Stage 10.2.
+
+Integrated managed lifecycle acceptance remains pending.
 
 See [Technology Evaluation](evaluation.md) for detailed
 acceptance results and remaining limitations.
 
 ### Guest Forwarder Persistence Hardening
 
-- Status: implementation and local validation completed.
+- Status: implementation, local validation, and remote CI completed.
 - Validation date: 2026-12-07.
 - Upstream contribution:
   [gvisor-tap-vsock PR #799](https://github.com/containers/gvisor-tap-vsock/pull/799).
@@ -55,13 +57,16 @@ acceptance results and remaining limitations.
 - Combined local validation baseline: 52 successful automated checks.
 - Cross-architecture flake evaluation succeeded.
 - Existing Nix integration CI workflow extended.
+- Nix integration CI run: 47790486008 — successful.
+- Validated source revision:
+  `d0fd10d842c457fb39f0fdea382c92ad7e92f402`.
 - Upstream version, source hash, and locked dependencies preserved.
 
 The corrected executable has not yet been practically
 validated under Hyper-V.
 
-Remote CI execution, native aarch64-linux execution,
-and final upstream acceptance remain pending.
+Native aarch64-linux execution and final upstream
+acceptance remain pending.
 
 Practical runtime acceptance will be combined with
 Stage 10.2 managed guest lifecycle integration.
@@ -154,36 +159,116 @@ Status: completed within the defined experimental scope.
 
 #### Stage 10.2 – Managed Guest Lifecycle
 
-Status: next implementation priority.
+Status: implementation and local validation completed.
+Integrated runtime acceptance remains pending.
 
-The operating system already manages persistent TAP
-provisioning and network configuration recovery.
+Implementation and local validation date: 2026-12-07.
 
-The managed service should focus on the guest forwarder
-process lifecycle without duplicating networkd responsibilities.
+The operating system manages persistent TAP provisioning
+and network configuration recovery.
 
-- [ ] Implement a managed guest forwarder systemd service.
-- [ ] Define service startup and shutdown dependencies.
-- [ ] Integrate TAP device readiness detection.
-- [ ] Avoid dependency on network-online.target during startup.
-- [ ] Validate interface identity and properties before attachment.
-- [ ] Define restart policy and bounded restart delays.
-- [ ] Prevent concurrent managed forwarder instances.
-- [ ] Preserve the persistent TAP during service shutdown.
-- [ ] Keep network configuration under systemd-networkd ownership.
-- [ ] Distinguish process readiness from network connectivity.
-- [ ] Implement bounded automatic reconnection.
+The optional managed service provides guest forwarder
+process supervision without duplicating networkd
+responsibilities.
+
+See [ADR 0006](adr/0006-managed-guest-forwarder-lifecycle.md)
+for the managed lifecycle architecture decision.
+
+##### Implementation
+
+- [x] Implement a managed guest forwarder systemd service.
+- [x] Preserve backward-compatible manual operation.
+- [x] Keep managed operation disabled by default.
+- [x] Define service startup and shutdown dependencies.
+- [x] Integrate read-only TAP device readiness detection.
+- [x] Avoid dependency on network-online.target during startup.
+- [x] Validate interface identity and properties before attachment
+      through the startup readiness helper.
+- [x] Define restart policy and configurable restart delays.
+- [x] Delegate managed unit instance supervision to systemd.
+- [x] Avoid explicit TAP removal during service shutdown.
+- [x] Keep network configuration under systemd-networkd ownership.
+- [x] Distinguish process readiness from network connectivity.
+- [x] Restrict service capabilities to CAP_NET_ADMIN.
+- [x] Prevent additional privilege acquisition.
+- [x] Reuse the existing transport reconnection mechanism.
+- [x] Preserve the existing forwarder package and locked dependencies.
+
+##### Automated Validation
+
+- [x] Implement isolated TAP readiness regression tests.
+- [x] Validate all 27 TAP readiness checks.
+- [x] Implement managed guest service evaluation tests.
+- [x] Validate all 36 managed guest service checks.
+- [x] Revalidate all 30 guest network evaluation checks.
+- [x] Revalidate all 22 guest forwarder CLI checks.
+- [x] Validate the combined 115-check regression baseline.
+- [x] Validate cross-architecture flake evaluation.
+- [x] Validate Nix formatting and GitHub Actions workflow syntax.
+- [x] Integrate both new checks into the existing CI workflow.
+- [x] Verify unchanged guest forwarder package and patch.
+- [x] Verify unchanged flake lock.
+- [ ] Validate remote CI execution for the Stage 10.2 implementation.
+
+| Automated check | Passed | Total |
+| --- | --- | --- |
+| Guest network evaluation | 30 | 30 |
+| Guest forwarder CLI | 22 | 22 |
+| TAP readiness | 27 | 27 |
+| Managed guest service evaluation | 36 | 36 |
+| Total | 115 | 115 |
+
+Native check execution was validated on x86_64-linux.
+Native aarch64-linux execution remains unvalidated.
+
+##### Downstream Integration and Deployment
+
+- [ ] Integrate the managed service into the developer platform.
+- [ ] Preserve the existing declarative network and proxy configuration.
+- [ ] Evaluate the updated downstream NixOS configuration.
+- [ ] Build a signed incremental offline system update.
+- [ ] Validate update authenticity and dependency integrity.
+- [ ] Deploy the updated system into the existing Hyper-V guest.
+
+##### Runtime Acceptance
+
+- [ ] Validate real kernel TAP readiness attributes.
+- [ ] Validate managed service execution with restricted capabilities.
+- [ ] Validate automatic managed forwarder startup.
+- [ ] Validate startup timeout and termination behavior.
+- [ ] Validate prevention of competing TAP attachments.
+- [ ] Validate persistent TAP retention during service shutdown.
 - [ ] Validate recovery after host process restart.
 - [ ] Validate recovery after guest transport interruption.
 - [ ] Validate recovery after operating system restarts.
-- [ ] Validate startup timeout and termination behavior.
 - [ ] Validate guest startup while the host connector is unavailable.
 - [ ] Validate recovery when the host connector becomes available.
 - [ ] Validate unexpected guest forwarder process termination.
+- [ ] Validate native DHCP, routing, and DNS cleanup and recovery.
 - [ ] Validate authentication proxy continuity during managed
       transport recovery.
+- [ ] Validate the hardened guest forwarder executable under Hyper-V.
+- [ ] Evaluate and establish bounded automatic reconnection,
+      including potentially blocked transport operations.
 - [ ] Investigate the observed initial zero-value VM identifier
       without relaxing host authorization.
+
+The readiness helper validates interface properties before
+process startup but does not guarantee their continued
+availability during internal transport reconnect attempts.
+
+Manual and managed forwarder operation must not run
+concurrently on the same TAP interface.
+
+Process restart delays are bounded and configurable.
+Recovery from indefinitely blocked transport operations
+is not currently guaranteed.
+
+Successful automated validation does not establish
+completed runtime acceptance or production readiness.
+
+See [Technology Evaluation](evaluation.md) for detailed
+implementation results and acceptance boundaries.
 
 #### Stage 10.3 – Declarative Proxy Integration
 

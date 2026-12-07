@@ -94,5 +94,25 @@ jobs:
 
           cat result-guest-forwarder-cli/report.txt
 
+      - name: Validate TAP readiness helper
+        run: |
+          nix build \
+            .#checks.x86_64-linux.tap-readiness \
+            --no-update-lock-file \
+            --out-link result-tap-readiness-tests \
+            -L
+
+          cat result-tap-readiness-tests/report.txt
+
+      - name: Validate managed guest service
+        run: |
+          nix build \
+            .#checks.x86_64-linux.guest-service-evaluation \
+            --no-update-lock-file \
+            --out-link result-guest-service-evaluation \
+            -L
+
+          cat result-guest-service-evaluation/report.txt
+
       - name: Verify unchanged flake lock
         run: git diff --exit-code -- flake.lock

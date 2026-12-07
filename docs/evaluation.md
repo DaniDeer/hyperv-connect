@@ -1231,7 +1231,17 @@ The corrected executable has not yet been practically
 validated under Hyper-V.
 
 Remote CI execution of the expanded validation workflow
-also remains pending.
+completed successfully.
+
+| Property | Result |
+| --- | --- |
+| Source revision | `d0fd10d842c457fb39f0fdea382c92ad7e92f402` |
+| GitHub Actions run | [47790486008](https://github.com/DaniDeer/hyperv-connect/actions/runs/47790486008) |
+| Workflow | Nix Integration |
+| Result | SUCCESS |
+
+The remote CI validation does not replace practical
+Hyper-V acceptance of the corrected executable.
 
 Practical acceptance of the corrected executable will
 be combined with Stage 10.2 managed guest lifecycle
@@ -1240,6 +1250,303 @@ integration.
 The historical Stage 10.1 runtime acceptance remains
 associated with its originally tested implementation
 and executable.
+
+#### Stage 10.2 – Managed guest lifecycle
+
+Implementation and local validation completed on 2026-12-07.
+
+Integrated Hyper-V runtime acceptance remains pending.
+
+##### Managed guest integration
+
+The existing declarative NixOS module was extended with
+optional guest forwarder process management.
+
+The implementation preserves the network configuration
+responsibilities established during Stage 10.1.
+
+The managed service is disabled by default.
+
+Existing configurations retain manual forwarder operation
+unless managed operation is explicitly enabled.
+
+The following module options were introduced:
+
+| Option | Default |
+| --- | --- |
+| `forwarder.enable` | `false` |
+| `forwarder.endpoint` | `vsock://2:1024/connect` |
+| `forwarder.restartSec` | `5` |
+| `forwarder.tapReadyTimeoutSec` | `30` |
+
+Restart delay and TAP readiness timeout values are
+restricted to integers between 1 and 300 seconds.
+
+The endpoint option restricts the configured transport
+format to vsock endpoints using the connect path.
+
+Numeric context identifier and port bounds are not
+independently validated by the module.
+
+See [ADR 0006](adr/0006-managed-guest-forwarder-lifecycle.md)
+for the managed lifecycle architecture decision.
+
+##### TAP readiness helper
+
+A separately packaged Bash helper was introduced in
+`nix/packages/tap-readiness.nix`.
+
+The helper validates existing Linux sysfs attributes
+without creating or modifying network interfaces.
+
+The validated properties include:
+
+- Interface availability.
+- Ethernet interface type.
+- TAP device type.
+- Enabled persistence.
+- Single-queue configuration.
+- Expected owner and group.
+- Expected MAC address.
+- Expected MTU.
+- Administrative UP state.
+
+Carrier availability and IP connectivity are not
+required for successful readiness validation.
+
+The helper waits for the configured properties to become
+available within the configured readiness timeout.
+
+An unsuccessful readiness check returns a nonzero exit
+status and reports the last observed failure reason.
+
+The regular helper package uses a fixed sysfs root.
+
+A build-time parameter permits isolated test packages
+to use simulated sysfs attributes without allowing
+runtime replacement of the regular sysfs root.
+
+##### Managed systemd service
+
+The optional service is named `hyperv-connect.service`.
+
+It directly executes the existing packaged guest forwarder
+after successful TAP readiness validation.
+
+No additional long-running supervisor process is required.
+
+| Service property | Configuration |
+| --- | --- |
+| Type | `exec` |
+| Boot target | `multi-user.target` |
+| Required dependency | `systemd-networkd.service` |
+| Restart policy | `always` |
+| Default restart delay | 5 seconds |
+| Default readiness timeout | 30 seconds |
+| Default startup timeout | 35 seconds |
+| Shutdown timeout | 10 seconds |
+| Start rate limit | Disabled |
+| Kill mode | `control-group` |
+| Termination signal | `SIGTERM` |
+| User and group | `root` |
+| Capability bounding set | `CAP_NET_ADMIN` |
+| Ambient capabilities | `CAP_NET_ADMIN` |
+| No new privileges | Enabled |
+
+The service startup timeout is derived from the configured
+TAP readiness timeout plus five seconds.
+
+The forwarder uses persistent and preconfigured TAP mode.
+
+Native DHCP, routing, and DNS configuration remain
+under systemd-networkd ownership.
+
+The service does not depend on network-online.target.
+
+Service shutdown does not explicitly delete or
+reconfigure the persistent TAP interface.
+
+##### Recovery and resource ownership
+
+The implementation separates three recovery mechanisms:
+
+| Component | Recovery responsibility |
+| --- | --- |
+| gvforwarder | Transport reconnection |
+| systemd | Process restart |
+| systemd-networkd | Network configuration recovery |
+
+The existing forwarder retries completed transport
+failures after a one-second delay.
+
+The service manager restarts a terminated forwarder
+after the configured process restart delay.
+
+The systemd start rate limit is disabled to permit
+continued recovery attempts following repeated failures.
+
+A running service indicates process availability
+rather than successful host connectivity.
+
+Manual and managed forwarder operation must not
+run concurrently on the same TAP interface.
+
+##### Automated TAP readiness validation
+
+The reusable readiness check is implemented in
+`nix/tests/tap-readiness.nix`.
+
+The check executes the packaged helper against isolated
+sysfs fixtures.
+
+| Validation group | Passed | Total |
+| --- | --- | --- |
+| Successful readiness validation | 4 | 4 |
+| Missing interface and attributes | 2 | 2 |
+| Invalid TAP configuration | 11 | 11 |
+| Invalid command-line parameters | 9 | 9 |
+| Delayed readiness | 1 | 1 |
+| Total | 27 | 27 |
+
+The tests confirmed successful readiness validation
+with carrier present, absent, or without a carrier
+attribute in the test fixture.
+
+Invalid interface properties and malformed command-line
+parameters were rejected.
+
+A delayed administrative state transition was successfully
+detected within the configured timeout.
+
+These tests validate helper behavior against simulated
+attributes rather than actual kernel TAP devices.
+
+##### Automated managed service evaluation
+
+The reusable service evaluation check is implemented in
+`nix/tests/guest-service-evaluation.nix`.
+
+The check evaluates disabled, manual, managed, and
+customized NixOS configurations.
+
+| Validation group | Passed | Total |
+| --- | --- | --- |
+| Backward compatibility | 5 | 5 |
+| Service activation and dependencies | 5 | 5 |
+| Executable and argument configuration | 4 | 4 |
+| Process lifecycle | 11 | 11 |
+| Service identity and capabilities | 5 | 5 |
+| Native network management | 4 | 4 |
+| Complete system evaluation | 2 | 2 |
+| Total | 36 | 36 |
+
+The evaluation confirmed that managed operation remains
+disabled by default.
+
+Default and customized service commands, dependency
+configuration, restart behavior, startup and shutdown
+timeouts, and capability restrictions were validated.
+
+The existing declarative TAP and native DHCP
+configuration remained available in managed mode.
+
+The evaluated configurations produced complete
+NixOS system derivation paths.
+
+Configuration evaluation does not establish successful
+runtime execution of the generated systemd service.
+
+##### Combined regression validation
+
+All four Nix integration checks were successfully
+validated against the current implementation.
+
+| Flake check | Passed | Total |
+| --- | --- | --- |
+| `guest-network-evaluation` | 30 | 30 |
+| `guest-forwarder-cli` | 22 | 22 |
+| `tap-readiness` | 27 | 27 |
+| `guest-service-evaluation` | 36 | 36 |
+| Total | 115 | 115 |
+
+Stage 10.2 adds 63 automated checks to the previously
+validated 52-check regression baseline.
+
+Additional local validation confirmed:
+
+- Cross-architecture flake evaluation succeeded.
+- Nix formatting validation succeeded.
+- GitHub Actions workflow validation succeeded.
+- Git whitespace validation succeeded.
+- The existing guest forwarder package remained unchanged.
+- The existing guest forwarder patch remained unchanged.
+- Both previous regression test definitions remained unchanged.
+- The flake lock remained unchanged.
+
+The new checks are registered for x86_64-linux
+and aarch64-linux.
+
+Native check execution was validated on x86_64-linux.
+
+Native aarch64-linux execution remains unvalidated.
+
+Both new checks were integrated into the existing
+Nix integration CI workflow.
+
+Remote CI execution of the Stage 10.2 implementation
+remains pending.
+
+##### Acceptance boundaries
+
+The automated validation establishes helper behavior
+and declarative configuration correctness.
+
+It does not establish integrated runtime correctness
+under Hyper-V.
+
+The following limitations remain:
+
+- Readiness validation uses simulated kernel attributes.
+- TAP availability is not guaranteed after startup.
+- Readiness validation is not repeated by the helper
+  during internal forwarder reconnect attempts.
+- Preconfigured TAP mode does not independently require
+  an already existing interface.
+- Single-queue attachment exclusivity remains unvalidated.
+- The service does not prevent arbitrary manually started
+  forwarder processes.
+- The transport implementation does not configure an
+  explicit per-attempt connection timeout at its call site.
+- Recovery from indefinitely blocked transport operations
+  is not guaranteed.
+- Successful execution with restricted capabilities
+  remains unvalidated under Hyper-V.
+
+Practical acceptance must cover:
+
+- Declarative integration into the developer platform.
+- Signed incremental offline deployment.
+- Successful automatic service startup.
+- Real kernel TAP readiness attributes.
+- Execution with the configured capability restrictions.
+- Guest boot without an available host connector.
+- Recovery when the host connector becomes available.
+- Recovery following host connector termination and restart.
+- Recovery following unexpected forwarder termination.
+- Controlled service shutdown and persistent TAP retention.
+- Prevention of competing TAP attachments.
+- Native DHCP, routing, and DNS cleanup and recovery.
+- Authentication proxy continuity.
+- Guest operating system reboot behavior.
+
+The hardened forwarder executable introduced after
+Stage 10.1 must also be included in this acceptance.
+
+Stage 10.2 implementation and local automated validation
+are complete.
+
+Downstream deployment, remote CI validation, and practical
+Hyper-V runtime acceptance remain open.
 
 #### Security boundaries and limitations
 
@@ -1284,7 +1591,10 @@ Remaining evaluation:
 - Expected transport closure logging.
 - Sustained throughput and resource consumption benchmarking.
 - Production connection lifecycle and resource management.
-- Managed declarative guest forwarder service configuration.
+- Integrated runtime acceptance of the managed guest forwarder service.
+- Real kernel TAP readiness validation and attachment exclusivity.
+- Managed service execution with restricted Linux capabilities.
+- Bounded recovery from blocked transport operations.
 - External DNS resolution in the evaluated guest environment.
 - Initial zero-value VM identifier during connection startup.
 - Fresh workstation enrollment and offline rollback acceptance.
@@ -1293,8 +1603,8 @@ Remaining evaluation:
 - Docker and development tool compatibility.
 - Final upstream review, acceptance, and merge of the TAP persistence patch.
 - Adoption of an upstream release containing the fix.
-- Remote CI validation of the expanded guest forwarder CLI checks.
-- Native aarch64-linux execution of the guest forwarder CLI checks.
+- Remote CI validation of the Stage 10.2 integration checks.
+- Native aarch64-linux execution of the Nix integration checks.
 - Practical Hyper-V acceptance of the hardened guest forwarder executable.
 
 See the [controlled connectivity experiment](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/README.md)
@@ -1336,9 +1646,18 @@ the integration to an existing development workstation.
 The evaluated authentication proxy and Nix daemon operated
 using declaratively configured proxy settings.
 
-Guest forwarder process management remains manual.
-Managed service supervision and additional failure recovery
-scenarios are the next evaluation priorities.
+Optional managed guest forwarder process supervision
+has been implemented using native systemd integration.
+
+The managed service preserves the declarative network
+configuration responsibilities established during Stage 10.1.
+
+The implementation and its regression baseline have been
+validated through 115 local automated checks.
+
+Downstream platform integration, signed offline deployment,
+and integrated managed lifecycle acceptance are the next
+evaluation priorities.
 
 The remaining lifecycle limitations concern asynchronous
 gVisor forwarder admission, pending TCP endpoint creation,
