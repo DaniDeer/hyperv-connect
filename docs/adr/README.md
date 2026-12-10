@@ -39,6 +39,7 @@ production readiness.
 | [0004](0004-hyper-v-userspace-networking.md) | Hyper-V socket-based userspace networking | Proposed |
 | [0005](0005-systemd-networkd-guest-integration.md) | systemd-networkd Guest Integration | Accepted for the initial NixOS integration |
 | [0006](0006-managed-guest-forwarder-lifecycle.md) | Managed Guest Forwarder Lifecycle | Accepted for the initial NixOS integration |
+| [0007](0007-canonical-guest-package-toolchain.md) | Canonical Guest Package Toolchain | Accepted |
 
 The final production architecture selection remains subject
 to the documented technology evaluation.

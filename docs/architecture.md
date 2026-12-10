@@ -598,6 +598,28 @@ does not establish that its use is organizationally authorized.
 Successful connectivity and organizational policy compliance
 must be evaluated independently.
 
+### Canonical Guest Package Toolchain
+
+Hyper-V Connect owns the default build toolchain of its
+canonical guest forwarder package.
+
+The public flake package and exported NixOS module
+select the same canonical package for each supported
+system architecture.
+
+Development and package compilation use the existing
+pinned Go security input.
+
+Consumers may explicitly override the package through
+the public NixOS module option.
+
+Managed forwarder operation requires enabled guest
+integration. Contradictory configurations are rejected
+through an explicit module assertion.
+
+See [ADR 0007](adr/0007-canonical-guest-package-toolchain.md)
+for the package architecture decision.
+
 ### Compatibility and Regression
 
 The experiment maintains four complementary validation levels:
@@ -625,7 +647,38 @@ four reproducible flake checks:
 | Guest service evaluation | Declarative systemd configuration | 36 |
 | Total | Automated Nix integration validation | 115 |
 
-All 115 checks passed locally on x86_64-linux.
+All 115 checks passed locally on x86_64-linux
+for the previous integration baseline.
+
+The subsequent architecture consolidation and package
+toolchain remediation established the following baseline:
+
+| Check | Validation scope | Checks |
+| --- | --- | --- |
+| Guest network evaluation | Declarative network configuration | 30 |
+| Guest forwarder CLI | Executable behavior and embedded compiler | 23 |
+| TAP readiness | Isolated sysfs fixture validation | 27 |
+| Guest service evaluation | Service and package contracts | 40 |
+| Total | Automated Nix integration validation | 120 |
+
+All 120 checks passed locally on x86_64-linux.
+
+The additional checks cover:
+
+- Rejection of managed forwarder operation without guest integration.
+- Canonical package identity.
+- Package identity under customized configuration.
+- Explicit package override compatibility.
+- Embedded Go compiler version.
+
+The canonical guest forwarder was built successfully
+using Go 1.26.11.
+
+Binary vulnerability assessment reported no known
+vulnerabilities at the time of validation.
+
+Downstream platform integration and real Hyper-V runtime
+acceptance remain pending for this package revision.
 
 Flake evaluation additionally covers aarch64-linux.
 Native ARM execution remains unvalidated.
@@ -642,6 +695,29 @@ systemd service execution.
 Component and CI tests do not replace real Hyper-V
 acceptance following relevant operating system or
 dependency changes.
+
+### Network Identity and DNS Policy
+
+Guest interface identity remains declaratively configurable.
+
+Consuming platforms must assign appropriate MAC addresses
+to individual machines, ensuring uniqueness within the
+applicable network domain.
+
+The planned DNS architecture supports two equally
+supported operating modes:
+
+- Host-managed DNS using native host resolution.
+- Guest-managed DNS using explicitly configured DNS servers.
+
+Enterprise DNS server selection belongs to the consuming
+platform rather than the generic connectivity component.
+
+Guest-managed DNS requires an authorized and validated
+network transport to the selected DNS servers.
+
+The required DNS transport and configuration interfaces
+remain subject to further implementation and acceptance.
 
 ### Known Limitations
 

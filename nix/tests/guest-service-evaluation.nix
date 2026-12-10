@@ -2,6 +2,7 @@
   nixpkgs,
   system,
   guestModule,
+  canonicalForwarder,
 }:
 
 let
@@ -78,6 +79,18 @@ let
     services.hyperv-connect.forwarder.enable = true;
   };
 
+  overrideForwarder = pkgs.writeShellScriptBin "gvforwarder" ''
+    exit 0
+  '';
+
+  overridden = mkSystem {
+    services.hyperv-connect = {
+      enable = true;
+      package = overrideForwarder;
+      forwarder.enable = true;
+    };
+  };
+
   managedService = managed.config.systemd.services.hyperv-connect;
 
   customService = customized.config.systemd.services.hyperv-connect;
@@ -105,7 +118,23 @@ let
 
     disabled-integration-service-absent = !hasService managedWithoutIntegration;
 
+    managed-without-integration-rejected = lib.any (
+      entry:
+      !entry.assertion
+      && lib.hasInfix "Managed Hyper-V Connect forwarder operation requires" entry.message
+    ) managedWithoutIntegration.config.assertions;
+
     managed-service-present = hasService managed;
+
+    # Canonical package integration.
+
+    canonical-package-selected = forwarder.drvPath == canonicalForwarder.drvPath;
+
+    customized-configuration-preserves-package = customForwarder.drvPath == canonicalForwarder.drvPath;
+
+    explicit-package-override-supported =
+      overridden.config.services.hyperv-connect.package.drvPath == overrideForwarder.drvPath
+      && lib.hasInfix (builtins.unsafeDiscardStringContext "${overrideForwarder}/bin/gvforwarder") overridden.config.systemd.services.hyperv-connect.serviceConfig.ExecStart;
 
     # Service activation and dependencies.
 

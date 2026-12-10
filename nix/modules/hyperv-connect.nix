@@ -110,138 +110,152 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = config.systemd.network.enable;
-        message = ''
-          Hyper-V Connect requires systemd-networkd.
-          Enable systemd.network.enable in the guest configuration.
-        '';
-      }
-      {
-        assertion = !config.networking.dhcpcd.enable;
-        message = ''
-          The initial Hyper-V Connect networkd integration
-          requires dhcpcd to be disabled.
-        '';
-      }
-      {
-        assertion = !config.networking.networkmanager.enable;
-        message = ''
-          NetworkManager integration is not yet supported by
-          the Hyper-V Connect guest module.
-        '';
-      }
-    ];
+  config = lib.mkMerge [
+    {
+      assertions = [
+        {
+          assertion = !cfg.forwarder.enable || cfg.enable;
+          message = ''
+            Managed Hyper-V Connect forwarder operation requires
+            enabled Hyper-V Connect guest integration.
+          '';
+        }
+      ];
+    }
 
-    environment.systemPackages = [
-      cfg.package
-    ];
+    (lib.mkIf cfg.enable {
+      assertions = [
+        {
+          assertion = config.systemd.network.enable;
+          message = ''
+            Hyper-V Connect requires systemd-networkd.
+            Enable systemd.network.enable in the guest configuration.
+          '';
+        }
+        {
+          assertion = !config.networking.dhcpcd.enable;
+          message = ''
+            The initial Hyper-V Connect networkd integration
+            requires dhcpcd to be disabled.
+          '';
+        }
+        {
+          assertion = !config.networking.networkmanager.enable;
+          message = ''
+            NetworkManager integration is not yet supported by
+            the Hyper-V Connect guest module.
+          '';
+        }
+      ];
 
-    boot.kernelModules = [
-      "tun"
-      "hv_sock"
-    ];
+      environment.systemPackages = [
+        cfg.package
+      ];
 
-    systemd.services.hyperv-connect = lib.mkIf cfg.forwarder.enable {
-      description = "Hyper-V Connect guest forwarder";
+      boot.kernelModules = [
+        "tun"
+        "hv_sock"
+      ];
 
-      wantedBy = [ "multi-user.target" ];
+      systemd.services.hyperv-connect = lib.mkIf cfg.forwarder.enable {
+        description = "Hyper-V Connect guest forwarder";
 
-      after = [ "systemd-networkd.service" ];
-      requires = [ "systemd-networkd.service" ];
+        wantedBy = [ "multi-user.target" ];
 
-      unitConfig = {
-        StartLimitIntervalSec = 0;
+        after = [ "systemd-networkd.service" ];
+        requires = [ "systemd-networkd.service" ];
+
+        unitConfig = {
+          StartLimitIntervalSec = 0;
+        };
+
+        serviceConfig = {
+          Type = "exec";
+
+          User = "root";
+          Group = "root";
+
+          ExecStartPre = lib.escapeShellArgs [
+            "${tapReadiness}/bin/hyperv-connect-tap-ready"
+            interfaceName
+            cfg.interface.macAddress
+            (toString cfg.interface.mtu)
+            (toString cfg.forwarder.tapReadyTimeoutSec)
+          ];
+
+          ExecStart = lib.escapeShellArgs [
+            "${cfg.package}/bin/gvforwarder"
+            "-iface"
+            interfaceName
+            "-mtu"
+            (toString cfg.interface.mtu)
+            "-persist"
+            "-preexisting"
+            "-stop-if-exist="
+            "-url"
+            cfg.forwarder.endpoint
+          ];
+
+          Restart = "always";
+          RestartSec = cfg.forwarder.restartSec;
+
+          TimeoutStartSec = cfg.forwarder.tapReadyTimeoutSec + 5;
+          TimeoutStopSec = 10;
+
+          KillMode = "control-group";
+          KillSignal = "SIGTERM";
+
+          NoNewPrivileges = true;
+
+          CapabilityBoundingSet = [
+            "CAP_NET_ADMIN"
+          ];
+
+          AmbientCapabilities = [
+            "CAP_NET_ADMIN"
+          ];
+        };
       };
 
-      serviceConfig = {
-        Type = "exec";
+      systemd.network.netdevs.${networkName} = {
+        netdevConfig = {
+          Name = interfaceName;
+          Kind = "tap";
+        };
 
-        User = "root";
-        Group = "root";
-
-        ExecStartPre = lib.escapeShellArgs [
-          "${tapReadiness}/bin/hyperv-connect-tap-ready"
-          interfaceName
-          cfg.interface.macAddress
-          (toString cfg.interface.mtu)
-          (toString cfg.forwarder.tapReadyTimeoutSec)
-        ];
-
-        ExecStart = lib.escapeShellArgs [
-          "${cfg.package}/bin/gvforwarder"
-          "-iface"
-          interfaceName
-          "-mtu"
-          (toString cfg.interface.mtu)
-          "-persist"
-          "-preexisting"
-          "-stop-if-exist="
-          "-url"
-          cfg.forwarder.endpoint
-        ];
-
-        Restart = "always";
-        RestartSec = cfg.forwarder.restartSec;
-
-        TimeoutStartSec = cfg.forwarder.tapReadyTimeoutSec + 5;
-        TimeoutStopSec = 10;
-
-        KillMode = "control-group";
-        KillSignal = "SIGTERM";
-
-        NoNewPrivileges = true;
-
-        CapabilityBoundingSet = [
-          "CAP_NET_ADMIN"
-        ];
-
-        AmbientCapabilities = [
-          "CAP_NET_ADMIN"
-        ];
-      };
-    };
-
-    systemd.network.netdevs.${networkName} = {
-      netdevConfig = {
-        Name = interfaceName;
-        Kind = "tap";
+        tapConfig = {
+          User = "root";
+          Group = "root";
+        };
       };
 
-      tapConfig = {
-        User = "root";
-        Group = "root";
-      };
-    };
+      systemd.network.networks.${networkName} = {
+        matchConfig = {
+          Name = interfaceName;
+        };
 
-    systemd.network.networks.${networkName} = {
-      matchConfig = {
-        Name = interfaceName;
-      };
+        linkConfig = {
+          MACAddress = cfg.interface.macAddress;
+          MTUBytes = toString cfg.interface.mtu;
+          RequiredForOnline = "no";
+        };
 
-      linkConfig = {
-        MACAddress = cfg.interface.macAddress;
-        MTUBytes = toString cfg.interface.mtu;
-        RequiredForOnline = "no";
-      };
+        networkConfig = {
+          DHCP = if cfg.interface.useDHCP then "ipv4" else "no";
+          IPv6AcceptRA = false;
+          LinkLocalAddressing = "no";
+          ConfigureWithoutCarrier = false;
+          IgnoreCarrierLoss = false;
+        };
 
-      networkConfig = {
-        DHCP = if cfg.interface.useDHCP then "ipv4" else "no";
-        IPv6AcceptRA = false;
-        LinkLocalAddressing = "no";
-        ConfigureWithoutCarrier = false;
-        IgnoreCarrierLoss = false;
+        dhcpV4Config = lib.mkIf cfg.interface.useDHCP {
+          ClientIdentifier = "mac";
+          RouteMetric = cfg.interface.routeMetric;
+          UseDNS = true;
+          UseRoutes = true;
+          UseGateway = true;
+        };
       };
-
-      dhcpV4Config = lib.mkIf cfg.interface.useDHCP {
-        ClientIdentifier = "mac";
-        RouteMetric = cfg.interface.routeMetric;
-        UseDNS = true;
-        UseRoutes = true;
-        UseGateway = true;
-      };
-    };
-  };
+    })
+  ];
 }

@@ -10,7 +10,12 @@
   };
 
   outputs =
-    { nixpkgs, nixpkgs-go, ... }:
+    {
+      self,
+      nixpkgs,
+      nixpkgs-go,
+      ...
+    }:
     let
       supportedSystems = [
         "x86_64-linux"
@@ -23,6 +28,18 @@
         system:
         import nixpkgs {
           inherit system;
+        };
+
+      # Canonical guest package with the pinned security compiler.
+      mkGuestForwarder =
+        pkgs:
+        let
+          goPkgs = import nixpkgs-go {
+            inherit (pkgs.stdenv.hostPlatform) system;
+          };
+        in
+        pkgs.callPackage ./nix/packages/gvforwarder.nix {
+          buildGoModule = goPkgs.buildGo126Module;
         };
 
       toolchainPackages =
@@ -65,7 +82,15 @@
     in
     {
       nixosModules = {
-        hyperv-connect = import ./nix/modules/hyperv-connect.nix;
+        hyperv-connect =
+          { lib, pkgs, ... }:
+          {
+            imports = [ ./nix/modules/hyperv-connect.nix ];
+
+            services.hyperv-connect.package =
+              lib.mkDefault
+                self.packages.${pkgs.stdenv.hostPlatform.system}.gvforwarder;
+          };
       };
 
       checks = forAllSystems (
@@ -77,13 +102,18 @@
           guest-network-evaluation = import ./nix/tests/guest-network-evaluation.nix {
             inherit nixpkgs system;
 
-            guestModule = import ./nix/modules/hyperv-connect.nix;
+            guestModule = self.nixosModules.hyperv-connect;
           };
 
           guest-forwarder-cli = import ./nix/tests/guest-forwarder-cli.nix {
             inherit pkgs;
 
-            gvforwarder = pkgs.callPackage ./nix/packages/gvforwarder.nix { };
+            gvforwarder = self.packages.${system}.gvforwarder;
+
+            goCompiler =
+              (import nixpkgs-go {
+                inherit system;
+              }).go_1_26;
           };
 
           tap-readiness = import ./nix/tests/tap-readiness.nix {
@@ -93,7 +123,9 @@
           guest-service-evaluation = import ./nix/tests/guest-service-evaluation.nix {
             inherit nixpkgs system;
 
-            guestModule = import ./nix/modules/hyperv-connect.nix;
+            guestModule = self.nixosModules.hyperv-connect;
+
+            canonicalForwarder = self.packages.${system}.gvforwarder;
           };
         }
       );
@@ -104,7 +136,7 @@
           pkgs = mkPkgs system;
         in
         {
-          gvforwarder = pkgs.callPackage ./nix/packages/gvforwarder.nix { };
+          gvforwarder = mkGuestForwarder pkgs;
 
           toolchain = pkgs.buildEnv {
             name = "hyperv-connect-toolchain";

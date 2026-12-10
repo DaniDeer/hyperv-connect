@@ -372,11 +372,42 @@ identifies a prerequisite or architectural limitation.
     during the Stage 8 vulnerability assessment.
   - Evaluate the corrected dependency version.
   - Re-run affected DHCP and networking acceptance checks.
+- [x] Align the canonical guest forwarder build with the
+  pinned Go security toolchain.
+  - Public package and NixOS module derivations match.
+  - Go 1.26.11 verified in the built executable.
+  - Binary vulnerability assessment reported no findings.
+  - All 120 automated Nix integration checks passed locally.
+  - Package override compatibility validated.
+- [ ] Validate the corrected guest package in the
+  downstream developer platform and real Hyper-V runtime.
 - [ ] Remove the temporary `nixpkgs-go` input when the
   stable Nixpkgs branch provides an appropriate patched
   Go toolchain.
   - Preserve reproducible toolchain configuration.
   - Revalidate builds and applicable regression checks.
+
+### Architecture Consolidation
+
+The canonical guest package architecture is documented
+in [ADR 0007](adr/0007-canonical-guest-package-toolchain.md).
+
+The next DNS integration milestone must support
+host-managed and guest-managed resolution as equally
+supported operating modes.
+
+Required capabilities include:
+
+- [ ] Declarative DNS mode selection.
+- [ ] Configurable DHCP DNS adoption.
+- [ ] Explicit guest-side DNS server configuration.
+- [ ] Authorized DNS transport and destination policy enforcement.
+- [ ] Preservation of native host resolver integration.
+- [ ] Positive and negative DNS acceptance scenarios.
+- [ ] Downstream enterprise application compatibility.
+
+Multi-workstation integration must additionally establish
+appropriate per-machine network identity configuration.
 
 ### Resume Development
 

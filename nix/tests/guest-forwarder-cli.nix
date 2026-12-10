@@ -1,6 +1,7 @@
 {
   pkgs,
   gvforwarder,
+  goCompiler,
 }:
 
 pkgs.runCommand "hyperv-connect-guest-forwarder-cli"
@@ -8,6 +9,7 @@ pkgs.runCommand "hyperv-connect-guest-forwarder-cli"
     nativeBuildInputs = [
       pkgs.coreutils
       pkgs.gnugrep
+      goCompiler
     ];
   }
   ''
@@ -43,6 +45,23 @@ pkgs.runCommand "hyperv-connect-guest-forwarder-cli"
     pass "Forwarder executable available"
 
     sha256sum "$forwarder"
+
+    echo ""
+    echo "=== Embedded Go compiler version ==="
+
+    expected_go="go${goCompiler.version}"
+
+    build_info="$(go version "$forwarder")" ||
+      fail "Unable to inspect embedded Go version"
+
+    printf '%s\n' "$build_info"
+
+    actual_go="''${build_info##* }"
+
+    [[ "$actual_go" == "$expected_go" ]] ||
+      fail "Expected $expected_go, found $actual_go"
+
+    pass "Embedded Go version matches pinned compiler: $expected_go"
 
     echo ""
     echo "=== Required CLI flags ==="
