@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+language: en-US
+
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        Follow AGENTS.md and the authoritative project documentation.
+        Prioritize actionable correctness, security, and maintainability
+        issues involving VM authorization, default-deny network policies,
+        TCP and UDP forwarding, DNS policy enforcement, Hyper-V transport,
+        per-VM runtime isolation, resource ownership, bounded resource
+        consumption, concurrency, cancellation, lifecycle, recovery,
+        telemetry correctness, metric cardinality, and operational privacy.
+        Preserve declarative NixOS guest integration and reproducible
+        build contracts. Distinguish native platform acceptance from
+        cross-compilation and simulated integration tests.
+        Avoid speculative redesign and findings already covered by
+        deterministic canonical verification.
+  auto_approvals:
+    enabled: false
+  finishing_touches:
+    docstrings: { enabled: false }
+    unit_tests: { enabled: false }
+    simplify: { enabled: false }
+    autofix: { enabled: false }
+    fix_ci: { enabled: false }
+    resolve_merge_conflict: { enabled: false }
+  tools:
+    actionlint: { enabled: false }
+    golangci-lint: { enabled: false }
+    markdownlint: { enabled: false }
+    shellcheck: { enabled: false }

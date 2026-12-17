@@ -151,9 +151,9 @@ Evaluation considerations include:
 - Authorized external connectivity.
 - Administrative and operational requirements.
 
-The current controlled connectivity experiment evaluates
-this architecture candidate using existing Hyper-V socket
-and gVisor components.
+The completed networking research established this
+architecture as the selected implementation baseline
+using existing Hyper-V socket and gVisor components.
 
 The experimental results do not establish that the approach
 is permitted or suitable in every network environment.
@@ -167,18 +167,19 @@ complexity or fewer dependencies.
 Candidate selection should be based on documented
 evaluation evidence rather than implementation investment.
 
-## Experimental Architecture
+## Implemented Architecture
 
-The current architecture candidate selectively integrates
-existing networking components with native Windows networking.
+The selected implementation selectively integrates existing
+networking components with native Windows networking.
 
-The implementation has demonstrated isolated networking,
-policy-controlled external IPv4 TCP forwarding, native host
-address resolution, and automatic guest IPv4 configuration.
+The architecture supports isolated IPv4 networking,
+policy-controlled external TCP and UDP forwarding,
+native host address resolution, automatic guest IPv4
+configuration, and managed runtime lifecycle.
 
-The architecture remains experimental.
+The initial project baseline remains under qualification.
 
-### Experimental Data Path
+### Implemented Data Path
 
 ```mermaid
 flowchart TD
@@ -202,12 +203,12 @@ flowchart TD
         subgraph Runtime["Independent network runtime"]
             G["gVisor IPv4 gateway"]
             H["Network policy"]
-            I["TCP session manager"]
-            J["Bidirectional streaming relay"]
+            I["TCP and UDP flow admission"]
+            J["Stream and datagram relays"]
             K["Internal network services"]
         end
 
-        L["Native TCP transport"]
+        L["Native TCP and UDP transport"]
         M["Native host resolver"]
 
         P --> F
@@ -379,13 +380,55 @@ Host-side responsibilities include:
 - Independent network runtime initialization.
 - Generic IPv4 gateway processing.
 - Protocol and destination policy evaluation.
-- Native TCP connection establishment.
-- Bidirectional streaming relay.
+- Native TCP and UDP connection establishment.
+- Bidirectional streaming and datagram relays.
 - Internal network service management.
 - Runtime cancellation and controlled cleanup.
 
-External TCP forwarding requires explicit experimental
-activation. Audit mode remains the default.
+External TCP and UDP forwarding require explicit
+activation of the external forwarding mode.
+
+Audit mode remains the default.
+
+### Package Responsibilities
+
+The root Go module contains the host application
+and its internal implementation packages.
+
+| Package | Responsibility |
+| --- | --- |
+| cmd/host | Windows host composition root and VM connection handling |
+| internal/config | Declarative configuration loading and compilation |
+| internal/policy | Protocol-specific destination policy evaluation |
+| internal/gateway | VM runtime and networking component integration |
+| internal/transport | Native transport connections |
+| internal/externalrelay | Policy-controlled external relay operations |
+| internal/relay | Stream and datagram relay processing |
+| internal/session | Bounded session admission and tracking |
+| internal/lifecycle | Runtime cancellation and shutdown coordination |
+| internal/dnsproxy | DNS address resolution |
+| internal/echo | Controlled connectivity test services |
+| internal/audit | Rate-limited structured audit events |
+| internal/observability | Metrics, tracing instrumentation, and diagnostics |
+| internal/testutil | Shared test fixtures and helpers |
+
+The host composition root owns application-level
+configuration and transport acceptance.
+
+The gateway composes independent networking,
+policy, lifecycle, transport, and telemetry components.
+
+Network policy remains independent of specific
+transport connection implementations.
+
+Relay processing does not own application-level
+configuration or provider lifecycle.
+
+Platform-specific host behavior remains isolated
+from the portable internal networking components.
+
+Test helper packages are not production runtime
+components.
 
 ### Network Policy
 
@@ -414,7 +457,11 @@ the underlying host or network environment.
 UDP policy evaluation is implemented independently of
 TCP policy evaluation.
 
-External UDP forwarding is not yet integrated.
+Both protocols are integrated into the gateway runtime.
+
+Admission requires an authorized destination, an applicable
+forwarding mode, an available session slot, and a valid
+runtime lifecycle.
 
 ### Native Host Connectivity
 
@@ -476,15 +523,17 @@ The runtime owns:
 - Its virtual network switch.
 - Its gVisor network stack.
 - Its internal network services.
-- Its TCP session manager.
-- Its admitted TCP handlers.
+- Its protocol-specific session managers.
+- Its admitted TCP and UDP handlers.
+- Its local telemetry provider and flow instrumentation.
+- Its protocol-specific rate-limited audit loggers.
 
 The Hyper-V listener, compiled configuration, and transport
 provider remain associated with the Windows host process.
 
 Multiple VM assignments are supported by the configuration.
 
-The current experimental implementation processes one
+The current host implementation processes one
 authorized VM transport connection at a time.
 
 Concurrent multi-VM operation remains unimplemented.
@@ -495,7 +544,7 @@ Concurrent multi-VM operation remains unimplemented.
 flowchart TD
     A["Host process context"]
     B["VM runtime context"]
-    C["TCP session contexts"]
+    C["TCP and UDP flow contexts"]
     D["DNS lookup contexts"]
     E["Internal service lifecycle"]
 
@@ -519,14 +568,20 @@ context before executing the ordered cleanup operations:
 
 1. Close the transport connection.
 2. Stop internal network services.
-3. Drain admitted TCP handlers.
+3. Drain admitted TCP and UDP handlers.
 4. Drain registered service workers.
 5. Destroy the network stack.
 
 The shutdown coordinator applies a shared time budget.
 
-Incomplete runtime cleanup is treated as fatal rather
-than allowing unsafe runtime replacement.
+After successful network cleanup, the runtime releases
+its local telemetry resources, including configured final
+metric collection.
+
+Incomplete network runtime cleanup is treated as fatal
+rather than allowing unsafe runtime replacement.
+
+Telemetry cleanup failures are reported separately.
 
 Successful cleanup and independent runtime recovery have
 been demonstrated in the real Hyper-V environment.
@@ -536,49 +591,166 @@ cleanup under every possible failure condition.
 
 ### Protocol Support
 
-| Capability | Experimental status |
+| Capability | Implementation and qualification status |
 | --- | --- |
-| IPv4 networking | Validated |
+| IPv4 networking | Implemented and research-qualified |
 | ARP | Validated within the virtual network |
 | DHCP | Automatic guest IPv4 configuration validated |
 | TCP | Internal and authorized external connectivity validated |
-| UDP | Internal communication and external transport component tests |
+| UDP | Internal and authorized external unicast connectivity validated |
 | ICMP | Internal communication validated |
 | DNS over UDP | Local and native host address resolution validated |
 | DNS over TCP | Local and native host address resolution validated |
-| TCP streaming relay | Validated |
+| TCP streaming relay | Implemented and validated |
 | Concurrent TCP sessions | Eight sessions validated in isolated runtime tests |
-| External UDP forwarding | Not integrated |
+| External UDP forwarding | Implemented and native research-qualified |
+| UDP flow expiration | Implemented and native research-qualified |
+| UDP tuple recovery | Implemented and native research-qualified |
 | QUIC and HTTP/3 | Integrated validation pending |
 | IPv6 packet forwarding | Not implemented |
 | Native AAAA resolution | Component tests only |
 | Path MTU Discovery | Not comprehensively evaluated |
 
-TCP and UDP require different transport handling and
+TCP and UDP use separate transport handling and
 resource management.
 
-Successful TCP relay validation does not establish
-external UDP or QUIC compatibility.
+Successful UDP forwarding does not establish support
+for every UDP-based application protocol.
 
-### External UDP Design Direction
+### External UDP Architecture
 
-The evaluated UDP transport component uses an independent
-native UDP socket for each flow.
+External UDP forwarding uses an independent native host
+UDP socket for each admitted flow.
 
-Native operating system socket handling is preferred over
-custom shared-socket response demultiplexing.
+The gateway evaluates the protocol-specific destination
+policy before creating an external connection.
 
-The component design separates UDP datagram semantics,
-flow association, expiration, and cancellation from TCP
-stream processing.
+Broadcast and multicast traffic remain outside the
+external UDP unicast forwarding contract.
 
-Before runtime integration, UDP must be evaluated against
-the existing requirements for resource limits, independent
-response association, peer validation, cancellation,
-datagram boundaries, MTU behavior, and policy enforcement.
+The UDP data path separates:
 
-The evaluated component does not establish a final
-production UDP architecture.
+- Gateway endpoint creation.
+- Flow admission and resource accounting.
+- Native host datagram transport.
+- Bidirectional datagram relay.
+- Datagram and byte accounting.
+- Idle expiration.
+- Runtime cancellation and endpoint cleanup.
+
+Datagram boundaries are preserved by the relay.
+
+Native operating system socket handling is preferred
+over custom shared-socket response demultiplexing.
+
+An expired flow releases its resources and permits
+subsequent admission for the same guest network tuple.
+
+### Flow Resource Policies
+
+| Property | TCP | UDP |
+| --- | --- | --- |
+| Maximum active sessions per runtime | 8 | 32 |
+| External idle timeout | 5 minutes | 60 seconds |
+| Transport semantics | Byte stream | Datagram |
+| External forwarding mode | Explicit activation | Explicit activation |
+
+These are current implementation values rather than
+production-qualified performance guarantees.
+
+Admission limits are independent for TCP and UDP.
+
+Runtime cancellation applies to all admitted protocol
+handlers.
+
+The external UDP research checkpoint demonstrated
+authorized datagram transfer, policy rejection, flow
+expiration, byte and datagram accounting, and subsequent
+tuple recovery in the native Hyper-V environment.
+
+The transitioned implementation requires its own final
+native acceptance.
+
+### Observability Architecture
+
+The runtime combines structured audit events,
+OpenTelemetry-based metrics, and tracing instrumentation.
+
+Telemetry dependencies are supplied explicitly rather
+than through application-owned global provider state.
+
+The observability package does not independently
+create exporters or network listeners.
+
+The local telemetry implementation owns a metric
+provider and manual metric reader.
+
+Production runtime tracing remains disabled.
+Injected tracing providers support instrumentation
+and isolated qualification.
+
+#### Metrics
+
+Forwarding instrumentation records:
+
+- Incoming forwarding requests.
+- Rejections classified by bounded reasons.
+- Active and completed flows.
+- Flow duration.
+- Native connection establishment duration.
+- Bidirectional byte accounting.
+- UDP datagram accounting.
+- Suppressed audit events.
+
+Metric attributes use bounded protocol, direction,
+outcome, and rejection categories.
+
+The local metric provider applies a cardinality limit.
+
+Local snapshots are emitted through structured logging
+when explicitly configured.
+
+Periodic collection is owned by the runtime rather
+than by the local telemetry provider.
+
+#### Structured Logging
+
+Protocol-specific audit loggers provide structured
+forwarding decisions and flow outcomes.
+
+Audit rate limiting bounds event generation and
+accounts for suppressed events.
+
+The current implementation uses the Go standard
+library structured logging facilities alongside
+existing runtime diagnostic logging.
+
+Integration of go-logx remains a subsequent
+development milestone.
+
+#### Tracing
+
+Flow instrumentation supports explicitly supplied
+OpenTelemetry tracer providers.
+
+Cancellation and idle expiration are expected
+flow lifecycle outcomes.
+
+Connection and relay failures can be represented
+as trace errors.
+
+Network trace export is not currently configured.
+
+#### Telemetry Lifecycle
+
+Telemetry remains available while network resources
+are being released.
+
+After successful network cleanup, configured final
+metric collection precedes provider shutdown.
+
+Telemetry errors do not establish network policy
+decisions or change forwarding authorization.
 
 ### Security Boundaries
 
@@ -622,7 +794,7 @@ for the package architecture decision.
 
 ### Compatibility and Regression
 
-The experiment maintains four complementary validation levels:
+The project maintains four complementary validation levels:
 
 - Unit tests.
 - Component integration tests.
@@ -634,7 +806,7 @@ test reports.
 
 The validated operating systems and dependency versions
 are recorded in the
-[compatibility baseline](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/tests/acceptance/COMPATIBILITY.md).
+[compatibility baseline](https://github.com/DaniDeer/hyperv-connect/blob/main/tests/acceptance/COMPATIBILITY.md).
 
 The declarative NixOS integration additionally provides
 four reproducible flake checks:
@@ -677,8 +849,15 @@ using Go 1.26.11.
 Binary vulnerability assessment reported no known
 vulnerabilities at the time of validation.
 
+The project transition subsequently updated the canonical
+Go compiler to version 1.26.12.
+
+All canonical local quality gates and the complete local
+Nix integration checks passed following this update.
+
 Downstream platform integration and real Hyper-V runtime
-acceptance remain pending for this package revision.
+acceptance remain pending for the transitioned package
+and host implementation.
 
 Flake evaluation additionally covers aarch64-linux.
 Native ARM execution remains unvalidated.
@@ -716,12 +895,21 @@ platform rather than the generic connectivity component.
 Guest-managed DNS requires an authorized and validated
 network transport to the selected DNS servers.
 
-The required DNS transport and configuration interfaces
+External UDP forwarding to explicitly authorized native
+DNS destinations has been demonstrated during research
+acceptance.
+
+Direct enterprise DNS access remains distinct from
+gateway-local native host address resolution.
+
+Consuming platform DNS configuration, resolver behavior,
+fallback selection, and complete naming integration
 remain subject to further implementation and acceptance.
 
 ### Known Limitations
 
-- External UDP forwarding is not integrated.
+- External UDP forwarding is currently limited to IPv4 unicast.
+- Native acceptance of the transitioned implementation remains pending.
 - QUIC and HTTP/3 compatibility remain unvalidated.
 - IPv6 packet forwarding is not implemented.
 - Broader DNS protocol support remains open.
@@ -796,17 +984,17 @@ evaluation results.
 ## Architecture Status
 
 The Hyper-V socket-based userspace networking approach
-is the preferred candidate for continued development
-and feasibility evaluation.
+is the selected implementation baseline for the initial
+hyperv-connect project.
 
-The candidate has demonstrated transparent IPv4 networking,
-authorized external TCP forwarding, native host address
-resolution, automatic guest network configuration,
-transport recovery, and controlled runtime shutdown.
+Native research acceptance has demonstrated transparent
+IPv4 networking, authorized external TCP and UDP forwarding,
+protocol-specific policy enforcement, automatic guest
+network configuration, transport recovery, UDP flow
+expiration, tuple recovery, and controlled runtime shutdown.
 
 Existing gVisor components and native operating system
-networking provide a viable basis for these validated
-capabilities.
+networking provide the foundation for these capabilities.
 
 Declarative guest networking has been validated through
 native operating system network management and signed
@@ -816,18 +1004,26 @@ Managed guest forwarder process supervision is implemented
 and validated through automated configuration evaluation
 and isolated readiness tests.
 
-The managed lifecycle implementation remains subject
-to integrated Hyper-V runtime acceptance.
+The transitioned implementation has passed its complete
+local six-gate quality verification and local Nix
+integration qualification.
 
-Remaining protocol, application, lifecycle, multi-VM,
-operational, and compatibility requirements must still
-be evaluated.
+Native Windows and Hyper-V acceptance of the transitioned
+implementation remains a separate requirement.
 
-The current experimental implementation is not a
-production-ready architecture.
+Concurrent multi-VM operation, sustained performance,
+broader protocol compatibility, complete operational
+integration, and production deployment remain subject
+to subsequent implementation and qualification.
+
+The current implementation does not establish
+production readiness.
 
 Significant architecture decisions are recorded in
 [ADRs](adr/README.md).
 
-Evaluation and implementation progress are tracked in the
+Historical evaluation evidence is preserved in
+[Technology Evaluation](evaluation.md).
+
+Development priorities are maintained in the
 [Roadmap](roadmap.md).

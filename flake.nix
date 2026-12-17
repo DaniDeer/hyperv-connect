@@ -4,9 +4,9 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
-    # Temporary Go security update until nixos-26.05
-    # provides the fixed version for GO-2026-6859.
-    nixpkgs-go.url = "github:NixOS/nixpkgs/0239e8531fa85b5e6c75eb4bac462c20a9aae230";
+    # Shared temporary Go security pin until nixos-26.05
+    # provides the required security-fixed compiler.
+    nixpkgs-go.url = "github:NixOS/nixpkgs/636b276fe867bd538c548cac5d203a61246a4fd9";
   };
 
   outputs =
@@ -40,6 +40,18 @@
         in
         pkgs.callPackage ./nix/packages/gvforwarder.nix {
           buildGoModule = goPkgs.buildGo126Module;
+        };
+
+      mkDocs =
+        system:
+        let
+          pkgs = mkPkgs system;
+          goPkgs = import nixpkgs-go { inherit system; };
+          mermaidRuntime = pkgs.callPackage ./nix/mermaid-runtime.nix { };
+        in
+        {
+          zensical = goPkgs.callPackage ./nix/zensical.nix { inherit mermaidRuntime; };
+          mermaid-runtime = mermaidRuntime;
         };
 
       toolchainPackages =
@@ -76,8 +88,6 @@
           shellcheck
           shfmt
 
-          # Documentation
-          zensical
         ];
     in
     {
@@ -138,6 +148,8 @@
         {
           gvforwarder = mkGuestForwarder pkgs;
 
+          inherit (mkDocs system) zensical mermaid-runtime;
+
           toolchain = pkgs.buildEnv {
             name = "hyperv-connect-toolchain";
             paths = toolchainPackages pkgs;
@@ -152,6 +164,23 @@
           pkgs = mkPkgs system;
         in
         {
+          docs = pkgs.mkShell {
+            packages = toolchainPackages pkgs ++ [ (mkDocs system).zensical ];
+
+            env.GOTOOLCHAIN = "local";
+          };
+
+          security = pkgs.mkShell {
+            packages = [
+              (import nixpkgs-go {
+                inherit system;
+              }).go_1_26
+              pkgs.govulncheck
+            ];
+
+            env.GOTOOLCHAIN = "local";
+          };
+
           default = pkgs.mkShell {
             packages = toolchainPackages pkgs;
 

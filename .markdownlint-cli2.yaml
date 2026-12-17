@@ -33,7 +33,7 @@ globs:
   - CONTRIBUTING.md
   - SECURITY.md
   - "docs/**/*.md"
-  - "experiments/**/*.md"
+  - "tests/**/*.md"
   - "patches/**/*.md"
   - ".github/**/*.md"
 

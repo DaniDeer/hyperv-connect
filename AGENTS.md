@@ -34,6 +34,29 @@ Linux distributions and application frameworks.
 NixOS represents an initial integration use case, not a
 restriction of the overall project architecture.
 
+## Development Scope
+
+The initial networking research has established the
+selected implementation foundation.
+
+Continue development through focused, independently
+qualified project milestones.
+
+Prioritize completion and qualification of the
+single-VM implementation before concurrent multi-VM
+development.
+
+Preserve scalability by design, including independent
+runtime ownership, bounded resources, and explicit
+telemetry dependencies.
+
+Do not treat milestone sequencing as removal of
+existing product requirements.
+
+Authorized internal enterprise connectivity remains
+a core integration requirement alongside proxy-based
+application access.
+
 ## Project Documentation
 
 Use the following documents as the primary sources of
@@ -44,9 +67,13 @@ project context:
 | `README.md` | Project overview and current status |
 | `docs/requirements.md` | Functional and non-functional requirements |
 | `docs/architecture.md` | Architecture and design principles |
-| `docs/evaluation.md` | Technology evaluation and validation evidence |
+| `docs/evaluation.md` | Historical research and validation evidence |
 | `docs/roadmap.md` | Development priorities and progress |
 | `docs/adr/` | Architecture decisions |
+| `tests/acceptance/README.md` | Native acceptance procedures |
+| `tests/acceptance/COMPATIBILITY.md` | Compatibility and qualification evidence |
+| `tests/acceptance/APPLICATION-COMPATIBILITY.md` | Application compatibility evidence |
+| `.github/CI-CACHE.md` | CI cache policy and qualification |
 
 Review the relevant documentation before introducing
 architectural or behavioral changes.
@@ -140,6 +167,75 @@ reassess the architecture before investing in further implementation.
 - Run documentation checks after documentation changes.
 - Never disable quality checks merely to make CI pass.
 - Report validation failures and untested behavior explicitly.
+
+### Canonical Quality Gates
+
+Use the repository verification scripts from the
+canonical development environment.
+
+The complete quality gate is implemented by:
+
+- scripts/verify-all.sh
+
+Individual verification responsibilities are:
+
+| Script | Responsibility |
+| --- | --- |
+| verify-infrastructure.sh | Nix, shell, and workflow validation |
+| verify-formatting.sh | Go formatting and imports |
+| verify-code.sh | Builds, static analysis, and extended linting |
+| verify-tests.sh | Race-enabled regression and coverage |
+| verify-security.sh | Vulnerability verification |
+| verify-documentation.sh | Documentation and generated-site validation |
+
+Run relevant focused checks during implementation.
+
+Run the complete canonical quality gate before
+qualifying a milestone for integration.
+
+Use the pinned Go compiler with GOTOOLCHAIN set
+to local.
+
+Do not weaken lint configuration, security checks,
+or test assertions to obtain a successful result.
+
+Use narrowly scoped lint exceptions only with a
+documented technical justification.
+
+### Native Acceptance
+
+Cross-compilation does not establish native Windows
+runtime compatibility.
+
+Hosted Windows verification does not establish
+real Hyper-V connectivity.
+
+Use the canonical acceptance packaging script and
+the documented native acceptance procedures for
+relevant networking changes.
+
+Acceptance packages must originate from a clean
+committed source state.
+
+Record binary identities and sanitized test evidence.
+
+A successful partial regression suite must not
+be represented as complete native acceptance.
+
+### Observability
+
+Preserve explicit logger and telemetry ownership.
+
+Keep metric attribute cardinality bounded.
+
+Do not introduce implicit exporters, network
+listeners, or provider lifecycle dependencies.
+
+Distinguish expected flow lifecycle outcomes from
+operational failures.
+
+Do not expose sensitive configuration, credentials,
+or application payloads through diagnostics.
 
 ## Security and Network Policy
 
@@ -240,3 +336,6 @@ its experimental acceptance criteria have been satisfied.
 - Review staged changes before committing.
 - Do not commit, push, merge, or release without explicit approval.
 - Never rewrite published history or move release tags.
+- Obtain review and successful required CI checks before merging.
+- Preserve the exact source identity of qualification evidence.
+- Treat release authorization as separate from merge authorization.

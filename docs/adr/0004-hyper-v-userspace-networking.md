@@ -119,4 +119,4 @@ organizational policy compliance.
 - [Architecture](../architecture.md)
 - [Technology Evaluation](../evaluation.md)
 - [Roadmap](../roadmap.md)
-- [Compatibility Baseline](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/tests/acceptance/COMPATIBILITY.md)
+- [Compatibility Baseline](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/controlled-connectivity/tests/acceptance/COMPATIBILITY.md)

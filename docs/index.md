@@ -5,30 +5,37 @@ for Hyper-V Linux virtual machines.
 
 ## Project Status
 
-**Early development – technology evaluation.**
+**Initial project baseline – under qualification.**
 
-The project aims to provide reliable, application-transparent
-connectivity with minimal dependencies and administrative overhead.
+hyperv-connect provides policy-controlled networking
+between Windows Hyper-V hosts and Linux guests.
 
-The networking architecture has not yet been selected.
-No production-ready implementation is currently available.
+The selected architecture combines Hyper-V socket transport,
+existing userspace networking components, persistent TAP
+integration, and native host network connectivity.
 
-Experimental validation has demonstrated isolated networking,
-bidirectional TCP streaming, automatic reconnection,
-independent network runtimes, and controlled resource cleanup.
+The current implementation supports isolated IPv4 networking,
+TCP and UDP forwarding, DHCP, DNS, declarative network policies,
+managed guest lifecycle, and local observability.
 
-## Current Evaluation Priorities
+Native research acceptance has demonstrated external TCP
+and UDP connectivity, protocol-specific policy enforcement,
+UDP flow recovery, and controlled runtime shutdown.
 
-The next architecture feasibility milestone focuses on:
+The project is establishing its initial qualified baseline.
+No production release is currently available.
 
-- Authorized external TCP connectivity.
-- Authorized external UDP connectivity.
-- External DNS integration.
-- QUIC and HTTP/3 compatibility.
-- Preservation of host and organizational network policies.
+## Current Development Priorities
 
-External network forwarding remains disabled in the
-controlled connectivity experiment.
+- Complete project baseline qualification.
+- Integrate the released go-logx logging library.
+- Complete declarative enterprise DNS integration.
+- Qualify managed runtime operation.
+- Integrate with the NixOS Developer Platform.
+
+Concurrent multi-VM operation, IPv6 forwarding,
+and broader application compatibility remain subject
+to subsequent implementation and qualification.
 
 ## Documentation
 

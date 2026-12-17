@@ -100,4 +100,4 @@ validated in a real Hyper-V environment.
 
 - [Requirements](../requirements.md)
 - [Architecture](../architecture.md)
-- [Controlled Connectivity](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/README.md)
+- [Controlled Connectivity](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/controlled-connectivity/README.md)

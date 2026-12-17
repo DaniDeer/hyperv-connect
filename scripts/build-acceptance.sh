@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+echo "=== Verify source state ==="
+
+if [[ -n "$(git status --porcelain)" ]]; then
+    echo "ERROR: Acceptance requires a clean committed source state." >&2
+    exit 1
+fi
+
+export GOTOOLCHAIN=local
+
+test "$(go env GOVERSION)" = "go1.26.12"
+
+go mod verify
+
+revision="$(git rev-parse HEAD)"
+short_revision="$(git rev-parse --short HEAD)"
+
+mkdir -p dist
+
+archive="$ROOT/dist/hyperv-connect-acceptance-$short_revision.tar.gz"
+
+if [[ -e "$archive" ]]; then
+    echo "ERROR: Acceptance archive already exists: $archive" >&2
+    exit 1
+fi
+
+workdir="$(mktemp -d "$ROOT/dist/.acceptance.XXXXXXXX")"
+trap 'rm -rf -- "$workdir"' EXIT
+
+package="$workdir/package"
+mkdir "$package"
+
+echo "=== Build Windows host ==="
+
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+    go build -mod=readonly -trimpath \
+    -o "$package/hyperv-connect-host.exe" \
+    ./cmd/host
+
+echo "=== Build Windows host tests ==="
+
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+    go test -mod=readonly -trimpath -c \
+    -o "$package/hyperv-connect-host.test.exe" \
+    ./cmd/host
+
+echo "=== Build Windows gateway tests ==="
+
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+    go test -mod=readonly -trimpath -c \
+    -o "$package/hyperv-connect-gateway.test.exe" \
+    ./internal/gateway
+
+echo "=== Copy acceptance tooling ==="
+
+cp tests/acceptance/host.ps1 \
+    tests/acceptance/start-host.ps1 \
+    tests/acceptance/guest.sh \
+    tests/acceptance/recovery.sh \
+    tests/acceptance/start-guest.sh \
+    "$package/"
+
+echo "=== Record build metadata ==="
+
+{
+    echo "Source revision: $revision"
+    echo "Source tree: $(git rev-parse 'HEAD^{tree}')"
+    echo "Source state: clean"
+    echo "Branch: $(git branch --show-current)"
+    echo "Build timestamp: $(date -u +%FT%TZ)"
+    echo "Target: windows/amd64"
+    echo "CGO_ENABLED: 0"
+
+    go version
+
+    echo
+    echo "=== Module graph ==="
+
+    go list -mod=readonly -m all
+
+    echo
+    echo "=== Host binary metadata ==="
+
+    go version -m "$package/hyperv-connect-host.exe"
+
+} >"$package/build-info.txt"
+
+echo "=== Generate and verify checksums ==="
+
+(
+    cd "$package"
+
+    sha256sum \
+        hyperv-connect-host.exe \
+        hyperv-connect-host.test.exe \
+        hyperv-connect-gateway.test.exe \
+        host.ps1 \
+        start-host.ps1 \
+        guest.sh \
+        recovery.sh \
+        start-guest.sh \
+        build-info.txt \
+        >SHA256SUMS
+
+    sha256sum -c SHA256SUMS
+)
+
+echo "=== Verify unchanged source state ==="
+
+test "$(git rev-parse HEAD)" = "$revision"
+test -z "$(git status --porcelain)"
+
+echo "=== Package acceptance artifacts ==="
+
+tar -czf "$workdir/archive.tar.gz" \
+    -C "$package" .
+
+mv "$workdir/archive.tar.gz" "$archive"
+
+echo "=== Archive integrity ==="
+
+sha256sum "$archive"
+ls -lh "$archive"
+
+echo "PASS: Native acceptance package prepared."

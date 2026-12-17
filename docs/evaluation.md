@@ -1,5 +1,20 @@
 # Technology Evaluation
 
+## Record Status
+
+This document preserves the historical technology evaluation
+and research evidence.
+
+Descriptions of implemented functionality, limitations,
+and development priorities apply to their respective
+research stages.
+
+They do not necessarily describe the current project baseline.
+
+Refer to the [architecture](architecture.md) and
+[roadmap](roadmap.md) for current architectural contracts
+and development priorities.
+
 ## Objective
 
 Identify the simplest architecture that provides transparent
@@ -103,7 +118,7 @@ controlled connectivity experiment.
 
 Multi-VM isolation remains pending.
 
-[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/hvsock-transport/README.md)
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/hvsock-transport/README.md)
 
 ### Native TAP Networking
 
@@ -126,7 +141,7 @@ No firewall, VPN configuration, or host routing changes were required.
 TCP, UDP, DNS, external connectivity, and multi-VM isolation
 remain pending.
 
-[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/tap-networking/README.md)
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/tap-networking/README.md)
 
 ### Virtual Networking
 
@@ -155,7 +170,7 @@ controlled connectivity experiment.
 External connectivity, host network policy enforcement,
 Docker compatibility, and multi-VM isolation remain pending.
 
-[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/virtual-networking/README.md)
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/virtual-networking/README.md)
 
 ### Controlled Connectivity
 
@@ -757,7 +772,7 @@ acceptance tooling issues.
 
 The validated operating systems, dependencies, and binary
 identities are recorded in the
-[compatibility baseline](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/tests/acceptance/COMPATIBILITY.md).
+[compatibility baseline](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/controlled-connectivity/tests/acceptance/COMPATIBILITY.md).
 
 ##### Evaluation boundaries
 
@@ -1607,7 +1622,7 @@ Remaining evaluation:
 - Native aarch64-linux execution of the Nix integration checks.
 - Practical Hyper-V acceptance of the hardened guest forwarder executable.
 
-See the [controlled connectivity experiment](https://github.com/DaniDeer/hyperv-connect/blob/main/experiments/controlled-connectivity/README.md)
+See the [controlled connectivity experiment](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/controlled-connectivity/README.md)
 for implementation details and acceptance procedures.
 
 ### Preliminary Assessment

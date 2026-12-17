@@ -34,99 +34,90 @@ requirements are maintained in [Requirements](docs/requirements.md).
 
 ## Project Status
 
-**Early development – technology evaluation.**
+**Initial project baseline – under qualification.**
 
-The current experiments demonstrate the feasibility of transparent
-IPv4 networking and policy-controlled external TCP connectivity
-using existing userspace networking components.
+hyperv-connect has completed its initial networking research
+and is transitioning to a maintained project structure.
 
-The final networking architecture has not yet been selected.
-No production-ready implementation is currently available.
+The selected implementation uses Hyper-V socket transport,
+an existing userspace networking stack, persistent guest TAP
+integration, and policy-controlled native host connectivity.
 
-### Validated Capabilities
+The current development scope focuses on secure and reliable
+single-VM connectivity.
 
-Experimental validation has demonstrated:
+Concurrent multi-VM operation remains a future qualification
+and development milestone.
 
-- Native Hyper-V socket communication.
-- Positive VM identity validation and unauthorized VM rejection.
-- Native Linux TAP and Ethernet networking.
-- Isolated networking using existing gVisor components.
-- Internal TCP, UDP, ICMP, and DNS communication.
+No production release is currently available.
+
+### Implemented Capabilities
+
+- Native Hyper-V socket transport and VM identity validation.
+- Ethernet networking through a persistent Linux TAP interface.
+- Isolated IPv4 networking using existing gVisor components.
+- DHCP-based guest IPv4 configuration.
+- Gateway-local TCP, UDP, ICMP, and DNS services.
 - Declarative VM-to-network-policy assignments.
-- Destination-based TCP policy enforcement.
-- Automatic IPv4 configuration using DHCP.
+- Protocol-specific destination and port policies.
 - Policy-controlled external IPv4 TCP forwarding.
+- Policy-controlled external IPv4 UDP unicast forwarding.
 - Native host address resolution through guest DNS services.
 - DNS resolution over TCP and UDP.
-- Persistent TAP configuration across transport interruptions.
-- Reproducible guest connector packaging with Nix.
-- Automatic transport reconnection after host process restart.
-- Transport recovery after guest connector restart.
-- Bidirectional TCP streaming relay.
-- End-to-end payload integrity up to 8 MiB in isolated relay tests.
-- Independent network runtimes per transport connection.
-- Eight concurrent TCP relay sessions in isolated runtime tests.
-- Session capacity enforcement and concurrent session cancellation.
-- Controlled runtime and Windows host process shutdown.
-- Reusable automated regression and Hyper-V acceptance tests.
-- Repeatable host and guest runtime startup.
-- Authorized application proxy connectivity.
-- HTTP, HTTPS CONNECT, TLS 1.3, and HTTP/2.
-- Git repository discovery and cloning.
-- Nix flake, package, and binary cache access.
-- Repository-pinned Nix development environments.
-- Go module retrieval and integrity verification.
-- Container registry access and OCI image retrieval.
+- Bounded TCP and UDP flow admission.
+- UDP flow expiration and subsequent tuple recovery.
+- Managed runtime lifecycle and controlled process shutdown.
+- Automatic transport reconnection.
+- Declarative NixOS guest integration.
+- Reproducible guest forwarder packaging.
+- Structured forwarding audit events and local metric snapshots.
+- OpenTelemetry-based metrics and tracing instrumentation.
 
-External TCP forwarding requires explicit activation and is
+External forwarding requires explicit activation and remains
 subject to the configured network policy.
 
-### Current Evaluation Priorities
+### Qualification Status
 
-Stage 9 application compatibility evaluation is complete
-within its defined experimental scope.
+Native Hyper-V research acceptance has demonstrated:
 
-Current development focuses on Stage 10: declarative
-platform and lifecycle integration.
+- Authorized external TCP and UDP connectivity.
+- Protocol-specific policy enforcement.
+- UDP datagram transfer and accounting.
+- UDP idle expiration and tuple recovery.
+- TCP regression compatibility.
+- Local observability and runtime shutdown evidence.
 
-The next evaluation priorities are:
+These results apply to the qualified research checkpoint.
 
-- Declarative persistent guest network configuration.
-- Managed host and guest runtime lifecycle.
-- Native DHCP and network readiness integration.
-- Automatic connection recovery.
-- Declarative application proxy integration.
-- Reproducible NixOS developer platform integration.
-- Explicit container tooling and trust configuration.
-- End-to-end platform acceptance.
+The transitioned implementation requires its own final native
+Windows and Hyper-V acceptance before establishing the
+initial project baseline.
 
-The existing networking implementation remains the
-validated experimental foundation.
+### Current Development Priorities
 
-Additional networking functionality will be introduced
-when supported by demonstrated requirements.
+- Complete the project transition and baseline qualification.
+- Integrate the released go-logx logging library.
+- Complete declarative enterprise DNS integration.
+- Qualify managed host and guest runtime operation.
+- Integrate hyperv-connect into the NixOS Developer Platform.
 
-### Remaining Evaluation
+### Remaining Scope
 
-Additional evaluation is required for:
+Additional implementation or qualification is required for:
 
-- Outstanding network runtime lifecycle limitations.
-- Concurrent multi-VM isolation.
-- IPv6 packet forwarding.
+- Concurrent multi-VM operation and isolation.
+- IPv6 forwarding.
 - Broader DNS protocol support.
-- Docker and development tool compatibility.
-- Recovery after network, VPN, and operating system changes.
-- Administrative and operational requirements.
+- QUIC and HTTP/3 compatibility.
+- Container and development workload compatibility.
 - Sustained throughput and resource consumption.
-- Production architecture suitability.
+- Recovery across network and VPN changes.
+- Production deployment and release qualification.
 
-Existing technologies remain preferred over custom
-networking components.
-
-See the [experiments](experiments/README.md),
+Historical research remains available in the
+[archived experiments](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/README.md),
 [technology evaluation](docs/evaluation.md), and
-[compatibility baseline](experiments/controlled-connectivity/tests/acceptance/COMPATIBILITY.md)
-for details.
+[compatibility baseline](tests/acceptance/COMPATIBILITY.md).
 
 ## Design Principles
 
@@ -152,7 +143,18 @@ Alternatively, use Nix directly:
 nix develop
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
+Run the canonical quality gates from the repository root:
+
+```sh
+nix develop --no-update-lock-file --command ./scripts/verify-all.sh
+```
+
+Native Hyper-V acceptance requires a suitable Windows host
+and Linux guest.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines
+and the [acceptance runbook](tests/acceptance/README.md)
+for native integration validation.
 
 ## Documentation
 

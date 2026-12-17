@@ -50,6 +50,71 @@ A required capability does not imply a custom
 implementation when an existing component can provide
 the necessary functionality.
 
+## Delivery and Qualification Scope
+
+The requirement classifications describe the intended
+product capabilities.
+
+The initial project baseline establishes a maintained
+and independently qualified implementation foundation.
+
+It does not establish fulfillment of every required
+product capability.
+
+Development proceeds through separately qualified
+implementation milestones.
+
+The current implementation scope prioritizes secure,
+reliable, and maintainable connectivity for one active
+virtual machine.
+
+Concurrent multi-VM operation remains a required product
+capability but is deferred until the initial single-VM
+implementation has been completed and qualified.
+
+Architecture and resource ownership must preserve
+the ability to extend the implementation to multiple
+independent virtual machine runtimes.
+
+Deferred requirements are not removed or reclassified
+by milestone sequencing.
+
+### Initial Project Baseline
+
+The initial baseline covers:
+
+- Explicit VM authorization.
+- Isolated guest IPv4 networking.
+- Protocol-specific network policies.
+- Policy-controlled external TCP and UDP forwarding.
+- Native host address resolution.
+- DHCP-based guest configuration.
+- Persistent guest TAP integration.
+- Bounded flow admission and resource ownership.
+- Controlled runtime shutdown and reconnection.
+- Local diagnostics and forwarding observability.
+- Reproducible builds and automated quality gates.
+- Native Windows and Hyper-V acceptance.
+
+### Enterprise Connectivity
+
+Access to authorized internal enterprise services
+is a core product requirement.
+
+Internet access through an application proxy alone
+does not establish sufficient enterprise connectivity.
+
+The consuming developer platform must be able to
+configure approved DNS infrastructure and authorized
+native application destinations.
+
+Authorizing connectivity in hyperv-connect does not
+replace organizational approval or existing host and
+network access controls.
+
+Guest-managed enterprise DNS configuration remains
+subject to explicit downstream integration and acceptance.
+
 ## Functional Requirements
 
 | ID | Requirement | Priority |
@@ -502,9 +567,13 @@ Significant architecture decisions must be recorded in
 ## Requirements Status
 
 The requirements defined in this document represent
-the initial target capabilities of hyperv-connect.
+the intended product capabilities of hyperv-connect.
 
-They do not describe the current implementation status.
+They do not describe the current implementation status
+or establish production readiness.
+
+Refer to the [Architecture](architecture.md) for
+implemented contracts and current limitations.
 
 Validation results are recorded in the
 [Technology Evaluation](evaluation.md).

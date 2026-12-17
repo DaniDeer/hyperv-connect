@@ -1,0 +1,330 @@
+package gateway
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/containers/gvisor-tap-vsock/pkg/tap"
+	"github.com/containers/gvisor-tap-vsock/pkg/types"
+	"go.opentelemetry.io/otel/metric"
+	"gvisor.dev/gvisor/pkg/tcpip/stack"
+
+	"github.com/DaniDeer/hyperv-connect/internal/audit"
+	"github.com/DaniDeer/hyperv-connect/internal/config"
+	"github.com/DaniDeer/hyperv-connect/internal/dnsproxy"
+	"github.com/DaniDeer/hyperv-connect/internal/lifecycle"
+	"github.com/DaniDeer/hyperv-connect/internal/observability"
+	"github.com/DaniDeer/hyperv-connect/internal/policy"
+	"github.com/DaniDeer/hyperv-connect/internal/transport"
+)
+
+const (
+	gatewayIP       = "192.168.127.1"
+	gatewayMAC      = "5a:94:ef:e4:0c:dd"
+	subnet          = "192.168.127.0/24"
+	dnsName         = "gateway.hyperv-connect.test."
+	mtu             = 1500
+	nicID           = 1
+	shutdownTimeout = 15 * time.Second
+)
+
+type bufferedConn struct {
+	net.Conn
+	reader *bufio.Reader
+}
+
+func (c *bufferedConn) Read(p []byte) (int, error) {
+	return c.reader.Read(p)
+}
+
+// Runtime owns the networking resources associated
+// with one authorized VM transport connection.
+type Runtime struct {
+	telemetrySettings  config.TelemetrySettings
+	telemetry          *observability.Local
+	flowObserver       *observability.FlowObserver
+	tcpAudit           *audit.Logger
+	udpAudit           *audit.Logger
+	auditRegistrations []metric.Registration
+
+	lifecycle     *lifecycle.Runtime
+	stack         *stack.Stack
+	networkSwitch *tap.Switch
+	t             transport.Transport
+	dnsResolver   dnsproxy.Resolver
+
+	closers []func(context.Context)
+	workers sync.WaitGroup
+}
+
+// NewRuntime creates a network runtime for one authorized VM connection.
+// The caller owns shutdown, including partially initialized runtimes.
+func NewRuntime(
+	parent context.Context,
+	p policy.Policy,
+	mode ForwardingMode,
+	t transport.Transport,
+	telemetrySettings config.TelemetrySettings,
+) (*Runtime, error) {
+	return newNetworkRuntimeWithLogger(
+		parent,
+		p,
+		mode,
+		t,
+		telemetrySettings,
+		slog.New(slog.NewJSONHandler(os.Stderr, nil)),
+	)
+}
+
+// newNetworkRuntimeWithLogger constructs a runtime with an
+// explicitly supplied structured logging dependency.
+func newNetworkRuntimeWithLogger(
+	parent context.Context,
+	p policy.Policy,
+	mode ForwardingMode,
+	t transport.Transport,
+	telemetrySettings config.TelemetrySettings,
+	logger *slog.Logger,
+) (*Runtime, error) {
+	runtime := &Runtime{
+		telemetrySettings: telemetrySettings,
+		lifecycle:         lifecycle.New(parent),
+		t:                 t,
+	}
+
+	if mode == ForwardingExternalTest && t == nil {
+		return runtime, fmt.Errorf(
+			"external forwarding requires a transport provider",
+		)
+	}
+
+	if logger == nil {
+		return runtime, fmt.Errorf("runtime logger is required")
+	}
+
+	runtime.telemetry = observability.NewLocal(logger)
+
+	if err := runtime.initializeObservability(); err != nil {
+		return runtime, err
+	}
+
+	// The caller owns shutdown, including partially initialized
+	// runtimes. Keep telemetry available until network cleanup.
+	if err := runtime.createNetwork(p, mode); err != nil { //nolint:contextcheck // Network handlers use the runtime-owned context.
+		return runtime, err
+	}
+
+	if err := runtime.startServices(); err != nil { //nolint:contextcheck // Internal services inherit the runtime lifecycle context.
+		return runtime, err
+	}
+
+	runtime.startPeriodicCollection() //nolint:contextcheck // The periodic worker inherits the runtime lifecycle context.
+
+	return runtime, nil
+}
+
+// Serve handles the transport associated with this runtime.
+func (r *Runtime) Serve(conn net.Conn) error {
+	reader := bufio.NewReader(conn)
+
+	transportCleanupDone := make(chan struct{})
+
+	stop := context.AfterFunc(
+		r.lifecycle.Context(),
+		func() {
+			defer close(transportCleanupDone)
+
+			_ = conn.Close()
+		},
+	)
+
+	defer func() {
+		if !stop() {
+			<-transportCleanupDone
+		}
+	}()
+
+	if err := conn.SetDeadline(
+		time.Now().Add(10 * time.Second),
+	); err != nil {
+		return err
+	}
+
+	req, err := http.ReadRequest(reader)
+	if err != nil {
+		return err
+	}
+
+	if req.Method != http.MethodPost ||
+		req.URL.Path != "/connect" ||
+		req.ContentLength != 0 ||
+		len(req.TransferEncoding) != 0 {
+		return fmt.Errorf("invalid connection request")
+	}
+
+	// The validated handshake has no request body.
+	if err := req.Body.Close(); err != nil {
+		return fmt.Errorf("close connection request body: %w", err)
+	}
+
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		return err
+	}
+
+	log.Println("Ethernet transport established")
+
+	return r.networkSwitch.Accept(
+		r.lifecycle.Context(),
+		&bufferedConn{
+			Conn:   conn,
+			reader: reader,
+		},
+		types.HyperKitProtocol,
+	)
+}
+
+// Shutdown stops admission, cancels sessions and services,
+// and destroys the network stack within a shared time budget.
+//
+// A failed shutdown must be treated as fatal by the caller.
+// The runtime must not be reused.
+func (r *Runtime) Shutdown(conn net.Conn) error {
+	return r.shutdown(conn, shutdownTimeout)
+}
+
+func (r *Runtime) shutdown(
+	conn net.Conn,
+	timeout time.Duration,
+) error {
+	started := time.Now()
+
+	log.Printf(
+		"VM runtime stopping: active_handlers=%d",
+		r.lifecycle.Active(),
+	)
+
+	r.lifecycle.Stop()
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		timeout,
+	)
+	defer cancel()
+
+	steps := []lifecycle.ShutdownStep{
+		{
+			Name: "close transport",
+			Run: func(context.Context) error {
+				// The transport may already have been closed
+				// by the switch or cancellation callback.
+				if conn != nil {
+					_ = conn.Close()
+				}
+
+				return nil
+			},
+		},
+		{
+			Name: "stop internal services",
+			Run: func(ctx context.Context) error {
+				for i := len(r.closers) - 1; i >= 0; i-- {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+
+					r.closers[i](ctx)
+				}
+
+				return ctx.Err()
+			},
+		},
+		{
+			Name: "drain admitted handlers",
+			Run: func(ctx context.Context) error {
+				return r.lifecycle.Wait(ctx)
+			},
+		},
+		{
+			Name: "drain service workers",
+			Run: func(context.Context) error {
+				r.workers.Wait()
+				return nil
+			},
+		},
+		{
+			Name: "destroy network stack",
+			Run: func(context.Context) error {
+				if r.stack != nil {
+					r.stack.Destroy()
+				}
+
+				return nil
+			},
+		},
+	}
+
+	// Instrument each step independently while preserving
+	// the shared shutdown deadline and execution order.
+	for i := range steps {
+		name := steps[i].Name
+		run := steps[i].Run
+
+		steps[i].Run = func(ctx context.Context) error {
+			stepStarted := time.Now()
+
+			log.Printf(
+				"VM runtime shutdown step started: step=%q",
+				name,
+			)
+
+			if err := run(ctx); err != nil {
+				log.Printf(
+					"VM runtime shutdown step failed: step=%q duration=%s error=%v",
+					name,
+					time.Since(stepStarted),
+					err,
+				)
+
+				return err
+			}
+
+			log.Printf(
+				"VM runtime shutdown step completed: step=%q duration=%s",
+				name,
+				time.Since(stepStarted),
+			)
+
+			return nil
+		}
+	}
+
+	if err := lifecycle.Shutdown(ctx, steps...); err != nil {
+		return fmt.Errorf(
+			"runtime shutdown failed after %s: %w",
+			time.Since(started),
+			err,
+		)
+	}
+
+	// Network handlers and service workers have drained,
+	// and the network stack has been destroyed.
+	if err := r.shutdownObservability(); err != nil {
+		log.Printf("Telemetry shutdown failed: %v", err)
+	}
+
+	log.Printf(
+		"VM runtime stopped: duration=%s active_handlers=%d",
+		time.Since(started),
+		r.lifecycle.Active(),
+	)
+
+	return nil
+}
