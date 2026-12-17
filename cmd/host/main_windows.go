@@ -180,8 +180,12 @@ func serveHost(
 	mode gateway.ForwardingMode,
 	logger *slog.Logger,
 ) error {
+	vmReference, err := observability.NewVMReferenceGenerator()
+	if err != nil {
+		return err
+	}
+
 	var t transport.Transport
-	var err error
 
 	externalForwardingEnabled := mode == gateway.ForwardingExternalTest
 
@@ -299,8 +303,10 @@ func serveHost(
 
 		runtimeID++
 
-		runtimeLogger := logger.With(
-			slog.Uint64("runtime.id", runtimeID),
+		runtimeLogger := observability.NewRuntimeLogger(
+			logger,
+			vmReference(remote.VMID.String()),
+			runtimeID,
 		)
 
 		runtimeLogger.Info("vm.connected")

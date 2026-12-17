@@ -46,13 +46,16 @@ func NewHostLogger(
 
 // NewRuntimeLogger derives a logger for one authorized VM
 // runtime without creating another logging sink.
+//
+// The VM reference must be an opaque diagnostic identity,
+// not the original Hyper-V virtual machine identifier.
 func NewRuntimeLogger(
 	logger *slog.Logger,
-	vmID string,
+	vmReference string,
 	runtimeID uint64,
 ) *slog.Logger {
 	return logger.With(
-		slog.String("vm.id", vmID),
+		slog.String("vm.id", vmReference),
 		slog.Uint64("runtime.id", runtimeID),
 	)
 }
