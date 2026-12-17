@@ -52,7 +52,7 @@ remains preserved in Git history.
 Incomplete research tasks remain subject to subsequent
 implementation, qualification, or explicit disposition.
 
-## Active Milestone: Project Transition
+## Completed Milestone: Project Transition
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
@@ -61,8 +61,8 @@ implementation, qualification, or explicit disposition.
 | PT-03 | Build and quality gate infrastructure | Qualified |
 | PT-04 | Project documentation | Completed |
 | PT-05 | Native Windows and Hyper-V acceptance | Completed |
-| PT-06 | Pull request review and hosted CI | In progress |
-| PT-07 | Establish qualified baseline on main | Pending |
+| PT-06 | Pull request review and hosted CI | Completed |
+| PT-07 | Establish qualified baseline on main | Completed |
 
 ### Project Transition Acceptance
 
@@ -81,8 +81,8 @@ implementation, qualification, or explicit disposition.
 - [x] Validate runtime shutdown and recovery.
 - [x] Record sanitized acceptance evidence.
 - [x] Complete hosted CI qualification.
-- [ ] Complete pull request review.
-- [ ] Establish the qualified baseline on main.
+- [x] Complete owner review and automated review disposition.
+- [x] Establish the qualified baseline on main.
 
 ## Subsequent Development Milestones
 

@@ -345,3 +345,45 @@ and merge authorization remain separate requirements.
 
 Raw configuration, enterprise endpoint details, runtime
 logs, TAP reports, and metric snapshots remain local.
+
+## Merged Main Qualification
+
+Pull request #3 was squash-merged on 2026-12-17 after
+explicit owner authorization.
+
+- Main commit: `2d11b4db14c85a89bb2b1d056088963088bc057e`
+- Qualified tree: `e8dae2378439d3fa14b00e812a57d1a7235944d8`
+- Main CI run: `50085724733`
+
+The merged main tree matched the qualified pull request tree.
+
+All five main CI jobs completed successfully:
+
+- Canonical Quality Gate.
+- Native Linux ARM64.
+- Native Windows AMD64.
+- Nix Integration Validation.
+- GitHub Pages deployment.
+
+All six published documentation navigation pages were
+reachable. Mermaid diagrams rendered successfully.
+
+The trusted main workflow populated the shared Nix store
+cache with an initial cache size of 1.48 GiB.
+
+The first cache lookup missed as expected for the new cache
+key. Subsequent restoration remains to be verified.
+
+The main branch ruleset was synchronized with all four
+canonical required CI checks.
+
+The project transition is complete.
+
+No versioned software release is established by this
+qualification.
+
+### Main Qualification Evidence
+
+- [Project transition pull request](https://github.com/DaniDeer/hyperv-connect/pull/3)
+- [Qualified main CI run](https://github.com/DaniDeer/hyperv-connect/actions/runs/50085724733)
+- [Published project documentation](https://danideer.github.io/hyperv-connect/)
