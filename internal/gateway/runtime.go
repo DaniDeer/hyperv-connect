@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"sync"
 	"time"
 
@@ -66,27 +65,11 @@ type Runtime struct {
 }
 
 // NewRuntime creates a network runtime for one authorized VM connection.
-// The caller owns shutdown, including partially initialized runtimes.
+//
+// The runtime borrows the explicitly supplied logger.
+// The caller owns logger resources and runtime shutdown,
+// including partially initialized runtimes.
 func NewRuntime(
-	parent context.Context,
-	p policy.Policy,
-	mode ForwardingMode,
-	t transport.Transport,
-	telemetrySettings config.TelemetrySettings,
-) (*Runtime, error) {
-	return newNetworkRuntimeWithLogger(
-		parent,
-		p,
-		mode,
-		t,
-		telemetrySettings,
-		slog.New(slog.NewJSONHandler(os.Stderr, nil)),
-	)
-}
-
-// newNetworkRuntimeWithLogger constructs a runtime with an
-// explicitly supplied structured logging dependency.
-func newNetworkRuntimeWithLogger(
 	parent context.Context,
 	p policy.Policy,
 	mode ForwardingMode,

@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net"
 	"sync"
 	"testing"
@@ -89,6 +90,7 @@ func newTestRuntimeFixtureWithContext(
 		ForwardingExternalTest,
 		provider,
 		config.TelemetrySettings{},
+		slog.New(slog.DiscardHandler),
 	)
 
 	f.runtime = r

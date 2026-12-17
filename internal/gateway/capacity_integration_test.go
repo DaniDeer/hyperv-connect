@@ -106,7 +106,7 @@ func testIntegratedForwardingLifecycle(
 		)
 	}
 
-	r, initErr := newNetworkRuntimeWithLogger(
+	r, initErr := NewRuntime(
 		ctx,
 		p,
 		ForwardingExternalTest,

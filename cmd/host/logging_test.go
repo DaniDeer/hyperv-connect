@@ -1,0 +1,136 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/DaniDeer/go-logx/logx"
+)
+
+func TestFinishHostLogging(t *testing.T) {
+	operationErr := errors.New("sensitive-operation-detail")
+	cleanupErr := errors.New("sensitive-cleanup-detail")
+
+	tests := []struct {
+		name        string
+		runErr      error
+		cleanupErr  error
+		wantEvent   string
+		wantCleanup bool
+	}{
+		{
+			name:        "successful shutdown",
+			wantEvent:   "host.stopped",
+			wantCleanup: true,
+		},
+		{
+			name:        "host operation failure",
+			runErr:      operationErr,
+			wantEvent:   "host.failed",
+			wantCleanup: true,
+		},
+		{
+			name:        "cleanup failure",
+			cleanupErr:  cleanupErr,
+			wantEvent:   "host.stopped",
+			wantCleanup: true,
+		},
+		{
+			name:        "combined failures",
+			runErr:      operationErr,
+			cleanupErr:  cleanupErr,
+			wantEvent:   "host.failed",
+			wantCleanup: true,
+		},
+		{
+			name: "incomplete runtime shutdown",
+			runErr: errors.Join(
+				errHostRuntimeShutdown,
+				operationErr,
+			),
+			wantCleanup: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			var cleanupCalls int
+
+			result := &logx.Result{
+				Logger: slog.New(
+					slog.NewJSONHandler(&output, nil),
+				),
+				Cleanup: func() error {
+					cleanupCalls++
+
+					if !strings.Contains(
+						output.String(),
+						`"msg":"`+tt.wantEvent+`"`,
+					) {
+						t.Error(
+							"final event must precede cleanup",
+						)
+					}
+
+					return tt.cleanupErr
+				},
+			}
+
+			err := finishHostLogging(result, tt.runErr)
+
+			if tt.runErr != nil &&
+				!errors.Is(err, tt.runErr) {
+				t.Error("host error not preserved")
+			}
+
+			if tt.cleanupErr != nil {
+				if !errors.Is(err, errHostLoggingCleanup) {
+					t.Error("cleanup failure not classified")
+				}
+
+				if !errors.Is(err, tt.cleanupErr) {
+					t.Error("cleanup error not preserved")
+				}
+			}
+
+			if tt.runErr == nil &&
+				tt.cleanupErr == nil &&
+				err != nil {
+				t.Errorf("unexpected error: %v", err)
+			}
+
+			wantCalls := 0
+			if tt.wantCleanup {
+				wantCalls = 1
+			}
+
+			if cleanupCalls != wantCalls {
+				t.Errorf(
+					"cleanup calls = %d, want %d",
+					cleanupCalls,
+					wantCalls,
+				)
+			}
+
+			if tt.wantEvent == "" && output.Len() != 0 {
+				t.Error("unexpected final lifecycle event")
+			}
+
+			for _, detail := range []string{
+				operationErr.Error(),
+				cleanupErr.Error(),
+			} {
+				if strings.Contains(
+					output.String(),
+					detail,
+				) {
+					t.Error("sensitive error detail logged")
+				}
+			}
+		})
+	}
+}
