@@ -859,3 +859,9 @@ the complete initialization sequence.
 
 Do not weaken existing network controls to resolve
 connectivity failures.
+
+## Project Transition Acceptance
+
+The qualification of the canonical hyperv-connect project
+structure is recorded in the
+[project transition acceptance record](PROJECT-TRANSITION.md).

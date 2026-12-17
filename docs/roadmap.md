@@ -75,8 +75,8 @@ implementation, qualification, or explicit disposition.
 - [x] Qualify local vulnerability verification.
 - [x] Qualify the Nix guest integration checks.
 - [x] Qualify local documentation infrastructure.
-- [ ] Complete project documentation.
-- [ ] Complete transitioned Windows build acceptance.
+- [x] Complete project documentation.
+- [x] Complete transitioned Windows build acceptance.
 - [ ] Complete native Hyper-V TCP and UDP acceptance.
 - [ ] Validate runtime shutdown and recovery.
 - [ ] Record sanitized acceptance evidence.
