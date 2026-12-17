@@ -22,3 +22,26 @@
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Experiment build artifacts
+/experiments/**/dist/
+
+# Controlled connectivity local configuration and evidence
+/experiments/controlled-connectivity/config.yaml
+/experiments/controlled-connectivity/config.local.yaml
+/experiments/controlled-connectivity/*.log
+/experiments/controlled-connectivity/*.tap
+
+# Canonical host configuration and runtime evidence
+/config.yaml
+/config.yml
+/config.*.yaml
+/config.*.yml
+!/config.example.yaml
+!/config.example.yml
+/*.log
+/*.tap
+/*.exe
+
+# Retained local research workspace
+/experiments/controlled-connectivity/

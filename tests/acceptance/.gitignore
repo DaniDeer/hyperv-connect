@@ -1,0 +1,7 @@
+*.tap
+*.log
+*.json
+*.local.yaml
+*.local.ps1
+*.local.env
+reports/

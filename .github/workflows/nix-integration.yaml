@@ -1,0 +1,99 @@
+name: Nix Integration
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nix-integration:
+    name: Nix Integration Validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      - name: Show environment
+        run: |
+          nix --version
+          uname -m
+
+      - name: Verify Nix formatting
+        run: |
+          nix develop --no-update-lock-file \
+            --command bash -euo pipefail -c '
+              git ls-files -z -- "*.nix" |
+                xargs -0 nixfmt --check
+            '
+
+      - name: Evaluate flake outputs
+        run: |
+          nix flake check \
+            --all-systems \
+            --no-build \
+            --no-update-lock-file \
+            --show-trace
+
+      - name: Validate guest network module
+        run: |
+          nix build \
+            .#checks.x86_64-linux.guest-network-evaluation \
+            --no-update-lock-file \
+            --out-link result-guest-network-evaluation \
+            -L
+
+          cat result-guest-network-evaluation/report.txt
+
+      - name: Build guest forwarder
+        run: |
+          nix build \
+            .#packages.x86_64-linux.gvforwarder \
+            --no-update-lock-file \
+            --out-link result-gvforwarder \
+            -L
+
+          test -x result-gvforwarder/bin/gvforwarder
+
+          sha256sum result-gvforwarder/bin/gvforwarder
+
+      - name: Validate guest forwarder CLI
+        run: |
+          nix build \
+            .#checks.x86_64-linux.guest-forwarder-cli \
+            --no-update-lock-file \
+            --out-link result-guest-forwarder-cli \
+            -L
+
+          cat result-guest-forwarder-cli/report.txt
+
+      - name: Validate TAP readiness helper
+        run: |
+          nix build \
+            .#checks.x86_64-linux.tap-readiness \
+            --no-update-lock-file \
+            --out-link result-tap-readiness-tests \
+            -L
+
+          cat result-tap-readiness-tests/report.txt
+
+      - name: Validate managed guest service
+        run: |
+          nix build \
+            .#checks.x86_64-linux.guest-service-evaluation \
+            --no-update-lock-file \
+            --out-link result-guest-service-evaluation \
+            -L
+
+          cat result-guest-service-evaluation/report.txt
+
+      - name: Verify unchanged flake lock
+        run: git diff --exit-code -- flake.lock

@@ -2,20 +2,131 @@
 
 ## Project
 
-hyperv-connect is a lightweight connector for Windows hosts
-and Hyper-V Linux guests.
+hyperv-connect is a lightweight networking and integration
+connector for Windows hosts and Hyper-V Linux guests.
+
+Its primary objective is transparent, reliable connectivity
+for standard Linux applications and developer workloads.
+
+Projects such as VPNKit, wsl-vpnkit, and Px provide useful
+functional and architectural references. Their implementations
+are not necessarily direct dependencies or architecture choices.
 
 Prioritize application transparency, simplicity, reliability,
-and minimal dependencies.
+maintainability, secure defaults, and minimal dependencies.
+
+The connector should provide user-configurable connectivity
+rather than impose a fixed network access model.
+
+Support restrictive network policies as well as explicitly
+configured permissive profiles.
+
+The connector is not an enterprise firewall, VPN replacement,
+network security platform, or centralized policy enforcement
+system.
+
+Existing operating system, network, VPN, proxy, and
+organizational security controls remain authoritative.
+
+The core implementation must remain independent of individual
+Linux distributions and application frameworks.
+
+NixOS represents an initial integration use case, not a
+restriction of the overall project architecture.
+
+## Development Scope
+
+The initial networking research has established the
+selected implementation foundation.
+
+Continue development through focused, independently
+qualified project milestones.
+
+Prioritize completion and qualification of the
+single-VM implementation before concurrent multi-VM
+development.
+
+Preserve scalability by design, including independent
+runtime ownership, bounded resources, and explicit
+telemetry dependencies.
+
+Do not treat milestone sequencing as removal of
+existing product requirements.
+
+Authorized internal enterprise connectivity remains
+a core integration requirement alongside proxy-based
+application access.
+
+## Project Documentation
+
+Use the following documents as the primary sources of
+project context:
+
+| Document | Responsibility |
+| --- | --- |
+| `README.md` | Project overview and current status |
+| `docs/requirements.md` | Functional and non-functional requirements |
+| `docs/architecture.md` | Architecture and design principles |
+| `docs/evaluation.md` | Historical research and validation evidence |
+| `docs/roadmap.md` | Development priorities and progress |
+| `docs/adr/` | Architecture decisions |
+| `tests/acceptance/README.md` | Native acceptance procedures |
+| `tests/acceptance/COMPATIBILITY.md` | Compatibility and qualification evidence |
+| `tests/acceptance/APPLICATION-COMPATIBILITY.md` | Application compatibility evidence |
+| `.github/CI-CACHE.md` | CI cache policy and qualification |
+
+Review the relevant documentation before introducing
+architectural or behavioral changes.
+
+Do not treat experimental implementations as established
+production architecture.
 
 ## Architecture
 
 - Evaluate existing solutions before implementing custom components.
 - Prefer native operating system capabilities.
+- Reuse established networking components.
 - Avoid custom kernel drivers and network stacks.
+- Prefer generic transport mechanisms over application-specific
+  protocol implementations.
 - Keep host and guest integration modular.
+- Separate network transport from access policy.
+- Separate core networking from distribution integration.
+- Preserve independent virtual machine lifecycles.
 - Preserve standalone Linux guest operation.
+- Support reproducible builds and declarative configuration.
+- Evaluate candidates against the documented requirements.
 - Document significant architectural decisions in `docs/adr/`.
+
+Do not select an architecture solely because an experimental
+implementation already exists.
+
+## Technology Evaluation
+
+- Prioritize feasibility validation before production hardening.
+- Define explicit objectives and acceptance criteria for experiments.
+- Prefer small, focused, reproducible experiments.
+- Distinguish component tests from integrated runtime validation.
+- Avoid repeating completed validation without technical justification.
+- Do not extrapolate TCP validation results to UDP or other protocols.
+- Validate protocol-specific behavior independently.
+- Record observed results, failures, and remaining limitations.
+- Do not mark requirements as validated without supporting evidence.
+- Do not present individual timing observations as benchmarks.
+- Do not introduce production guarantees based on experimental limits.
+- Prioritize representative developer workloads over artificial
+  test scenarios once basic component feasibility is established.
+- Distinguish implemented components from active runtime capabilities.
+- Do not infer application compatibility from transport support alone.
+- Reuse established regression tests instead of repeatedly
+  rebuilding equivalent validation infrastructure.
+- Preserve compatibility baselines for operating system and
+  dependency updates.
+- Prefer focused application acceptance over unnecessary
+  experimental infrastructure.
+
+When a fundamental feasibility requirement cannot be satisfied,
+reassess the architecture before investing in further implementation.
 
 ## Development
 
@@ -26,24 +137,148 @@ and minimal dependencies.
 - Use idiomatic Go and explicit error handling.
 - Avoid unnecessary abstractions and premature optimization.
 - Do not update dependencies without explicit justification.
+- Preserve reproducible builds.
+- Prefer upstream contributions over permanent dependency forks.
+- Document the purpose and limitations of dependency patches.
+- Keep experimental and production implementations clearly separated.
+
+## Lifecycle and Resource Management
+
+- Define explicit resource ownership.
+- Use context propagation for cancellation.
+- Bound connection, flow, and runtime resources.
+- Coordinate concurrent operations and resource cleanup.
+- Preserve protocol-specific transport semantics.
+- Do not treat UDP datagrams as TCP byte streams.
+- Prevent runtime reuse following incomplete cleanup.
+- Do not assume that context cancellation terminates blocking
+  operations that do not observe the context.
+- Validate failure paths as well as successful execution paths.
 
 ## Quality
 
 - Format and lint all changed code.
 - Add tests for new behavior and bug fixes.
 - Test concurrency-sensitive code with the race detector.
-- Validate Windows and Linux builds.
-- Run applicable security and vulnerability checks.
+- Validate applicable Windows and Linux builds.
+- Run applicable static analysis and vulnerability checks.
+- Prefer deterministic tests over arbitrary timing assumptions.
+- Validate integrated behavior when component tests are insufficient.
+- Run documentation checks after documentation changes.
 - Never disable quality checks merely to make CI pass.
+- Report validation failures and untested behavior explicitly.
 
-## Security
+### Canonical Quality Gates
+
+Use the repository verification scripts from the
+canonical development environment.
+
+The complete quality gate is implemented by:
+
+- scripts/verify-all.sh
+
+Individual verification responsibilities are:
+
+| Script | Responsibility |
+| --- | --- |
+| verify-infrastructure.sh | Nix, shell, and workflow validation |
+| verify-formatting.sh | Go formatting and imports |
+| verify-code.sh | Builds, static analysis, and extended linting |
+| verify-tests.sh | Race-enabled regression and coverage |
+| verify-security.sh | Vulnerability verification |
+| verify-documentation.sh | Documentation and generated-site validation |
+
+Run relevant focused checks during implementation.
+
+Run the complete canonical quality gate before
+qualifying a milestone for integration.
+
+Use the pinned Go compiler with GOTOOLCHAIN set
+to local.
+
+Do not weaken lint configuration, security checks,
+or test assertions to obtain a successful result.
+
+Use narrowly scoped lint exceptions only with a
+documented technical justification.
+
+### Native Acceptance
+
+Cross-compilation does not establish native Windows
+runtime compatibility.
+
+Hosted Windows verification does not establish
+real Hyper-V connectivity.
+
+Use the canonical acceptance packaging script and
+the documented native acceptance procedures for
+relevant networking changes.
+
+Acceptance packages must originate from a clean
+committed source state.
+
+Record binary identities and sanitized test evidence.
+
+A successful partial regression suite must not
+be represented as complete native acceptance.
+
+### Observability
+
+Preserve explicit logger and telemetry ownership.
+
+Keep metric attribute cardinality bounded.
+
+Do not introduce implicit exporters, network
+listeners, or provider lifecycle dependencies.
+
+Distinguish expected flow lifecycle outcomes from
+operational failures.
+
+Do not expose sensitive configuration, credentials,
+or application payloads through diagnostics.
+
+## Security and Network Policy
 
 - Apply least privilege and secure defaults.
-- Authenticate and authorize host-guest communication.
+- Require explicit authorization of virtual machine connections.
+- Preserve independent virtual machine network state.
+- Keep network policy independent of transport implementation.
+- Support declarative, user-configurable network policies.
+- Support restrictive and explicitly permissive policy profiles.
+- Keep TCP and UDP policy evaluation independent.
+- Preserve default-deny behavior for unspecified policies.
+- Enforce configured protocol and destination rules.
 - Respect operating system and organizational security policies.
+- Do not circumvent firewall, VPN, proxy, or network segmentation controls.
 - Never commit credentials, secrets, or private configurations.
-- Never expose unrestricted forwarding or file access by default.
 - Treat external input and guest requests as untrusted.
+- Protect credentials and sensitive diagnostic information.
+- Fail closed on VM authorization failure.
+- Fail closed when runtime cleanup cannot be completed safely.
+
+Connector policies define the connectivity that hyperv-connect
+permits for a virtual machine.
+
+They do not grant access that is prohibited by the underlying
+operating system or network environment.
+
+An explicitly permissive connector policy is a supported
+configuration choice. It does not imply unrestricted network
+access or exemption from external security controls.
+
+Do not require individual destination allowlisting when a
+user-configured broader policy satisfies the intended use case.
+
+Do not introduce enterprise security platform functionality
+without an explicit project requirement.
+
+External connectivity must be evaluated using authorized
+network environments and appropriate test destinations.
+
+Distinguish successful connectivity from evidence of
+organizational policy compliance.
+
+Do not weaken existing security controls to make tests pass.
 
 ## Documentation
 
@@ -51,12 +286,56 @@ and minimal dependencies.
 - Keep documentation concise and accurate.
 - Document decisions, requirements, and non-obvious behavior.
 - Distinguish proposals from implemented and validated features.
+- Distinguish experimental limitations from production requirements.
 - Update relevant documentation when behavior changes.
+- Keep requirements, architecture, evaluation, and roadmap consistent.
+- Avoid duplicating detailed requirements across multiple documents.
+- Do not claim production readiness without supporting evidence.
+
+## Development Continuity
+
+Use `docs/roadmap.md` as the authoritative source of
+development priorities and outstanding work.
+
+Before resuming development:
+
+- Identify the current active milestone.
+- Verify the repository branch and working tree state.
+- Review the relevant requirements, architecture decisions,
+  implementation, and compatibility baseline.
+- Continue from the existing validated implementation.
+- Do not reconstruct completed experiments from scratch.
+
+At the end of a development milestone:
+
+- Record completed and outstanding tasks in the roadmap.
+- Record validation evidence and known limitations.
+- Record relevant commit and CI references.
+- Identify the next actionable development task.
+- Document deferred maintenance and technical findings.
+- Preserve historical compatibility baselines.
+- Keep local test evidence and private configurations
+  outside the public repository.
+
+Use existing project documentation rather than creating
+temporary milestone-specific planning documents.
+
+A new agent should be able to resume development using
+the repository documentation without requiring access
+to previous conversations.
+
+Do not mark a milestone as production-ready solely because
+its experimental acceptance criteria have been satisfied.
 
 ## Git Workflow
 
 - Work on focused branches.
 - Keep changes small and reviewable.
+- Preserve unrelated working tree changes.
 - Use Conventional Commits.
+- Review staged changes before committing.
 - Do not commit, push, merge, or release without explicit approval.
 - Never rewrite published history or move release tags.
+- Obtain review and successful required CI checks before merging.
+- Preserve the exact source identity of qualification evidence.
+- Treat release authorization as separate from merge authorization.

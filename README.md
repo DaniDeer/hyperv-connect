@@ -7,32 +7,128 @@ for Hyper-V Linux virtual machines.
 
 hyperv-connect aims to provide reliable connectivity between
 Windows hosts and Linux guests across different network
-environments, including VPNs.
+environments, including authorized VPN environments.
 
 The project prioritizes existing technologies and native
 operating system capabilities over custom implementations.
 
+The core architecture is intended to remain independent
+of individual Linux distributions and application frameworks.
+
 ## Goals
 
 - Transparent networking for guest applications.
+- Support for TCP, UDP, DNS, and modern application protocols.
 - Minimal implementation complexity and dependencies.
-- Support for Wi-Fi, Ethernet, and VPN environments.
+- Support for Wi-Fi, Ethernet, and authorized VPN environments.
 - Administrator-free daily operation after initial setup.
 - Support for multiple virtual machines.
+- Automatic reconnection and network recovery.
 - Optional host-guest file sharing.
 - Secure and policy-compliant connectivity.
 - Distribution-independent Linux integration.
+- Reproducible builds and declarative configuration.
+
+Detailed functional, protocol, security, and operational
+requirements are maintained in [Requirements](docs/requirements.md).
 
 ## Project Status
 
-**Early development – technology evaluation.**
+**Initial project baseline – under qualification.**
 
-The networking architecture has not yet been selected.
-No production-ready implementation is currently available.
+hyperv-connect has completed its initial networking research
+and is transitioning to a maintained project structure.
 
-Existing solutions, including native Hyper-V networking
-and gvisor-tap-vsock, will be evaluated before introducing
-custom networking components.
+The selected implementation uses Hyper-V socket transport,
+an existing userspace networking stack, persistent guest TAP
+integration, and policy-controlled native host connectivity.
+
+The current development scope focuses on secure and reliable
+single-VM connectivity.
+
+Concurrent multi-VM operation remains a future qualification
+and development milestone.
+
+No production release is currently available.
+
+### Implemented Capabilities
+
+- Native Hyper-V socket transport and VM identity validation.
+- Ethernet networking through a persistent Linux TAP interface.
+- Isolated IPv4 networking using existing gVisor components.
+- DHCP-based guest IPv4 configuration.
+- Gateway-local TCP, UDP, ICMP, and DNS services.
+- Declarative VM-to-network-policy assignments.
+- Protocol-specific destination and port policies.
+- Policy-controlled external IPv4 TCP forwarding.
+- Policy-controlled external IPv4 UDP unicast forwarding.
+- Native host address resolution through guest DNS services.
+- DNS resolution over TCP and UDP.
+- Bounded TCP and UDP flow admission.
+- UDP flow expiration and subsequent tuple recovery.
+- Managed runtime lifecycle and controlled process shutdown.
+- Automatic transport reconnection.
+- Declarative NixOS guest integration.
+- Reproducible guest forwarder packaging.
+- Structured forwarding audit events and local metric snapshots.
+- OpenTelemetry-based metrics and tracing instrumentation.
+
+External forwarding requires explicit activation and remains
+subject to the configured network policy.
+
+### Qualification Status
+
+Native Hyper-V research acceptance has demonstrated:
+
+- Authorized external TCP and UDP connectivity.
+- Protocol-specific policy enforcement.
+- UDP datagram transfer and accounting.
+- UDP idle expiration and tuple recovery.
+- TCP regression compatibility.
+- Local observability and runtime shutdown evidence.
+
+These results apply to the qualified research checkpoint.
+
+The transitioned implementation requires its own final native
+Windows and Hyper-V acceptance before establishing the
+initial project baseline.
+
+### Current Development Priorities
+
+- Complete the project transition and baseline qualification.
+- Integrate the released go-logx logging library.
+- Complete declarative enterprise DNS integration.
+- Qualify managed host and guest runtime operation.
+- Integrate hyperv-connect into the NixOS Developer Platform.
+
+### Remaining Scope
+
+Additional implementation or qualification is required for:
+
+- Concurrent multi-VM operation and isolation.
+- IPv6 forwarding.
+- Broader DNS protocol support.
+- QUIC and HTTP/3 compatibility.
+- Container and development workload compatibility.
+- Sustained throughput and resource consumption.
+- Recovery across network and VPN changes.
+- Production deployment and release qualification.
+
+Historical research remains available in the
+[archived experiments](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/README.md),
+[technology evaluation](docs/evaluation.md), and
+[compatibility baseline](tests/acceptance/COMPATIBILITY.md).
+
+## Design Principles
+
+- Evaluate before implementing.
+- Prefer native operating system capabilities.
+- Reuse established networking components.
+- Minimize implementation complexity and dependencies.
+- Avoid custom kernel drivers and network stacks.
+- Prefer generic transport mechanisms.
+- Use secure defaults and least privilege.
+- Respect existing host and organizational security policies.
 
 ## Development
 
@@ -47,13 +143,26 @@ Alternatively, use Nix directly:
 nix develop
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
+Run the canonical quality gates from the repository root:
+
+```sh
+nix develop --no-update-lock-file --command ./scripts/verify-all.sh
+```
+
+Native Hyper-V acceptance requires a suitable Windows host
+and Linux guest.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines
+and the [acceptance runbook](tests/acceptance/README.md)
+for native integration validation.
 
 ## Documentation
 
+- [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Technology Evaluation](docs/evaluation.md)
 - [Roadmap](docs/roadmap.md)
+- [Architecture Decision Records](docs/adr/README.md)
 
 ## License
 

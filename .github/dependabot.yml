@@ -1,14 +1,32 @@
 version: 2
-
 updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "06:00"
+      timezone: Etc/UTC
+    groups:
+      non-breaking-go:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    open-pull-requests-limit: 5
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+      day: tuesday
+      time: "06:00"
+      timezone: Etc/UTC
     groups:
-      github-actions:
+      non-breaking-actions:
         patterns:
           - "*"
-    commit-message:
-      prefix: "ci"
+        update-types:
+          - minor
+          - patch
+    open-pull-requests-limit: 5

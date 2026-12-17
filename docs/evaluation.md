@@ -1,5 +1,20 @@
 # Technology Evaluation
 
+## Record Status
+
+This document preserves the historical technology evaluation
+and research evidence.
+
+Descriptions of implemented functionality, limitations,
+and development priorities apply to their respective
+research stages.
+
+They do not necessarily describe the current project baseline.
+
+Refer to the [architecture](architecture.md) and
+[roadmap](roadmap.md) for current architectural contracts
+and development priorities.
+
 ## Objective
 
 Identify the simplest architecture that provides transparent
@@ -9,10 +24,10 @@ network connectivity for Hyper-V Linux guests.
 
 | Candidate | Approach | Status |
 | --- | --- | --- |
-| Native Hyper-V networking | Windows networking and NAT | Pending |
-| gvisor-tap-vsock | Go-based userspace networking | Pending |
-| wsl-vpnkit | WSL-specific integration reference | Pending |
-| Custom Go connector | Integration of existing components | Pending |
+| Native Hyper-V networking | Windows networking and NAT | Evaluation ongoing |
+| gvisor-tap-vsock | Go-based userspace networking | Partially validated |
+| wsl-vpnkit | WSL-specific integration reference | Reviewed |
+| Custom Go connector | Integration of existing components | Experimental validation ongoing |
 
 ### References
 
@@ -44,7 +59,1636 @@ network connectivity for Hyper-V Linux guests.
 
 ## Results
 
-No candidates have been formally evaluated yet.
+### gvisor-tap-vsock
+
+Source revision: `3711fba6d1383bfb3be5d600ae17ea9cd3ffd31b`
+
+Source review confirms:
+
+- Go-based userspace networking.
+- Native Windows Hyper-V socket support.
+- Linux vsock transport.
+- Configurable networking, DNS, DHCP, and port forwarding.
+- YAML configuration and network diagnostics.
+- Optional authentication for guest-facing forwarding APIs.
+
+Open questions:
+
+- VM-specific authentication and authorization.
+- Management and data-plane security boundaries.
+- Multi-VM isolation.
+- Service lifecycle integration.
+- Practical application compatibility.
+- Host network policy enforcement.
+
+Existing components should be preferred over a custom
+network stack.
+
+### wsl-vpnkit
+
+Source revision: `d51457221166a687d807edcdb02b9fc93c4aeb33`
+
+The project reuses gvisor-tap-vsock binaries and provides
+configuration, lifecycle management, and network integration.
+
+Its stdio transport relies on WSL interoperability and
+cannot be directly transferred to regular Hyper-V guests.
+
+The integration approach is a useful reference.
+
+### Native Hyper-V Socket Transport
+
+Status: Validated on 2026-12-03.
+
+A standalone Go experiment demonstrated bidirectional communication
+between a Windows Hyper-V host and a NixOS guest.
+
+Results:
+
+- Native Hyper-V socket communication.
+- Positive VM identity validation.
+- No virtual Ethernet connection required.
+- No WSL dependency.
+- No firewall, VPN configuration, or routing changes.
+
+The transport is suitable for further networking evaluation.
+
+Negative authorization was subsequently validated in the
+controlled connectivity experiment.
+
+Multi-VM isolation remains pending.
+
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/hvsock-transport/README.md)
+
+### Native TAP Networking
+
+Status: Validated on 2026-12-03.
+
+An unmodified gvforwarder v0.9.1 connected a native Linux TAP
+interface to an isolated Windows test endpoint.
+
+Results:
+
+- Native Linux network interface.
+- Bidirectional Ethernet frame transport over Hyper-V sockets.
+- Successful ARP resolution and native Linux routing.
+- Successful ICMP communication without application changes.
+- Zero packet loss across four ICMP echo requests.
+- Average round-trip time of 0.819 ms.
+
+No firewall, VPN configuration, or host routing changes were required.
+
+TCP, UDP, DNS, external connectivity, and multi-VM isolation
+remain pending.
+
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/tap-networking/README.md)
+
+### Virtual Networking
+
+Status: Validated on 2026-12-03.
+
+Existing gvisor-tap-vsock and gVisor components were successfully
+integrated into an isolated virtual network.
+
+Results:
+
+- Native Linux TAP interface with unmodified gvforwarder.
+- Successful ARP, IPv4, ICMP, TCP, and UDP communication.
+- Successful DNS resolution over UDP and TCP.
+- Native system resolver integration.
+- Transparent HTTP access using a hostname.
+- No application-specific connector configuration.
+- No external network or DNS forwarding.
+
+The experiment confirms that existing networking components
+can be selectively integrated without implementing a custom
+network stack.
+
+Automatic reconnection was subsequently validated in the
+controlled connectivity experiment.
+
+External connectivity, host network policy enforcement,
+Docker compatibility, and multi-VM isolation remain pending.
+
+[Experiment source and documentation](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/virtual-networking/README.md)
+
+### Controlled Connectivity
+
+Status: External IPv4 TCP and native host address resolution
+validated on 2026-12-05. Production suitability remains under
+evaluation.
+
+The experiment extends isolated virtual networking with
+explicit destination-based TCP policy decisions.
+
+It reuses the existing Hyper-V socket transport,
+gvforwarder, and gVisor network stack.
+
+#### Stage 1 – TCP policy auditing
+
+Results:
+
+- Exact IPv4 address and TCP port matching.
+- Default-deny behavior.
+- Validation of policy configuration.
+- Rejection of unsupported destination addresses.
+- Explicit ALLOW and DENY audit logging.
+- No external network connections.
+
+All six manual acceptance tests passed.
+
+Reference commit: `ce834a2`.
+
+#### Stage 2 – Isolated TCP policy enforcement
+
+Results:
+
+- Audit mode remains the default.
+- Local TCP test mode requires explicit activation.
+- Policy evaluation occurs before TCP endpoint creation.
+- Successful TCP connection establishment for an allowed
+  destination.
+- Successful bidirectional TCP payload transfer.
+- TCP reset for non-allowed destinations.
+- Default-deny behavior with an empty allowlist.
+- Successful HTTP, UDP, and DNS regression tests.
+- Successful internal DNS resolution over UDP and TCP.
+
+All nine manual acceptance tests passed.
+
+Reference commit: `a548029`.
+
+Automated policy tests passed with the Go race detector.
+Windows AMD64 cross-compilation succeeded.
+
+#### Stage 3a – Session lifecycle and resource management
+
+Validated on 2026-12-03.
+
+Results:
+
+- Independent session manager without additional dependencies.
+- Maximum of eight reserved TCP test sessions.
+- Rejection of a ninth concurrent connection.
+- Termination of established idle sessions after ten seconds.
+- Successful session slot reuse after termination.
+- Enforcement of a 64 KiB echo processing limit.
+- Successful audit-mode regression.
+- Automated policy and session tests with the race detector.
+
+The payload boundary tests demonstrated complete echo
+delivery for 32 KiB and 64 KiB inputs.
+
+For a 128 KiB input, the host processed 64 KiB while the
+guest received only 24420 bytes. Graceful shutdown under
+excess input remains an open evaluation point.
+
+Cancellation during endpoint creation, VM disconnection
+propagation, termination reason logging, and integrated
+data-path tests remain pending.
+
+The resource limits apply to the isolated TCP test handler.
+No external forwarding has been introduced.
+
+#### Stage 3b – Bounded graceful TCP shutdown
+
+Validated on 2026-12-03.
+
+Native TCP half-close and bounded graceful shutdown
+were validated through automated tests.
+
+The isolated gVisor echo handler was subsequently
+updated and validated in the Hyper-V test environment.
+
+Results:
+
+- Complete echo delivery for 32 KiB and 64 KiB inputs.
+- Complete delivery of the permitted 64 KiB echo
+  for a 128 KiB input.
+- Previous incomplete delivery of 24420 bytes
+  resolved for the tested 128 KiB case.
+- Existing session capacity and deadlines preserved.
+- Successful policy, HTTP, UDP, and DNS regressions.
+
+Graceful shutdown uses a bounded drain operation
+and remains subject to the overall session deadline.
+
+The configured limits are experimental and must not
+be interpreted as production networking requirements.
+
+Arbitrary excess input and clients without half-close
+remain lifecycle considerations.
+
+External forwarding remains disabled.
+
+#### Stage 3c – Native TCP transport evaluation
+
+Validated on 2026-12-03 using isolated loopback tests.
+
+Native TCP supports concurrent bidirectional transfer,
+half-close, and cancellation through connection closure.
+
+Byte-exact delivery of 1 MiB in each direction was
+confirmed with the Go race detector enabled.
+
+These results establish native TCP transport capabilities.
+
+Subsequent isolated loopback tests validated:
+
+- Independent transport lifecycle and session cleanup.
+- Buffered request and response relay between TCP connections.
+- Byte-exact delivery of 1 MiB requests and responses.
+- TCP half-close propagation.
+- Incremental processing of an 8 MiB data stream.
+- Fixed 32 KiB application-level processing buffer.
+
+Integrated full-duplex relay streaming and host-side relay
+integration were subsequently validated in Stage 5.
+
+Cancellation under blocked relay load remains pending.
+
+External forwarding remains disabled.
+
+#### Stage 4a – Negative VM authorization
+
+Validated on 2026-12-03.
+
+The host rejected five connection attempts when configured
+with a VM identity different from the connecting guest.
+
+Restoring the authorized VM identity restored the Ethernet
+transport and internal HTTP connectivity.
+
+This validates identity-based connection rejection for the
+tested VM. Concurrent multi-VM isolation remains unvalidated.
+
+#### Stage 4b – Automatic reconnection and TAP persistence
+
+Validated on 2026-12-03.
+
+The original gvforwarder v0.9.1 automatically reconnected
+after a host process restart but cleared TAP persistence.
+
+Closing the TAP descriptor removed the interface and its
+network configuration, requiring manual recovery.
+
+A minimal upstream patch introduces an optional `-persist`
+flag while preserving the original default behavior.
+
+Results:
+
+- Persistent TAP interface retained during transport loss.
+- IPv4 configuration retained during transport loss.
+- Automatic VM reauthorization and transport reconnection.
+- Automatic restoration of internal HTTP connectivity.
+- No guest connector restart or manual reconfiguration.
+- Successful Nix package build from hash-pinned sources.
+- Successful runtime acceptance of the Nix-built binary.
+
+The patched connector was validated using both a manual
+Go build and the Nix package.
+
+The result establishes automatic recovery after a host
+process restart in the isolated test environment.
+
+Operating system restarts, declarative guest configuration,
+network changes, and production service integration remain
+pending.
+
+External forwarding remains disabled.
+
+#### Stage 5 – Integrated bidirectional TCP streaming relay
+
+Validated on 2026-12-03.
+
+A reusable bidirectional streaming relay was implemented
+using the Go standard library.
+
+The relay uses a connection interface supporting native
+TCP connections and gVisor TCP connections.
+
+The existing destination policy and independent session
+manager were retained.
+
+Automated native loopback validation demonstrated:
+
+- Simultaneous bidirectional transfers of 8 MiB per direction.
+- Incremental delivery before sender completion.
+- Fixed 32 KiB copy buffers per transfer direction.
+- SHA256 payload integrity.
+- TCP half-close propagation.
+- Context-based cancellation.
+- Connection cleanup before session release.
+- Successful session capacity recovery.
+
+All internal package tests passed with the Go race detector.
+
+Reference commit for the native streaming relay: `a93cbfa`.
+
+The relay was subsequently integrated into the existing
+gVisor TCP data path and validated under Hyper-V.
+
+The integrated data path connects a native Linux application
+through the existing TAP interface, Hyper-V socket transport,
+gVisor TCP endpoint, and streaming relay to a dedicated
+native Windows TCP loopback test service.
+
+Runtime acceptance results:
+
+| Test | Result |
+| --- | --- |
+| Initial integrated TCP transfer | PASS |
+| 32 KiB payload integrity | PASS |
+| 64 KiB payload integrity | PASS |
+| 128 KiB payload integrity | PASS |
+| 1 MiB payload integrity | PASS |
+| 8 MiB payload integrity | PASS |
+| Default-deny policy | PASS |
+| HTTP service regression | PASS |
+| UDP service regression | PASS |
+| DNS over UDP regression | PASS |
+| DNS over TCP regression | PASS |
+| Relay session recovery | PASS |
+
+All twelve runtime acceptance tests passed.
+
+The five payload validation sessions returned byte-identical
+data and terminated without errors.
+
+Host-side transfer counters matched the transmitted and
+received payload sizes.
+
+The maximum validated payload of 8 MiB exceeds the previous
+bounded echo processing limit by a factor of 128.
+
+The relay uses 64 KiB of explicit copy buffers per session,
+independent of the transferred payload size.
+
+The existing eight-session capacity and ten-second session
+deadline were retained.
+
+Automatic guest transport reconnection was confirmed
+without restarting the guest connector.
+
+The experiment retains the existing audit mode and bounded
+echo mode. The local streaming relay mode requires explicit
+activation.
+
+The native test service binds exclusively to an automatically
+allocated IPv4 loopback port.
+
+The local relay mode accepts only the virtual destination
+`192.168.127.1:9443`, subject to the existing destination
+policy.
+
+The guest cannot select the native connection target.
+
+The Windows AMD64 host build succeeded, and binary integrity
+was verified using SHA256 after transfer to the host.
+
+These results validate the feasibility of integrating a
+native host-side TCP relay with the existing gVisor network
+stack without implementing a custom network stack.
+
+External forwarding remains disabled.
+
+#### Stage 6 – VM network runtime lifecycle
+
+Validated on 2026-12-03.
+
+The host networking implementation was restructured to
+associate an independent network runtime with each
+authorized VM transport connection.
+
+Each runtime owns its network stack, TAP switch, internal
+services, session manager, and transport context.
+
+TCP sessions derive their contexts from the runtime context.
+
+An independent lifecycle package coordinates handler
+admission, cancellation, and resource cleanup.
+
+Automated validation demonstrated:
+
+- Runtime context cancellation propagation.
+- Admission rejection during shutdown.
+- Explicit handler release before shutdown completion.
+- Concurrent handler admission and shutdown.
+- Independent runtime state after reconnection.
+- Parent context cancellation.
+
+All internal package tests passed with the Go race detector.
+
+The Windows AMD64 host build completed successfully.
+
+Runtime validation covered three consecutive authorized
+VM transport connections within the same host process.
+
+Results:
+
+- Successful runtime and internal service initialization.
+- Existing ten-second TCP session timeout retained.
+- Controlled shutdown without active TCP handlers.
+- Independent network runtime initialization after reconnect.
+- Persistent guest TAP configuration retained.
+- HTTP and TCP relay connectivity restored.
+- Cancellation of an active TCP relay session following
+  VM transport disconnection.
+- Successful handler and registered service worker cleanup.
+- Successful gVisor stack destruction.
+- Successful reconnection following active session cancellation.
+- No Windows host process restart required.
+
+The active relay session was canceled approximately three
+seconds after establishment, before the existing ten-second
+session deadline.
+
+The runtime reported one active handler at shutdown and
+the relay reported context cancellation.
+
+All shutdown completion messages were recorded within the
+same second as the transport disconnection.
+
+The subsequent runtime successfully processed a new TCP
+relay session without inheriting the previous runtime's
+active session state.
+
+The experimental runtime shutdown budget is 15 seconds.
+
+A failed shutdown prevents the host from accepting another
+transport connection by terminating the host process.
+
+The results establish controlled runtime recovery for the
+tested established TCP relay session.
+
+Cancellation of multiple simultaneous sessions, blocked
+endpoint creation, late-starting forwarder handlers, blocked
+writes, and explicit shutdown failure handling remain open
+evaluation points.
+
+External forwarding remains disabled.
+
+#### Stage 7 – Runtime lifecycle hardening
+
+Validated on 2026-12-03.
+
+The existing runtime lifecycle was extended with
+synchronized relay connection closure, concurrent session
+cancellation tests, an ordered shutdown coordinator, and
+controlled host process termination.
+
+Automated validation covered:
+
+- Cancellation during blocked relay reads and writes.
+- Context deadline expiration.
+- Transfer and half-close failure handling.
+- Exactly-once relay-owned connection closure.
+- Concurrent cancellation of eight relay sessions.
+- Session capacity enforcement and complete release.
+- Independent runtime admission.
+- Ordered shutdown execution.
+- Shutdown error propagation.
+- Blocked cleanup operation handling.
+- Shutdown deadline enforcement.
+
+The six relay termination tests passed 20 repeated runs.
+
+The concurrent runtime cancellation test passed 50
+repeated runs.
+
+The five shutdown coordinator tests passed 20 repeated runs.
+
+All tests were executed with the Go race detector enabled.
+
+Windows host static analysis and compilation completed
+successfully.
+
+Integrated Hyper-V acceptance demonstrated:
+
+- Eight concurrent TCP relay sessions.
+- Rejection of an additional session at capacity.
+- Cancellation of all eight sessions following guest
+  transport disconnection.
+- Completion of all five ordered runtime shutdown steps.
+- Complete runtime handler release.
+- Independent runtime recovery without restarting
+  the Windows host.
+- Controlled host termination with four active TCP sessions.
+- Controlled host termination while waiting for a VM.
+- Successful process exit with exit code zero in both
+  controlled host shutdown scenarios.
+
+All 12 integrated acceptance criteria passed.
+
+The guest disconnect scenario recorded a runtime shutdown
+duration of 4.0202 milliseconds with eight active handlers
+at shutdown entry.
+
+The controlled host interrupt scenario recorded a runtime
+shutdown duration of 737.2 microseconds after four active
+relay sessions had already been canceled.
+
+Both scenarios completed with zero remaining active
+runtime handlers.
+
+These measurements are individual observations and do not
+establish general performance guarantees.
+
+The pinned gVisor implementation retains two identified
+lifecycle limitations:
+
+- Asynchronous forwarder handler startup without
+  synchronous runtime admission.
+- TCP endpoint creation without direct context cancellation.
+
+No additional gVisor dependency patch was introduced.
+
+Component-level shutdown failure handling was validated
+through automated fault injection.
+
+Actual host termination following a deliberately blocked
+gVisor shutdown remains unvalidated.
+
+Integrated blocked-write cancellation and complete service
+shutdown error propagation also remain open.
+
+Controlled host shutdown currently covers Ctrl+C handling,
+not Windows Service Control or forced process termination.
+
+External forwarding remains disabled.
+
+#### Stage 8 – Authorized external connectivity
+
+Validated on 2026-12-05.
+
+The controlled connectivity experiment extends the existing
+gVisor networking data path with a generic IPv4 TCP gateway,
+native host address resolution, automatic guest network
+configuration, and declarative VM network policies.
+
+##### Implementation
+
+The external TCP data path reuses the existing Hyper-V socket
+transport, Ethernet switch, gVisor network stack, runtime
+lifecycle, session manager, and bidirectional streaming relay.
+
+Native host TCP connections are established through an
+independent transport implementation.
+
+The destination policy is evaluated before endpoint creation
+and again before the native external connection is established.
+
+The generic IPv4 gateway supports multiple destination
+addresses without registering an individual virtual network
+address for each permitted target.
+
+External forwarding requires explicit activation.
+
+The default mode remains policy auditing without external
+TCP forwarding.
+
+##### Declarative configuration
+
+The configuration supports:
+
+- Explicitly authorized virtual machine identifiers.
+- Named network policy profiles.
+- VM-to-policy assignments.
+- Independent TCP and UDP policies.
+- IPv4 address and CIDR destination matching.
+- Single ports and inclusive port ranges.
+- Explicit allow and deny rules.
+- Deny precedence and implicit default-deny behavior.
+- Per-profile native host DNS resolution settings.
+
+Configuration loading rejects unknown fields, unsupported
+configuration versions, invalid rules, duplicate virtual
+machine identifiers, and unknown policy assignments.
+
+UDP policy evaluation is implemented and tested independently.
+External UDP forwarding is not integrated into the runtime.
+
+##### Native host address resolution
+
+The DNS service uses the native host resolver for supported
+address lookups.
+
+The implementation supports:
+
+- Local gateway address records.
+- Native IPv4 and IPv6 address lookup interfaces.
+- DNS requests over UDP and TCP.
+- Bounded concurrent resolver requests.
+- Lookup deadlines and runtime context cancellation.
+- UDP response truncation and EDNS0 buffer limits.
+
+Positive native IPv4 resolution was validated in the real
+Hyper-V environment.
+
+IPv6 address lookup behavior was validated with an injected
+resolver, but positive native AAAA resolution remains
+unvalidated in the real host environment.
+
+The implementation is an address-resolution gateway rather
+than a general-purpose DNS forwarding server.
+
+##### Regression validation
+
+All nine internal Go packages passed with the race detector
+enabled.
+
+Windows AMD64 cross-compilation and Windows integration
+tests completed successfully.
+
+Integration tests validated Ethernet frame transport,
+generic IPv4 gateway forwarding, destination policy
+enforcement, extended TCP sessions, bidirectional transfer,
+and runtime cleanup.
+
+A GitHub Actions regression workflow was implemented.
+Its first execution remains pending.
+
+##### Real Hyper-V acceptance
+
+The final acceptance run used a Windows 11 host and a
+NixOS 26.05 guest.
+
+| Test area | Result |
+| --- | --- |
+| Host regression | 5 passed, 0 failed, 2 skipped |
+| Guest network and service acceptance | 12 passed, 0 failed, 0 skipped |
+| Transport recovery | 3 passed, 0 failed, 0 skipped |
+| Host controlled shutdown | 21 passed, 0 failed, 3 skipped |
+
+The external TCP acceptance verified successful communication
+with an authorized HTTP endpoint and rejection of a destination
+outside the configured policy.
+
+Native host DNS resolution was validated over both guest DNS
+transport protocols and through the guest system resolver.
+
+Host-side relay counters confirmed bidirectional transfer
+without relay or context errors.
+
+An invalid zero-value VM identifier was rejected during
+transport recovery.
+
+##### Runtime recovery and shutdown
+
+The guest connector was deliberately stopped and restarted
+while the Windows host remained running.
+
+The host destroyed the previous network runtime and
+initialized an independent replacement runtime.
+
+The observed guest connectivity recovery interval was
+21 seconds, including manual connector restart.
+
+This observation does not establish an automatic
+reconnection latency or performance guarantee.
+
+Controlled Windows host shutdown completed all five
+ordered runtime cleanup steps and reported zero remaining
+active handlers.
+
+Complete shutdown evidence was captured using direct
+stdout and stderr redirection.
+
+##### Acceptance infrastructure
+
+Reusable host, guest, and recovery scripts record
+machine-readable TAP results.
+
+The scripts were validated in the real Hyper-V environment
+after correcting issues in PowerShell parameter syntax,
+DNS output parsing, and curl error interpretation.
+
+A PowerShell logging pipeline initially omitted final
+shutdown messages. Direct file redirection captured the
+complete shutdown sequence.
+
+No Go runtime changes were required to resolve these
+acceptance tooling issues.
+
+The validated operating systems, dependencies, and binary
+identities are recorded in the
+[compatibility baseline](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/controlled-connectivity/tests/acceptance/COMPATIBILITY.md).
+
+##### Evaluation boundaries
+
+The results demonstrate authorized external IPv4 TCP
+connectivity and native host address resolution within
+the tested environment.
+
+They do not demonstrate external UDP forwarding, IPv6
+packet forwarding, concurrent multi-VM operation, general
+application compatibility, or organizational policy compliance.
+
+The architecture remains experimental.
+
+#### Stage 9 – Real-world application compatibility
+
+Stage 9 evaluated representative developer workflows
+using the previously accepted controlled connectivity
+implementation in a real Hyper-V environment.
+
+##### Runtime startup
+
+Reusable Windows host and Linux guest startup scripts
+were implemented and validated.
+
+The scripts provide a repeatable experimental startup
+workflow, including persistent TAP preparation, native
+DHCP configuration, runtime readiness checks, duplicate
+startup prevention, and controlled shutdown.
+
+Twelve practical startup acceptance checks passed
+within the defined validation scope.
+
+Managed service operation and additional lifecycle
+failure scenarios remain subject to Stage 10 evaluation.
+
+##### Application connectivity
+
+The generic TCP forwarding implementation successfully
+supported an existing authorized authentication proxy,
+HTTP, HTTPS CONNECT, TLS 1.3, and HTTP/2.
+
+Git repository discovery and cloning, Nix package
+provisioning, Go module retrieval, and container registry
+access completed successfully.
+
+No application-specific networking code was required.
+
+##### Reproducible development workflows
+
+The hyperv-connect repository was cloned inside the guest.
+
+Its pinned Nix development environment provided the
+required Go 1.26.11 toolchain.
+
+Go module retrieval and integrity verification completed
+successfully, followed by successful execution of all
+nine internal Go test packages.
+
+This demonstrated a complete representative developer
+workflow inside the evaluated NixOS guest.
+
+##### Container registry compatibility
+
+Skopeo successfully retrieved public container registry
+metadata and downloaded an image into a local OCI layout.
+
+The retrieved image layer matched the previously
+inspected registry metadata.
+
+This validates container image distribution workflows,
+not running container network connectivity.
+
+##### Guest integration findings
+
+The application evaluation identified several guest
+operating system integration requirements:
+
+- System-wide application proxy configuration.
+- Explicit Nix daemon proxy environment.
+- Declarative activation of Nix experimental features.
+- Local Nix build capability.
+- Repository-pinned development toolchains.
+- Explicit container image trust configuration.
+- Managed service dependencies and readiness.
+
+These requirements belong to declarative platform
+integration rather than application-specific
+networking implementations.
+
+##### Evaluation result
+
+The existing generic TCP data path successfully
+supported all selected application acceptance scenarios.
+
+Stage 9 is complete within its defined experimental
+scope.
+
+The next evaluation priority is declarative guest
+platform integration, managed lifecycle operation,
+and automatic connection recovery.
+
+#### Stage 10.1 – Declarative guest networking
+
+Validated on 2026-12-06 using a Windows 11 host and a
+NixOS 26.05 developer workstation.
+
+Reference commit: `8568644`.
+
+##### Declarative integration
+
+The guest networking module integrates the packaged
+gvforwarder with native systemd-networkd configuration.
+
+The operating system manages the persistent TAP interface,
+MAC address, MTU, DHCP client, routing, and DNS integration.
+
+The guest forwarder is responsible for Ethernet transport
+rather than operating system network configuration.
+
+The integration does not require imperative TAP preparation,
+manual IP configuration, or an additional DHCP client.
+
+##### Offline deployment acceptance
+
+The networking module was integrated into a downstream
+NixOS developer platform and deployed to an existing
+development workstation.
+
+The deployment used the existing signed incremental
+offline update mechanism.
+
+Results:
+
+- Successful baseline and target closure validation.
+- 1305 store paths in both system closures.
+- 49 new store paths in the incremental update.
+- Compressed incremental archive size of 4150244 bytes.
+- Successful deployment signature verification.
+- Successful offline registration of a new system generation.
+- Successful boot into the updated system.
+- Previous system generation retained.
+
+The existing offline deployment implementation did not
+require modifications for this integration.
+
+The acceptance environment was an existing development
+workstation rather than a fresh independently enrolled
+installation.
+
+##### Declarative network initialization
+
+The updated guest successfully initialized its network
+configuration before starting the guest forwarder.
+
+Results:
+
+- Automatic creation of the persistent TAP interface.
+- Correct interface ownership, MAC address, and MTU.
+- Interface administratively enabled without carrier.
+- No dependency on an established transport connection.
+- No requirement for the TAP interface to be online during boot.
+- Successful startup of systemd-networkd and systemd-resolved.
+- Successful startup of the existing authentication proxy.
+- Availability of the packaged guest forwarder.
+
+No manual network configuration was required after boot.
+
+##### Runtime connectivity
+
+The guest forwarder was started manually using the
+declaratively provisioned TAP interface.
+
+Runtime acceptance demonstrated:
+
+| Test | Result |
+| --- | --- |
+| Authorized VM transport connection | PASS |
+| Persistent TAP attachment | PASS |
+| Automatic carrier detection | PASS |
+| Native DHCP address acquisition | PASS |
+| Automatic default route configuration | PASS |
+| Configured DHCP route metric | PASS |
+| Automatic DNS server configuration | PASS |
+| Native gateway HTTP connectivity | PASS |
+| Local gateway DNS resolution | PASS |
+| Declarative application proxy environment | PASS |
+| Declarative Nix daemon proxy environment | PASS |
+| Authorized external HTTP connectivity | PASS |
+| HTTPS CONNECT and TLS verification | PASS |
+| Nix binary cache substitution | PASS |
+| Downloaded package execution | PASS |
+
+The Nix package acceptance used a previously absent
+package from a pinned Nixpkgs revision.
+
+Local builds were disabled for the acceptance command.
+The downloaded store path was successfully validated
+and the package executed.
+
+Host audit logs confirmed authorized external TCP
+connections and successful relay completion.
+
+No host policy changes, temporary proxy environment
+overrides, or guest service restarts were required.
+
+##### Declarative network lifecycle
+
+The guest forwarder was deliberately stopped while the
+Windows host connector remained active.
+
+systemd-networkd automatically detected carrier loss and
+removed the DHCP address and associated routes.
+
+systemd-resolved removed the DHCP-provided DNS server
+and DNS default route.
+
+The persistent TAP interface retained its interface index,
+MAC address, MTU, and administrative state.
+
+The authentication proxy remained active with the same
+process identifier and zero service restarts.
+
+After manually restarting the guest forwarder:
+
+- The host authorized the replacement transport connection.
+- The existing TAP interface regained carrier.
+- Native DHCP automatically restored the IPv4 address.
+- Native routing automatically restored the default route.
+- Native DNS configuration was restored.
+- Gateway HTTP connectivity recovered.
+- HTTPS proxy connectivity recovered.
+- TLS certificate verification remained successful.
+- The authentication proxy continued without a restart.
+
+No imperative network recovery operations were required.
+
+##### Open observations
+
+An initial connection attempt reported a zero-value VM
+identifier and was rejected by the host authorization policy.
+
+The guest forwarder automatically retried and established
+an authorized connection.
+
+The cause of the initial zero-value identifier remains
+unresolved. Authorization requirements were not relaxed.
+
+Local gateway DNS resolution succeeded, but the tested
+external hostname did not return the requested address
+records through the native host resolver.
+
+External HTTP and HTTPS connectivity through the
+authorized authentication proxy remained functional.
+
+This does not establish general external DNS availability.
+
+##### Evaluation result
+
+Stage 10.1 is complete within its defined declarative
+guest networking acceptance scope.
+
+Native operating system components successfully manage
+network provisioning, DHCP, routing, DNS configuration,
+carrier loss, and network configuration recovery.
+
+The guest forwarder does not need to implement these
+operating system responsibilities.
+
+Managed forwarder startup, process supervision, recovery
+after host failure, and additional operating system
+lifecycle scenarios remain subject to Stage 10.2 and
+subsequent evaluation.
+
+Fresh workstation enrollment and execution of an actual
+system generation rollback remain unvalidated in this
+acceptance run.
+
+The results do not establish production readiness,
+general organizational policy compliance, or authorization
+for additional external destinations.
+
+#### Guest forwarder persistence hardening
+
+Validated on 2026-12-07 following completion of Stage 10.1.
+
+##### Upstream contribution
+
+The optional TAP persistence implementation was submitted
+upstream through
+[gvisor-tap-vsock PR #799](https://github.com/containers/gvisor-tap-vsock/pull/799),
+addressing
+[issue #798](https://github.com/containers/gvisor-tap-vsock/issues/798).
+
+Automated code review identified three additional stability
+issues involving dynamically allocated or truncated interface
+names.
+
+With persistence enabled, an empty interface name or an
+allocation template can cause Linux to assign a different
+interface name from the configured value.
+
+Subsequent interface lookup can fail, allowing additional
+persistent TAP interfaces to accumulate across retries.
+
+Linux interface names are limited to 15 bytes, excluding
+the terminating null byte.
+
+An overlong interface name can be truncated during TAP
+creation, causing the same interface lookup failure.
+
+All three review findings were addressed through startup
+parameter validation.
+
+| Upstream commit | Change |
+| --- | --- |
+| `902626cb` | Add optional TAP interface persistence |
+| `b1d341d7` | Reject empty interface names with persistence |
+| `fdc7d199` | Reject interface name allocation templates with persistence |
+| `b201ff9c` | Reject overlong interface names with persistence |
+
+When persistence is enabled, the forwarder now requires
+a non-empty interface name without percent characters
+and with a maximum length of 15 bytes.
+
+The length validation uses the byte length rather than
+the Unicode character count.
+
+Validation occurs before network operations and before
+entering the transport retry loop.
+
+The original behavior without persistence remains
+unchanged by the new validation.
+
+Help and version handling remain available independently
+of the persistence parameter validation.
+
+All four upstream commits include DCO sign-off.
+
+All three review corrections were published to the existing
+upstream pull request.
+
+Final upstream acceptance and merge remain pending.
+
+##### Local package synchronization
+
+All three review corrections were incorporated into the
+existing local gvforwarder v0.9.1 patch.
+
+The patch was regenerated directly from the hash-pinned
+upstream source.
+
+The regenerated patch passed exact source applicability
+validation without reported offsets.
+
+The resulting Nix package was built successfully.
+
+No changes to the upstream version, source hash, package
+definition, or locked dependencies were required.
+
+| Property | Result |
+| --- | --- |
+| Package version | `v0.9.1` |
+| Build architecture | `x86_64-linux` |
+| Patch application | PASS |
+| Package construction | PASS |
+| Source and dependency integrity | PASS |
+
+Validated package store path:
+
+```text
+/nix/store/bkwy2fv1yjkis28rc4rv7pqans1ajb3r-gvforwarder-0.9.1
+```
+
+Validated executable SHA256:
+
+```text
+cf956c8a5de59bcfe46bbb8293d7c5985afd017c077e6f6e1bd17689edbfe67d
+```
+
+This executable differs from the previously validated
+Stage 10.1 runtime binary.
+
+##### Automated CLI regression validation
+
+A reusable Nix flake check was introduced in
+`nix/tests/guest-forwarder-cli.nix`.
+
+The check validates the packaged executable rather than
+a separately constructed development binary.
+
+| Validation group | Passed | Total |
+| --- | --- | --- |
+| Executable availability | 1 | 1 |
+| Required CLI flags | 6 | 6 |
+| Invalid persistent interface names | 8 | 8 |
+| Valid 15-byte boundary cases | 2 | 2 |
+| Non-persistent compatibility | 1 | 1 |
+| Version compatibility | 4 | 4 |
+| Total | 22 | 22 |
+
+The following invalid interface names were tested with
+persistence enabled:
+
+| Interface name | Expected exit status | Result |
+| --- | --- | --- |
+| Empty string | 1 | PASS |
+| `tap%d` | 1 | PASS |
+| `tap%02d` | 1 | PASS |
+| `tap%` | 1 | PASS |
+| `%d` | 1 | PASS |
+| `abcdefghijklmnop` | 1 | PASS |
+| `abcdefghijklmnopqrstuvwxyz` | 1 | PASS |
+| `äbcdefghijklmno` | 1 | PASS |
+
+Each invalid invocation returned the expected validation
+message before reaching the command timeout.
+
+Positive boundary validation also confirmed:
+
+| Interface name | Byte length | Startup validation |
+| --- | --- | --- |
+| `abcdefghijklmno` | 15 | PASS |
+| `äbcdefghijklmn` | 15 | PASS |
+
+Both valid boundary cases passed startup validation and
+exited through the existing loopback interface check
+before transport connection or TAP creation.
+
+An overlong interface name was not rejected by the new
+length validation when persistence was disabled.
+
+Version handling also remained available with an overlong
+interface name.
+
+The positive startup checks succeeded in the local Nix
+build environment without additional sandbox configuration
+changes.
+
+The new check is registered for both supported Linux
+architectures and integrated into the existing Nix
+integration CI workflow.
+
+Local validation additionally confirmed:
+
+- All 30 existing guest network evaluation checks passed.
+- All 22 automated guest forwarder CLI checks passed.
+- Cross-architecture flake evaluation succeeded.
+- Nix formatting validation reported no errors.
+- GitHub Actions workflow validation reported no errors.
+- The flake lock remained unchanged.
+
+The combined local validation baseline contains
+52 successful automated checks.
+
+Native binary execution was validated on x86_64-linux.
+Native aarch64-linux execution remains unvalidated.
+
+##### Acceptance boundaries
+
+The new validation addresses all three reported interface
+allocation and truncation failure modes.
+
+Positive boundary validation establishes startup parameter
+acceptance rather than successful TAP creation for every
+tested interface name.
+
+It does not establish comprehensive persistent TAP
+resource lifecycle correctness for other failure scenarios.
+
+The corrected executable has not yet been practically
+validated under Hyper-V.
+
+Remote CI execution of the expanded validation workflow
+completed successfully.
+
+| Property | Result |
+| --- | --- |
+| Source revision | `d0fd10d842c457fb39f0fdea382c92ad7e92f402` |
+| GitHub Actions run | [47790486008](https://github.com/DaniDeer/hyperv-connect/actions/runs/47790486008) |
+| Workflow | Nix Integration |
+| Result | SUCCESS |
+
+The remote CI validation does not replace practical
+Hyper-V acceptance of the corrected executable.
+
+Practical acceptance of the corrected executable will
+be combined with Stage 10.2 managed guest lifecycle
+integration.
+
+The historical Stage 10.1 runtime acceptance remains
+associated with its originally tested implementation
+and executable.
+
+#### Stage 10.2 – Managed guest lifecycle
+
+Implementation and local validation completed on 2026-12-07.
+
+Integrated Hyper-V runtime acceptance remains pending.
+
+##### Managed guest integration
+
+The existing declarative NixOS module was extended with
+optional guest forwarder process management.
+
+The implementation preserves the network configuration
+responsibilities established during Stage 10.1.
+
+The managed service is disabled by default.
+
+Existing configurations retain manual forwarder operation
+unless managed operation is explicitly enabled.
+
+The following module options were introduced:
+
+| Option | Default |
+| --- | --- |
+| `forwarder.enable` | `false` |
+| `forwarder.endpoint` | `vsock://2:1024/connect` |
+| `forwarder.restartSec` | `5` |
+| `forwarder.tapReadyTimeoutSec` | `30` |
+
+Restart delay and TAP readiness timeout values are
+restricted to integers between 1 and 300 seconds.
+
+The endpoint option restricts the configured transport
+format to vsock endpoints using the connect path.
+
+Numeric context identifier and port bounds are not
+independently validated by the module.
+
+See [ADR 0006](adr/0006-managed-guest-forwarder-lifecycle.md)
+for the managed lifecycle architecture decision.
+
+##### TAP readiness helper
+
+A separately packaged Bash helper was introduced in
+`nix/packages/tap-readiness.nix`.
+
+The helper validates existing Linux sysfs attributes
+without creating or modifying network interfaces.
+
+The validated properties include:
+
+- Interface availability.
+- Ethernet interface type.
+- TAP device type.
+- Enabled persistence.
+- Single-queue configuration.
+- Expected owner and group.
+- Expected MAC address.
+- Expected MTU.
+- Administrative UP state.
+
+Carrier availability and IP connectivity are not
+required for successful readiness validation.
+
+The helper waits for the configured properties to become
+available within the configured readiness timeout.
+
+An unsuccessful readiness check returns a nonzero exit
+status and reports the last observed failure reason.
+
+The regular helper package uses a fixed sysfs root.
+
+A build-time parameter permits isolated test packages
+to use simulated sysfs attributes without allowing
+runtime replacement of the regular sysfs root.
+
+##### Managed systemd service
+
+The optional service is named `hyperv-connect.service`.
+
+It directly executes the existing packaged guest forwarder
+after successful TAP readiness validation.
+
+No additional long-running supervisor process is required.
+
+| Service property | Configuration |
+| --- | --- |
+| Type | `exec` |
+| Boot target | `multi-user.target` |
+| Required dependency | `systemd-networkd.service` |
+| Restart policy | `always` |
+| Default restart delay | 5 seconds |
+| Default readiness timeout | 30 seconds |
+| Default startup timeout | 35 seconds |
+| Shutdown timeout | 10 seconds |
+| Start rate limit | Disabled |
+| Kill mode | `control-group` |
+| Termination signal | `SIGTERM` |
+| User and group | `root` |
+| Capability bounding set | `CAP_NET_ADMIN` |
+| Ambient capabilities | `CAP_NET_ADMIN` |
+| No new privileges | Enabled |
+
+The service startup timeout is derived from the configured
+TAP readiness timeout plus five seconds.
+
+The forwarder uses persistent and preconfigured TAP mode.
+
+Native DHCP, routing, and DNS configuration remain
+under systemd-networkd ownership.
+
+The service does not depend on network-online.target.
+
+Service shutdown does not explicitly delete or
+reconfigure the persistent TAP interface.
+
+##### Recovery and resource ownership
+
+The implementation separates three recovery mechanisms:
+
+| Component | Recovery responsibility |
+| --- | --- |
+| gvforwarder | Transport reconnection |
+| systemd | Process restart |
+| systemd-networkd | Network configuration recovery |
+
+The existing forwarder retries completed transport
+failures after a one-second delay.
+
+The service manager restarts a terminated forwarder
+after the configured process restart delay.
+
+The systemd start rate limit is disabled to permit
+continued recovery attempts following repeated failures.
+
+A running service indicates process availability
+rather than successful host connectivity.
+
+Manual and managed forwarder operation must not
+run concurrently on the same TAP interface.
+
+##### Automated TAP readiness validation
+
+The reusable readiness check is implemented in
+`nix/tests/tap-readiness.nix`.
+
+The check executes the packaged helper against isolated
+sysfs fixtures.
+
+| Validation group | Passed | Total |
+| --- | --- | --- |
+| Successful readiness validation | 4 | 4 |
+| Missing interface and attributes | 2 | 2 |
+| Invalid TAP configuration | 11 | 11 |
+| Invalid command-line parameters | 9 | 9 |
+| Delayed readiness | 1 | 1 |
+| Total | 27 | 27 |
+
+The tests confirmed successful readiness validation
+with carrier present, absent, or without a carrier
+attribute in the test fixture.
+
+Invalid interface properties and malformed command-line
+parameters were rejected.
+
+A delayed administrative state transition was successfully
+detected within the configured timeout.
+
+These tests validate helper behavior against simulated
+attributes rather than actual kernel TAP devices.
+
+##### Automated managed service evaluation
+
+The reusable service evaluation check is implemented in
+`nix/tests/guest-service-evaluation.nix`.
+
+The check evaluates disabled, manual, managed, and
+customized NixOS configurations.
+
+| Validation group | Passed | Total |
+| --- | --- | --- |
+| Backward compatibility | 5 | 5 |
+| Service activation and dependencies | 5 | 5 |
+| Executable and argument configuration | 4 | 4 |
+| Process lifecycle | 11 | 11 |
+| Service identity and capabilities | 5 | 5 |
+| Native network management | 4 | 4 |
+| Complete system evaluation | 2 | 2 |
+| Total | 36 | 36 |
+
+The evaluation confirmed that managed operation remains
+disabled by default.
+
+Default and customized service commands, dependency
+configuration, restart behavior, startup and shutdown
+timeouts, and capability restrictions were validated.
+
+The existing declarative TAP and native DHCP
+configuration remained available in managed mode.
+
+The evaluated configurations produced complete
+NixOS system derivation paths.
+
+Configuration evaluation does not establish successful
+runtime execution of the generated systemd service.
+
+##### Combined regression validation
+
+All four Nix integration checks were successfully
+validated against the current implementation.
+
+| Flake check | Passed | Total |
+| --- | --- | --- |
+| `guest-network-evaluation` | 30 | 30 |
+| `guest-forwarder-cli` | 22 | 22 |
+| `tap-readiness` | 27 | 27 |
+| `guest-service-evaluation` | 36 | 36 |
+| Total | 115 | 115 |
+
+Stage 10.2 adds 63 automated checks to the previously
+validated 52-check regression baseline.
+
+Additional local validation confirmed:
+
+- Cross-architecture flake evaluation succeeded.
+- Nix formatting validation succeeded.
+- GitHub Actions workflow validation succeeded.
+- Git whitespace validation succeeded.
+- The existing guest forwarder package remained unchanged.
+- The existing guest forwarder patch remained unchanged.
+- Both previous regression test definitions remained unchanged.
+- The flake lock remained unchanged.
+
+The new checks are registered for x86_64-linux
+and aarch64-linux.
+
+Native check execution was validated on x86_64-linux.
+
+Native aarch64-linux execution remains unvalidated.
+
+Both new checks were integrated into the existing
+Nix integration CI workflow.
+
+Remote CI execution of the Stage 10.2 implementation
+remains pending.
+
+##### Acceptance boundaries
+
+The automated validation establishes helper behavior
+and declarative configuration correctness.
+
+It does not establish integrated runtime correctness
+under Hyper-V.
+
+The following limitations remain:
+
+- Readiness validation uses simulated kernel attributes.
+- TAP availability is not guaranteed after startup.
+- Readiness validation is not repeated by the helper
+  during internal forwarder reconnect attempts.
+- Preconfigured TAP mode does not independently require
+  an already existing interface.
+- Single-queue attachment exclusivity remains unvalidated.
+- The service does not prevent arbitrary manually started
+  forwarder processes.
+- The transport implementation does not configure an
+  explicit per-attempt connection timeout at its call site.
+- Recovery from indefinitely blocked transport operations
+  is not guaranteed.
+- Successful execution with restricted capabilities
+  remains unvalidated under Hyper-V.
+
+Practical acceptance must cover:
+
+- Declarative integration into the developer platform.
+- Signed incremental offline deployment.
+- Successful automatic service startup.
+- Real kernel TAP readiness attributes.
+- Execution with the configured capability restrictions.
+- Guest boot without an available host connector.
+- Recovery when the host connector becomes available.
+- Recovery following host connector termination and restart.
+- Recovery following unexpected forwarder termination.
+- Controlled service shutdown and persistent TAP retention.
+- Prevention of competing TAP attachments.
+- Native DHCP, routing, and DNS cleanup and recovery.
+- Authentication proxy continuity.
+- Guest operating system reboot behavior.
+
+The hardened forwarder executable introduced after
+Stage 10.1 must also be included in this acceptance.
+
+Stage 10.2 implementation and local automated validation
+are complete.
+
+Downstream deployment, remote CI validation, and practical
+Hyper-V runtime acceptance remain open.
+
+#### Security boundaries and limitations
+
+The controlled connectivity experiment supports isolated
+local test modes and explicitly activated external TCP
+forwarding.
+
+VM authorization and network destination policies are
+independent of the underlying transport implementation.
+
+The configured network policy controls forwarded TCP
+connection requests. It does not replace Windows security
+controls or organizational network policies.
+
+Internal HTTP, UDP, DHCP, and DNS services operate within
+the virtual network and have independent service behavior.
+
+Native host address resolution is explicitly configurable
+per network profile.
+
+External TCP forwarding was validated using explicitly
+authorized test destinations.
+
+Successful external connectivity does not establish
+authorization for additional destinations or demonstrate
+general organizational policy compliance.
+
+Remaining evaluation:
+
+- Host and organizational network policy compliance.
+- External UDP forwarding and IPv6 packet forwarding.
+- Broader DNS protocol support.
+- Application-specific proxy compatibility.
+- Concurrent integrated relay sessions under sustained load.
+- Integrated cancellation during blocked gVisor writes.
+- Integrated relay deadline and transfer failure validation.
+- Cancellation during TCP endpoint creation.
+- Synchronization of late-starting forwarder handlers.
+- Complete internal service shutdown error propagation.
+- Host-level fault injection for incomplete runtime cleanup.
+- Operating system shutdown and service lifecycle integration.
+- Expected transport closure logging.
+- Sustained throughput and resource consumption benchmarking.
+- Production connection lifecycle and resource management.
+- Integrated runtime acceptance of the managed guest forwarder service.
+- Real kernel TAP readiness validation and attachment exclusivity.
+- Managed service execution with restricted Linux capabilities.
+- Bounded recovery from blocked transport operations.
+- External DNS resolution in the evaluated guest environment.
+- Initial zero-value VM identifier during connection startup.
+- Fresh workstation enrollment and offline rollback acceptance.
+- Recovery across operating system and network changes.
+- Concurrent multi-VM isolation.
+- Docker and development tool compatibility.
+- Final upstream review, acceptance, and merge of the TAP persistence patch.
+- Adoption of an upstream release containing the fix.
+- Remote CI validation of the Stage 10.2 integration checks.
+- Native aarch64-linux execution of the Nix integration checks.
+- Practical Hyper-V acceptance of the hardened guest forwarder executable.
+
+See the [controlled connectivity experiment](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/experiments/controlled-connectivity/README.md)
+for implementation details and acceptance procedures.
+
+### Preliminary Assessment
+
+Selective reuse of gvisor-tap-vsock and gVisor components
+remains a promising architecture candidate.
+
+Experimental validation demonstrates that transparent guest
+networking, destination-based policy enforcement, native
+host TCP connections, and native host address resolution
+can be integrated without implementing a custom network stack.
+
+The isolated experiments established bidirectional payload
+integrity, concurrent TCP sessions, session capacity
+enforcement, and controlled runtime cancellation.
+
+The subsequent external connectivity experiment demonstrated
+a generic IPv4 gateway with declarative VM network policies
+and native host connectivity.
+
+Automatic guest network configuration, transport recovery,
+and controlled host shutdown were validated in a real
+Hyper-V environment.
+
+Reusable regression and acceptance tests provide a baseline
+for evaluating future dependency and operating system updates.
+
+Declarative NixOS guest integration subsequently validated
+persistent TAP provisioning, native systemd-networkd DHCP
+and routing, systemd-resolved integration, and automatic
+network configuration recovery following carrier changes.
+
+A signed incremental offline update successfully deployed
+the integration to an existing development workstation.
+
+The evaluated authentication proxy and Nix daemon operated
+using declaratively configured proxy settings.
+
+Optional managed guest forwarder process supervision
+has been implemented using native systemd integration.
+
+The managed service preserves the declarative network
+configuration responsibilities established during Stage 10.1.
+
+The implementation and its regression baseline have been
+validated through 115 local automated checks.
+
+Downstream platform integration, signed offline deployment,
+and integrated managed lifecycle acceptance are the next
+evaluation priorities.
+
+The remaining lifecycle limitations concern asynchronous
+gVisor forwarder admission, pending TCP endpoint creation,
+integrated blocked-write behavior, and exceptional shutdown
+conditions.
+
+External UDP forwarding, IPv6 forwarding, broader application
+compatibility, concurrent multi-VM operation, and organizational
+policy compliance remain open.
+
+The results support continued evaluation of the existing
+networking architecture without establishing production
+readiness.
+
+Further practical validation and comparison with alternative
+approaches are required before selecting the final architecture.
 
 ## Decision
 

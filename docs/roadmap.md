@@ -1,43 +1,237 @@
 # Roadmap
 
-## Phase 1 – Project Foundation
+## Current Development Status
 
-- [x] Repository and licensing
-- [x] Reproducible development environment
-- [x] Project documentation
-- [ ] CI and quality gates
-- [ ] Repository protection
+The initial networking research has established the
+implementation foundation for hyperv-connect.
 
-## Phase 2 – Technology Evaluation
+The project is transitioning to a maintained repository
+with reproducible builds, canonical quality gates,
+native acceptance procedures, and a reviewed development
+workflow.
 
-- [ ] Review native Hyper-V networking
-- [ ] Evaluate gvisor-tap-vsock
-- [ ] Review wsl-vpnkit
-- [ ] Validate promising approaches
-- [ ] Select the simplest viable architecture
+The initial development scope prioritizes secure and
+reliable single-VM connectivity.
 
-## Phase 3 – Core Connectivity
+Concurrent multi-VM operation remains a subsequent
+development milestone.
 
-- [ ] Transparent guest networking
-- [ ] Host and guest service integration
-- [ ] Automatic connection recovery
-- [ ] Multi-VM support
-- [ ] Application compatibility tests
+No production release is currently available.
 
-## Phase 4 – Optional Integration
+## Research Baseline
 
-- [ ] Host-guest file sharing
-- [ ] Artifact transfer
-- [ ] Proxy integration
-- [ ] Declarative NixOS integration
+The qualified research implementation is recorded at
+source revision:
 
-## Phase 5 – Stable Release
+`58819adf77e0ac66d709ba3a0e9367927fb4a705`
 
-- [ ] Installation and configuration
-- [ ] Security review
-- [ ] Integration testing
-- [ ] Automated release pipeline
-- [ ] User documentation
+The research acceptance documentation is recorded at:
 
-The implementation scope and release milestones depend
-on the technology evaluation results.
+`bb59de0431e7b8a672d47ed3b06c8c781af3b603`
+
+The research baseline includes:
+
+- Native Hyper-V socket transport.
+- VM authorization and network policies.
+- Isolated IPv4 networking.
+- Native DHCP and host address resolution.
+- External TCP and UDP forwarding.
+- Protocol-specific flow admission.
+- Runtime cancellation and controlled cleanup.
+- Persistent TAP and managed guest integration.
+- Local audit and telemetry instrumentation.
+- Native TCP and UDP research acceptance.
+
+See the [Technology Evaluation](evaluation.md) for
+historical research evidence.
+
+The complete previous
+[research roadmap](https://github.com/DaniDeer/hyperv-connect/blob/bb59de0431e7b8a672d47ed3b06c8c781af3b603/docs/roadmap.md)
+remains preserved in Git history.
+
+Incomplete research tasks remain subject to subsequent
+implementation, qualification, or explicit disposition.
+
+## Active Milestone: Project Transition
+
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| PT-01 | Research checkpoint | Completed |
+| PT-02 | Canonical project structure | Completed |
+| PT-03 | Build and quality gate infrastructure | Qualified |
+| PT-04 | Project documentation | Completed |
+| PT-05 | Native Windows and Hyper-V acceptance | Completed |
+| PT-06 | Pull request review and hosted CI | In progress |
+| PT-07 | Establish qualified baseline on main | Pending |
+
+### Project Transition Acceptance
+
+- [x] Establish the canonical root Go module.
+- [x] Preserve historical research and qualification evidence.
+- [x] Establish the reproducible development toolchain.
+- [x] Establish all six canonical quality gates.
+- [x] Qualify local Linux and Windows static analysis.
+- [x] Qualify race-enabled regression tests.
+- [x] Qualify local vulnerability verification.
+- [x] Qualify the Nix guest integration checks.
+- [x] Qualify local documentation infrastructure.
+- [x] Complete project documentation.
+- [x] Complete transitioned Windows build acceptance.
+- [x] Complete native Hyper-V TCP and UDP acceptance.
+- [x] Validate runtime shutdown and recovery.
+- [x] Record sanitized acceptance evidence.
+- [x] Complete hosted CI qualification.
+- [ ] Complete pull request review.
+- [ ] Establish the qualified baseline on main.
+
+## Subsequent Development Milestones
+
+### Observability Integration
+
+- [ ] Integrate the released go-logx logging library.
+- [ ] Establish a shared host logging configuration.
+- [ ] Establish host, VM, and runtime identity contracts.
+- [ ] Migrate remaining runtime diagnostic logging.
+- [ ] Distinguish expected lifecycle events from failures.
+- [ ] Qualify logger ownership and resource cleanup.
+- [ ] Qualify file logging and delivery diagnostics.
+- [ ] Preserve bounded audit and metric attributes.
+- [ ] Define optional trace correlation and export boundaries.
+- [ ] Validate observability overhead and security properties.
+
+The application owns logging and telemetry configuration.
+
+The implementation must not expose credentials, packet
+payloads, or sensitive enterprise configuration through
+operational diagnostics.
+
+### Enterprise DNS Integration
+
+- [ ] Define supported host-managed and guest-managed DNS modes.
+- [ ] Define declarative DHCP DNS adoption settings.
+- [ ] Support explicitly configured guest DNS servers.
+- [ ] Preserve native host resolver integration.
+- [ ] Enforce authorized DNS destination policies.
+- [ ] Validate positive and negative DNS responses.
+- [ ] Validate configured resolver fallback.
+- [ ] Validate authorized internal namespace resolution.
+- [ ] Validate resolver recovery and split DNS behavior.
+- [ ] Qualify downstream developer platform configuration.
+
+Native IPv4 UDP forwarding is already implemented and
+research-qualified.
+
+Complete enterprise name resolution remains a separate
+integration and acceptance requirement.
+
+Company-specific resolver addresses and namespace
+configuration belong to the consuming platform.
+
+### Managed Runtime Lifecycle
+
+- [ ] Complete managed guest forwarder runtime acceptance.
+- [ ] Qualify persistent TAP readiness under Hyper-V.
+- [ ] Validate managed service startup and shutdown.
+- [ ] Define the supported Windows host startup model.
+- [ ] Validate non-administrative daily operation.
+- [ ] Validate host and guest restart recovery.
+- [ ] Validate recovery after network and VPN changes.
+- [ ] Assess remaining cancellation and cleanup limitations.
+- [ ] Validate failure handling during incomplete cleanup.
+- [ ] Evaluate Windows service integration where required.
+
+### Developer Platform Integration
+
+- [ ] Integrate the qualified hyperv-connect components.
+- [ ] Preserve declarative installation and offline updates.
+- [ ] Preserve existing authentication and secret management.
+- [ ] Validate authorized proxy and native application access.
+- [ ] Validate enterprise DNS configuration.
+- [ ] Validate Git, Nix, and Go development workflows.
+- [ ] Validate proxy continuity and network readiness.
+- [ ] Validate Docker daemon and container networking.
+- [ ] Establish explicit container trust configuration.
+- [ ] Validate representative managed developer workloads.
+- [ ] Validate rollback and recovery procedures.
+
+Application authentication and organization-specific
+configuration remain outside hyperv-connect.
+
+### Initial Versioned Release
+
+The first versioned release must have an explicitly
+defined and qualified support scope.
+
+Release preparation includes:
+
+- Documented installation and configuration procedures.
+- Documented supported capabilities and limitations.
+- Implementation and dependency security review.
+- Representative performance and resource qualification.
+- Native Windows and Hyper-V acceptance.
+- Reproducible build and release artifacts.
+- Successful canonical and hosted quality gates.
+- User documentation and release changelog.
+- Explicit release owner authorization.
+
+A versioned release does not establish fulfillment
+of all long-term product requirements.
+
+## Subsequent Product Expansion
+
+The following capabilities remain part of the development
+and qualification backlog:
+
+| Area | Remaining scope |
+| --- | --- |
+| Multi-VM | Concurrent isolated runtime operation |
+| Resource management | Configurable limits and sustained load qualification |
+| Lifecycle | Bounded cancellation and failure-path qualification |
+| Protocols | QUIC, HTTP/3, and broader DNS support |
+| IPv6 | Forwarding and destination policy evaluation |
+| Compatibility | Additional distributions and application workloads |
+| Performance | Throughput, latency, CPU, and memory benchmarks |
+| Operations | Deployment, updates, and broader recovery scenarios |
+| Optional integration | Host-guest services and artifact transfer |
+
+The [Requirements](requirements.md) remain authoritative
+for required and optional product capabilities.
+
+The [Architecture](architecture.md) documents implemented
+contracts and known limitations.
+
+## Dependency and Upstream Maintenance
+
+- Evaluate adoption of upstream TAP persistence changes.
+- Track unresolved upstream transport limitations.
+- Review unreachable dependency vulnerability findings.
+- Maintain the pinned and patched Go toolchain.
+- Remove temporary security inputs when compatible
+  patched versions become available.
+- Requalify relevant components after dependency changes.
+
+Dependency maintenance must preserve implemented
+architecture and security contracts.
+
+## Development Continuity
+
+Development proceeds through focused implementation
+and qualification milestones.
+
+Each milestone must:
+
+1. Define its intended scope and acceptance criteria.
+2. Preserve existing architectural and security contracts.
+3. Implement and qualify the relevant changes.
+4. Record limitations and qualification evidence.
+5. Update the active roadmap and documentation.
+6. Obtain the required review and integration authorization.
+
+Do not repeat completed research without a documented
+technical reason.
+
+Preserve historical evidence and record new results
+against the exact tested implementation revision.
+
+Product release and production readiness remain separate
+decisions.

@@ -16,6 +16,30 @@ Use sequential filenames:
 
 Keep records concise and focused on the decision.
 
+## Status Definitions
+
+| Status | Meaning |
+| --- | --- |
+| Proposed | Architecture or design candidate under evaluation |
+| Accepted | Established project decision |
+| Accepted for the experimental implementation | Decision applicable to the current experiment |
+| Superseded | Replaced by a subsequent architecture decision |
+| Rejected | Evaluated but not selected |
+
+An accepted experimental decision does not establish
+production readiness.
+
 ## Decisions
 
-No architecture decisions recorded yet.
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-reuse-existing-networking-components.md) | Reuse existing networking components | Accepted |
+| [0002](0002-declarative-network-policies.md) | Declarative network policies | Accepted for the experimental implementation |
+| [0003](0003-native-host-address-resolution.md) | Native host address resolution | Accepted for the experimental implementation |
+| [0004](0004-hyper-v-userspace-networking.md) | Hyper-V socket-based userspace networking | Proposed |
+| [0005](0005-systemd-networkd-guest-integration.md) | systemd-networkd Guest Integration | Accepted for the initial NixOS integration |
+| [0006](0006-managed-guest-forwarder-lifecycle.md) | Managed Guest Forwarder Lifecycle | Accepted for the initial NixOS integration |
+| [0007](0007-canonical-guest-package-toolchain.md) | Canonical Guest Package Toolchain | Accepted |
+
+The final production architecture selection remains subject
+to the documented technology evaluation.
