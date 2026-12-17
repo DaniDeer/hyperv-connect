@@ -1,3 +1,7 @@
+github.com/DaniDeer/go-filesink v0.3.0 h1:4mVTG9X9PS0O3qb9fyVsdHEz0KoBJCRP0s0ZNhlCxtY=
+github.com/DaniDeer/go-filesink v0.3.0/go.mod h1:EITvK1BrtVGx/wkNiTiR02Dd4Ga7JKMlvtKFbXx+hlE=
+github.com/DaniDeer/go-logx v0.1.0 h1:dZFYVMGIO2PpHxcjJ0I78i1d3lYU4GTvinPS0hWzpyw=
+github.com/DaniDeer/go-logx v0.1.0/go.mod h1:rWrK39zK2QGQknhz8yv4ig7QGL12v+3HQMgHls0QsMc=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
