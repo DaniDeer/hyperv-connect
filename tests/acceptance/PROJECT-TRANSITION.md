@@ -322,8 +322,26 @@ pull request.
 The repository owner approved the diagnostic finding
 disposition.
 
-Final revision CI, pull request review, and merge authorization
-remain separate requirements.
+The subsequent hosted CI run for acceptance documentation
+revision `755056ad722d31a930cbd3e51ba52cfdec33af11` also passed
+all four applicable jobs.
+
+CodeRabbit skipped the automated review of pull request #3
+because the project transition exceeded its supported
+review file count.
+
+On 2026-12-17, the repository owner approved accepting this
+exception for the initial project transition pull request.
+
+This decision does not establish that an automated review
+was performed and does not waive repository protection,
+final owner review, or merge authorization.
+
+CodeRabbit remains enabled for subsequent development
+pull requests.
+
+Final documentation revision verification, owner review,
+and merge authorization remain separate requirements.
 
 Raw configuration, enterprise endpoint details, runtime
 logs, TAP reports, and metric snapshots remain local.

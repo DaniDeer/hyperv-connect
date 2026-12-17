@@ -58,10 +58,10 @@ implementation, qualification, or explicit disposition.
 | --- | --- | --- |
 | PT-01 | Research checkpoint | Completed |
 | PT-02 | Canonical project structure | Completed |
-| PT-03 | Build and quality gate infrastructure | Locally qualified |
-| PT-04 | Project documentation | In progress |
-| PT-05 | Native Windows and Hyper-V acceptance | Pending |
-| PT-06 | Pull request review and hosted CI | Pending |
+| PT-03 | Build and quality gate infrastructure | Qualified |
+| PT-04 | Project documentation | Completed |
+| PT-05 | Native Windows and Hyper-V acceptance | Completed |
+| PT-06 | Pull request review and hosted CI | In progress |
 | PT-07 | Establish qualified baseline on main | Pending |
 
 ### Project Transition Acceptance
@@ -77,10 +77,10 @@ implementation, qualification, or explicit disposition.
 - [x] Qualify local documentation infrastructure.
 - [x] Complete project documentation.
 - [x] Complete transitioned Windows build acceptance.
-- [ ] Complete native Hyper-V TCP and UDP acceptance.
-- [ ] Validate runtime shutdown and recovery.
-- [ ] Record sanitized acceptance evidence.
-- [ ] Complete hosted CI qualification.
+- [x] Complete native Hyper-V TCP and UDP acceptance.
+- [x] Validate runtime shutdown and recovery.
+- [x] Record sanitized acceptance evidence.
+- [x] Complete hosted CI qualification.
 - [ ] Complete pull request review.
 - [ ] Establish the qualified baseline on main.
 
