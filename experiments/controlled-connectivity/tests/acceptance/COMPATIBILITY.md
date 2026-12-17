@@ -479,3 +479,193 @@ acceptance tooling, not production service managers.
 
 The established Stage 8 networking compatibility baseline
 remains unchanged.
+
+## Native UDP Research Checkpoint
+
+### Validation Status
+
+- Date: 2026-12-17
+- Branch: `research/networking-evaluation`
+- Source checkpoint:
+  `58819adf77e0ac66d709ba3a0e9367927fb4a705`
+- Source state: clean committed working tree
+- Status: PASS for the defined native functional acceptance scope
+
+This checkpoint validates the refactored gateway runtime,
+external UDP forwarding, TCP regression, protocol-specific
+network policies, and local observability.
+
+It establishes the functional reference for the subsequent
+project transition.
+
+Historical compatibility records remain unchanged.
+
+### Validation Environment
+
+| Component | Value |
+| --- | --- |
+| Host operating system | Windows 11 Enterprise |
+| Windows build | 26200 |
+| PowerShell | 5.1.26100.10248 |
+| Host architecture | amd64 |
+| Go toolchain | 1.26.11 |
+| Build platform | Linux/amd64 |
+| Target platform | Windows/amd64 |
+| CGO | Disabled |
+| Guest operating system | NixOS |
+| Guest networking | Managed persistent TAP and Hyper-V socket |
+
+The exact guest kernel and forwarder artifact identity
+were not independently reacquired during this run.
+
+### Automated Qualification
+
+| Validation | Result |
+| --- | --- |
+| Module integrity | PASS |
+| Linux static analysis | PASS |
+| Linux race-enabled tests | PASS |
+| Windows host cross-build | PASS |
+| Windows test binary builds | PASS |
+| Acceptance artifact integrity | PASS |
+| Native Windows host regression | PASS |
+| Native Windows gateway integration | PASS |
+
+All 139 previously recorded unique test function names
+remain present. The checkpoint contains 254 unique test
+function names, including 115 additional names.
+
+Test function name preservation is not an independent
+proof of equivalent behavioral test coverage.
+
+### Native Functional Acceptance
+
+| Validation | Result |
+| --- | --- |
+| Authorized VM connection | PASS |
+| Guest forwarder reconnection | PASS |
+| Local TCP gateway connectivity | PASS |
+| Local UDP echo and payload integrity | PASS |
+| External UDP DNS request and response delivery | PASS |
+| UDP destination policy enforcement | PASS |
+| UDP session reuse | PASS |
+| UDP idle expiration | PASS |
+| UDP tuple reuse after expiration | PASS |
+| Authorized external TCP connections | PASS |
+| TCP destination policy enforcement | PASS |
+| Controlled runtime shutdown | PASS |
+| Final diagnostic metric snapshot | PASS |
+
+External UDP acceptance used authorized DNS endpoints.
+Native host reference tests established their reachability
+before connector policy tests were executed.
+
+This validation does not establish unrestricted application
+compatibility or arbitrary external UDP payload support.
+
+The native TCP regression verified connection establishment
+and policy enforcement. Extended TCP data transfer was
+qualified separately by native Windows integration tests.
+
+### UDP Lifecycle Evidence
+
+The initial authorized flow delivered three DNS requests
+and received three valid responses using one transport.
+
+The denied UDP flow was rejected by the connector policy.
+
+The initial authorized flow expired automatically:
+
+- Flow lifetime: 61.0546643 seconds.
+- Sent datagrams: 3.
+- Sent bytes: 87.
+- Received datagrams: 3.
+- Received bytes: 360.
+- Completion outcome: `idle_timeout`.
+- Remaining active UDP flows: 0.
+
+The original UDP tuple was subsequently reused successfully
+without restarting the host or gateway runtime.
+
+The observed flow lifetime is an individual acceptance
+measurement, not a timing or performance guarantee.
+
+### Final Runtime Accounting
+
+| Metric | TCP | UDP |
+| --- | ---: | ---: |
+| Flow requests | 6 | 3 |
+| Policy rejections | 2 | 1 |
+| Transport creations | 4 | 2 |
+| Completed flows | 4 | 2 |
+| Active flows | 0 | 0 |
+| Suppressed audit events | 0 | 0 |
+
+Final UDP accounting:
+
+- Sent datagrams: 4.
+- Sent bytes: 116.
+- Received datagrams: 4.
+- Received bytes: 480.
+
+Both UDP flows completed with the `idle_timeout` outcome.
+All four admitted TCP flows completed successfully.
+
+### Controlled Shutdown
+
+All five runtime shutdown steps completed successfully:
+
+1. Close transport.
+2. Stop internal services.
+3. Drain admitted handlers.
+4. Drain service workers.
+5. Destroy network stack.
+
+The final metric snapshot was emitted with the `shutdown`
+trigger and reported zero active TCP and UDP flows.
+
+The runtime reported zero remaining active handlers.
+Runtime cleanup and normal host process termination were
+recorded in the runtime log.
+
+The numeric process exit code was not independently
+recorded.
+
+### Acceptance Artifact Identity
+
+Acceptance archive:
+
+`acceptance-58819ad.tar.gz`
+
+SHA256:
+
+`84b5daef98669efe479e0d6bb5a6de9fd6c465c347d4c7428147b814c788dbeb`
+
+The local archive contains separate Windows host and gateway
+test executables, build metadata, acceptance tooling, and
+an artifact checksum manifest.
+
+Archive and individual artifact integrity were verified
+before native Windows execution.
+
+### Known Findings and Remaining Scope
+
+- The startup message incorrectly reports that external UDP
+  forwarding is not integrated.
+- TCP audit output renders the numeric forwarding mode
+  as a control character rather than a descriptive string.
+- Existing acceptance tooling still expects historical
+  text-based TCP policy messages.
+- Productive go-logx integration remains outstanding.
+- Release-specific security qualification remains outstanding.
+- Broader application compatibility and production operational
+  qualification remain outstanding.
+
+These items will be addressed through the regular project
+development and qualification workflow.
+
+This checkpoint does not constitute a release authorization
+or a general production readiness assessment.
+
+Private configurations, destination addresses, VM identities,
+runtime logs, and unsanitized test evidence remain local.
