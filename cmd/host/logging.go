@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"log/slog"
 
 	"github.com/DaniDeer/go-logx/logx"
@@ -16,6 +17,12 @@ var (
 	)
 	errHostLoggingCleanup = errors.New(
 		"host logging cleanup failed",
+	)
+	errHostLoggingDiagnostics = errors.New(
+		"historical logging failures observed",
+	)
+	errHostLoggingReport = errors.New(
+		"independent logging diagnostic report failed",
 	)
 	errHostRuntimeShutdown = errors.New(
 		"host runtime shutdown incomplete",
@@ -37,6 +44,12 @@ func hostFailureReason(err error) string {
 	case errors.Is(err, errHostLoggingCleanup):
 		return "logging_cleanup_failed"
 
+	case errors.Is(err, errHostLoggingDiagnostics):
+		return "logging_failures_observed"
+
+	case errors.Is(err, errHostLoggingReport):
+		return "logging_diagnostic_report_failed"
+
 	case errors.Is(err, errHostConfiguration):
 		return "configuration_failed"
 
@@ -55,6 +68,7 @@ func hostFailureReason(err error) string {
 func finishHostLogging(
 	result *logx.Result,
 	runErr error,
+	diagnosticOutput io.Writer,
 ) error {
 	if errors.Is(runErr, errHostRuntimeShutdown) {
 		return runErr
@@ -72,13 +86,37 @@ func finishHostLogging(
 		result.Logger.Info("host.stopped")
 	}
 
-	if err := result.Cleanup(); err != nil {
-		return errors.Join(
-			runErr,
+	cleanupErr := result.Cleanup()
+
+	report := newLoggingDiagnosticReport(
+		result.Diagnostics.Snapshot(),
+		cleanupErr != nil,
+	)
+
+	finalErr := runErr
+
+	if cleanupErr != nil {
+		finalErr = errors.Join(
+			finalErr,
 			errHostLoggingCleanup,
+			cleanupErr,
+		)
+	}
+
+	if report.hasObservedFailures() {
+		finalErr = errors.Join(
+			finalErr,
+			errHostLoggingDiagnostics,
+		)
+	}
+
+	if err := report.emit(diagnosticOutput); err != nil {
+		finalErr = errors.Join(
+			finalErr,
+			errHostLoggingReport,
 			err,
 		)
 	}
 
-	return runErr
+	return finalErr
 }

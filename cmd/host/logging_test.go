@@ -61,6 +61,7 @@ func TestFinishHostLogging(t *testing.T) {
 			var cleanupCalls int
 
 			result := &logx.Result{
+				Diagnostics: &logx.Diagnostics{},
 				Logger: slog.New(
 					slog.NewJSONHandler(&output, nil),
 				),
@@ -80,7 +81,23 @@ func TestFinishHostLogging(t *testing.T) {
 				},
 			}
 
-			err := finishHostLogging(result, tt.runErr)
+			var diagnosticOutput bytes.Buffer
+
+			err := finishHostLogging(
+				result,
+				tt.runErr,
+				&diagnosticOutput,
+			)
+
+			if tt.cleanupErr != nil &&
+				diagnosticOutput.Len() == 0 {
+				t.Error("cleanup failure report missing")
+			}
+
+			if tt.cleanupErr == nil &&
+				diagnosticOutput.Len() != 0 {
+				t.Error("unexpected diagnostic failure report")
+			}
 
 			if tt.runErr != nil &&
 				!errors.Is(err, tt.runErr) {
@@ -132,5 +149,38 @@ func TestFinishHostLogging(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestFinishHostLoggingReportFailure verifies that failure
+// of the independent reporting channel does not erase
+// the underlying cleanup outcome.
+func TestFinishHostLoggingReportFailure(t *testing.T) {
+	cleanupErr := errors.New("cleanup error")
+	reportErr := errors.New("report error")
+
+	result := &logx.Result{
+		Logger:      slog.New(slog.DiscardHandler),
+		Diagnostics: &logx.Diagnostics{},
+		Cleanup: func() error {
+			return cleanupErr
+		},
+	}
+
+	err := finishHostLogging(
+		result,
+		nil,
+		failingDiagnosticWriter{err: reportErr},
+	)
+
+	for _, expected := range []error{
+		errHostLoggingCleanup,
+		errHostLoggingReport,
+		cleanupErr,
+		reportErr,
+	} {
+		if !errors.Is(err, expected) {
+			t.Errorf("missing failure evidence: %v", expected)
+		}
 	}
 }

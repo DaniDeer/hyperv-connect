@@ -36,6 +36,14 @@ func main() {
 			)
 		}
 
+		if errors.Is(err, errHostLoggingReport) &&
+			hostFailureReason(err) != "logging_diagnostic_report_failed" {
+			_, _ = fmt.Fprintln(
+				os.Stderr,
+				"hyperv-connect: logging_diagnostic_report_failed",
+			)
+		}
+
 		os.Exit(1)
 	}
 }
@@ -166,7 +174,7 @@ func run(ctx context.Context) error {
 		logging.Logger,
 	)
 
-	return finishHostLogging(logging, runErr)
+	return finishHostLogging(logging, runErr, os.Stderr)
 }
 
 // serveHost owns the host networking resources and borrows
