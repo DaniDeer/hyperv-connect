@@ -1,0 +1,138 @@
+# ADR-0008: Shared Host Logging Lifecycle
+
+## Status
+
+Accepted on 2026-12-17.
+
+Implementation and integrated qualification remain separate
+requirements.
+
+## Context
+
+The qualified networking implementation uses a combination
+of standard Go diagnostic logging, structured slog logging,
+rate-limited audit events, and OpenTelemetry instrumentation.
+
+Each gateway runtime currently creates its own structured
+logging handler.
+
+The host requires shared logging resources, declarative
+configuration, consistent structured events, optional file
+logging, and explicit cleanup ownership.
+
+## Considered Alternatives
+
+- Continue using independent standard library logging handlers.
+- Adopt Logrus as the application logging API.
+- Reuse the released go-logx library with the standard slog API.
+
+## Decision
+
+Use go-logx v0.1.0 as the host logging factory.
+
+The Windows host composition root owns one logger factory
+result for the process lifetime.
+
+Runtime loggers borrow the shared logging resources and
+attach runtime-specific context. They do not acquire or
+release logging sinks independently.
+
+Application components consume the standard slog.Logger
+API through explicitly supplied dependencies.
+
+Do not introduce a direct go-filesink dependency.
+File management is delegated to go-logx and its backend.
+
+### Configuration
+
+Logging configuration belongs to the telemetry.logging
+section of the declarative host configuration.
+
+The default console output is JSON on standard error at
+INFO level.
+
+File logging is disabled unless a file configuration with
+a valid path is supplied.
+
+Console and file logging have independently configured levels.
+
+Supported levels are debug, info, warn, and error.
+
+At least one logging output must remain enabled.
+
+Local metric snapshot output requires at least one logging
+sink that accepts INFO-level events.
+
+Logging level selection also filters ordinary INFO-level
+audit and lifecycle events. It does not change policy
+admission, enforcement, or metric instrumentation.
+
+Existing configurations without logging settings remain
+valid.
+
+Configured file acquisition failures prevent host startup.
+
+The qualified default go-logx file policy is used without
+local overrides.
+
+### Structured Events
+
+Replace remaining first-party Research logging messages
+with stable structured event names and typed attributes.
+
+Preserve established flow and metric event contracts.
+
+Attach process and runtime identity at their respective
+ownership boundaries.
+
+Use process-scoped opaque virtual machine references
+rather than logging raw Hyper-V virtual machine identifiers
+by default.
+
+Do not include application payloads, sensitive destination
+details, or unfiltered third-party diagnostic messages.
+
+Third-party logging adaptation belongs to the host
+composition boundary. Do not silently discard unexpected
+diagnostic failures.
+
+### Lifecycle
+
+Stop network producers and finalize runtime telemetry before
+releasing the host-owned logger resources.
+
+Emit the final host lifecycle event before logger cleanup.
+
+Handle logger cleanup errors explicitly.
+
+Delivery diagnostics are historical evidence rather than
+exact lost-record counts or current sink health indicators.
+
+Logger cleanup does not establish a guaranteed completion
+deadline or power-loss durability.
+
+### Telemetry Boundaries
+
+Preserve existing OpenTelemetry providers, instrumentation,
+metric cardinality limits, and runtime resource ownership.
+
+Do not introduce implicit exporters, telemetry listeners,
+or new network policy behavior.
+
+Trace and span correlation in log records remains a
+separate development decision.
+
+## Consequences
+
+The application obtains qualified file rotation, retention,
+buffering, compression, delivery diagnostics, and logging
+resource management without implementing another file backend.
+
+Existing acceptance procedures must be updated to validate
+structured JSON lifecycle evidence.
+
+The observability integration requires component, race,
+Windows, and native Hyper-V qualification.
+
+Concurrent multi-VM implementation remains outside the
+current milestone.
