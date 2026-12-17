@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"controlled-connectivity/internal/gateway"
 	"flag"
 	"fmt"
 	"log"
@@ -69,21 +70,21 @@ func run(ctx context.Context) error {
 
 	flag.Parse()
 
-	mode := forwardingAuditOnly
+	mode := gateway.ForwardingAuditOnly
 	enabledModes := 0
 
 	if *enableLocalTest {
-		mode = forwardingLocalEcho
+		mode = gateway.ForwardingLocalEcho
 		enabledModes++
 	}
 
 	if *enableLocalRelay {
-		mode = forwardingLocalRelay
+		mode = gateway.ForwardingLocalRelay
 		enabledModes++
 	}
 
 	if *enableExternalTest {
-		mode = forwardingExternalTest
+		mode = gateway.ForwardingExternalTest
 		enabledModes++
 	}
 
@@ -93,7 +94,7 @@ func run(ctx context.Context) error {
 		)
 	}
 
-	if mode == forwardingExternalTest &&
+	if mode == gateway.ForwardingExternalTest &&
 		*configPath == "" &&
 		*allowedDestination == "" {
 		return fmt.Errorf(
@@ -114,8 +115,8 @@ func run(ctx context.Context) error {
 	}
 
 	if configuration.declarative &&
-		(mode == forwardingLocalEcho ||
-			mode == forwardingLocalRelay) {
+		(mode == gateway.ForwardingLocalEcho ||
+			mode == gateway.ForwardingLocalRelay) {
 		return fmt.Errorf(
 			"local forwarding test modes require legacy CLI configuration",
 		)
@@ -124,11 +125,11 @@ func run(ctx context.Context) error {
 	var t transport.Transport
 	var externalForwardingEnabled bool
 
-	if mode == forwardingExternalTest {
-		t, err = transport.NewDirect(transport.NewConfig())
+	if mode == gateway.ForwardingExternalTest {
+		t, err = transport.NewExternalTransport()
 		if err != nil {
 			return fmt.Errorf(
-				"external TCP transport initialization: %w", err,
+				"external transport initialization: %w", err,
 			)
 		}
 
@@ -245,11 +246,12 @@ func run(ctx context.Context) error {
 			runtimeID,
 		)
 
-		runtime, err := newNetworkRuntime(
+		runtime, err := gateway.NewRuntime(
 			ctx,
 			accessPolicy,
 			mode,
 			t,
+			configuration.Telemetry(),
 		)
 		if err != nil {
 			log.Printf(

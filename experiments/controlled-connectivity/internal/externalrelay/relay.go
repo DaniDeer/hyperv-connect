@@ -2,15 +2,19 @@ package externalrelay
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log"
 	"net/netip"
 	"time"
 
+	"controlled-connectivity/internal/observability"
 	"controlled-connectivity/internal/policy"
 	"controlled-connectivity/internal/relay"
 	"controlled-connectivity/internal/transport"
 )
+
+// ErrStreamConnect identifies native TCP connection failures.
+var ErrStreamConnect = errors.New("TCP connection failed")
 
 // ServeRelay connects an authorized guest stream
 // through the configured external transport.
@@ -45,6 +49,29 @@ func ServeRelayWithIdleTimeout(
 	t transport.Transport,
 	idleTimeout time.Duration,
 ) (relay.Result, error) {
+	return ServeObservedRelay(
+		ctx,
+		guest,
+		destination,
+		p,
+		t,
+		idleTimeout,
+		nil,
+	)
+}
+
+// ServeObservedRelay optionally instruments native TCP
+// connection establishment while preserving stream relay
+// behavior and connection ownership.
+func ServeObservedRelay(
+	ctx context.Context,
+	guest relay.Connection,
+	destination netip.AddrPort,
+	p policy.Policy,
+	t transport.Transport,
+	idleTimeout time.Duration,
+	flow *observability.Flow,
+) (relay.Result, error) {
 	var result relay.Result
 
 	if err := ctx.Err(); err != nil {
@@ -75,7 +102,27 @@ func ServeRelayWithIdleTimeout(
 		)
 	}
 
+	started := time.Now()
+
 	target, err := t.ConnectTCP(ctx, destination)
+
+	duration := time.Since(started)
+
+	if flow != nil {
+		var connectErr error
+
+		switch {
+		case err != nil:
+			connectErr = errors.Join(ErrStreamConnect, err)
+		case target == nil:
+			connectErr = ErrStreamConnect
+		}
+
+		flow.Connected(
+			ClassifyOutcome(ctx, connectErr),
+			duration,
+		)
+	}
 	if err != nil {
 		_ = guest.Close()
 
@@ -84,8 +131,9 @@ func ServeRelayWithIdleTimeout(
 		}
 
 		return result, fmt.Errorf(
-			"external transport connection to %s: %w",
+			"external transport connection to %s: %w: %w",
 			destination,
+			ErrStreamConnect,
 			err,
 		)
 	}
@@ -93,15 +141,11 @@ func ServeRelayWithIdleTimeout(
 	if target == nil {
 		_ = guest.Close()
 		return result, fmt.Errorf(
-			"external transport returned nil connection for %s",
+			"external transport returned nil connection for %s: %w",
 			destination,
+			ErrStreamConnect,
 		)
 	}
-
-	log.Printf(
-		"External connection established: destination=%s",
-		destination,
-	)
 
 	result, err = relay.RelayWithIdleTimeout(
 		ctx,
@@ -109,19 +153,6 @@ func ServeRelayWithIdleTimeout(
 		target,
 		idleTimeout,
 	)
-
-	if err != nil {
-		log.Printf(
-			"External relay failed: destination=%s error=%v",
-			destination,
-			err,
-		)
-	} else {
-		log.Printf(
-			"External relay completed: destination=%s",
-			destination,
-		)
-	}
 
 	return result, err
 }

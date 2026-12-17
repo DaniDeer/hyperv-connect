@@ -186,5 +186,12 @@ func RelayWithIdleTimeout(
 		return result, err
 	}
 
+	// Parent cancellation may already be visible before it
+	// has propagated to the derived relay context.
+	// Preserve an established relay cancellation cause.
+	if err := context.Cause(parent); err != nil {
+		return result, err
+	}
+
 	return result, transferErr
 }

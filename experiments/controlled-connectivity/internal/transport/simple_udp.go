@@ -18,8 +18,8 @@ import (
 //
 // Architecture:
 // - Each UDP "connection" gets its own UDP socket bound to :0 (ephemeral port)
-// - Sends use WriteTo() to destination
-// - Receives use ReadFromUDP() with timeout-based read deadlines
+// - Sends use Write() on a connected UDP socket
+// - Receives use Read() with timeout-based read deadlines
 // - Close is idempotent and concurrency-safe
 // - Connections are closed explicitly or through context cancellation
 //
@@ -82,29 +82,46 @@ func (t *SimpleUDP) ConnectUDP(
 		return nil, fmt.Errorf("destination cannot be unspecified (0.0.0.0 or ::)")
 	}
 
-	// Create a UDP socket bound to ephemeral local port
-	addr := net.UDPAddr{
-		IP:   net.IPv4zero,
-		Port: 0,
+	if !destination.Addr().Is4() {
+		return nil, fmt.Errorf("only IPv4 destinations are supported")
 	}
 
-	conn, err := net.ListenUDP("udp", &addr)
-	if err != nil {
-		return nil, fmt.Errorf("listen UDP failed: %w", err)
+	if destination.Port() == 0 {
+		return nil, fmt.Errorf("destination port must be nonzero")
 	}
+
+	// Use a dedicated connected UDP socket for each flow.
+	// The native socket filters datagrams from unrelated peers.
+	dialer := net.Dialer{
+		Timeout: t.config.ConnectTimeout,
+	}
+
+	socket, err := dialer.DialContext(
+		ctx,
+		"udp4",
+		destination.String(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("connect UDP failed: %w", err)
+	}
+
+	conn := socket.(*net.UDPConn)
+
+	flowCtx, cancel := context.WithCancel(ctx)
 
 	// Create datagram connection wrapper
 	dc := &simpleUDPConn{
 		conn:        conn,
 		destination: destination,
 		timeout:     t.config.ConnectTimeout,
-		ctx:         ctx,
+		ctx:         flowCtx,
+		cancel:      cancel,
 		mu:          &sync.Mutex{},
 	}
 
 	dc.mu.Lock()
 
-	dc.stopCancellation = context.AfterFunc(ctx, func() {
+	dc.stopCancellation = context.AfterFunc(flowCtx, func() {
 		_ = dc.Close()
 	})
 
@@ -120,10 +137,13 @@ func (t *SimpleUDP) ConnectUDP(
 
 // simpleUDPConn wraps a single UDP socket for one "connection".
 type simpleUDPConn struct {
+	readBuffer [65535]byte
+
 	conn        *net.UDPConn
 	destination netip.AddrPort
 	timeout     time.Duration
 	ctx         context.Context
+	cancel      context.CancelFunc
 
 	mu               *sync.Mutex
 	closed           bool
@@ -173,9 +193,7 @@ func (c *simpleUDPConn) Read() ([]byte, error) {
 		return nil, fmt.Errorf("set read deadline: %w", err)
 	}
 
-	buf := make([]byte, 65535)
-
-	n, remoteAddr, err := c.conn.ReadFromUDP(buf)
+	n, err := c.conn.Read(c.readBuffer[:])
 	if err != nil {
 		if ctxErr := c.ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
@@ -193,21 +211,7 @@ func (c *simpleUDPConn) Read() ([]byte, error) {
 		return nil, err
 	}
 
-	if remoteAddr == nil {
-		return nil, fmt.Errorf("missing UDP peer address")
-	}
-
-	remote := remoteAddr.AddrPort()
-	remote = netip.AddrPortFrom(
-		remote.Addr().Unmap(),
-		remote.Port(),
-	)
-
-	if remote != c.destination {
-		return nil, fmt.Errorf("unexpected UDP peer")
-	}
-
-	return buf[:n], nil
+	return c.readBuffer[:n], nil
 }
 
 // Write sends one datagram to the destination.
@@ -227,28 +231,41 @@ func (c *simpleUDPConn) Write(payload []byte) error {
 	default:
 	}
 
-	if len(payload) == 0 {
-		return fmt.Errorf("empty payload")
-	}
-
-	// Enforce MTU limit.
-	// - Typical Ethernet MTU: 1500 bytes
-	// - QUIC initial packet minimum: 1200 bytes
-	// - UDP datagram max: 65535 bytes (minus IP/UDP headers, typically ~65507 usable)
-	// We use 65535 as the hard limit to match standard UDP behavior.
-	const maxDatagramSize = 65535
+	// Maximum IPv4 UDP payload with a minimum IPv4 header.
+	// Interface MTU and path fragmentation are separate concerns.
+	const maxDatagramSize = 65507
 	if len(payload) > maxDatagramSize {
 		return fmt.Errorf("datagram too large: %d bytes (max %d)", len(payload), maxDatagramSize)
 	}
 
-	// Convert destination to net.UDPAddr
-	udpAddr := net.UDPAddr{
-		IP:   net.ParseIP(c.destination.Addr().String()),
-		Port: int(c.destination.Port()),
+	deadline := time.Time{}
+
+	if ctxDeadline, ok := c.ctx.Deadline(); ok {
+		deadline = ctxDeadline
 	}
 
-	n, err := c.conn.WriteToUDP(payload, &udpAddr)
+	if c.timeout > 0 {
+		timeoutDeadline := time.Now().Add(c.timeout)
+
+		if deadline.IsZero() || timeoutDeadline.Before(deadline) {
+			deadline = timeoutDeadline
+		}
+	}
+
+	if err := c.conn.SetWriteDeadline(deadline); err != nil {
+		if ctxErr := c.ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+
+		return fmt.Errorf("set write deadline: %w", err)
+	}
+
+	n, err := c.conn.Write(payload)
 	if err != nil {
+		if ctxErr := c.ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+
 		return fmt.Errorf("write failed: %w", err)
 	}
 
@@ -273,6 +290,7 @@ func (c *simpleUDPConn) Close() error {
 	}
 
 	c.closed = true
+	c.cancel()
 
 	if c.stopCancellation != nil {
 		c.stopCancellation()

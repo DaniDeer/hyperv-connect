@@ -12,6 +12,7 @@ import (
 // hostConfiguration resolves authorized virtual machines
 // and their assigned network policies.
 type hostConfiguration struct {
+	telemetry    config.TelemetrySettings
 	assignments  config.Assignments
 	legacyVM     guid.GUID
 	legacyPolicy policy.Policy
@@ -32,10 +33,12 @@ func loadHostConfiguration(
 			)
 		}
 
-		assignments, err := config.Load(path)
+		compiled, err := config.LoadCompiled(path)
 		if err != nil {
 			return hostConfiguration{}, err
 		}
+
+		assignments := compiled.Assignments()
 
 		if assignments.Count() == 0 {
 			return hostConfiguration{}, fmt.Errorf(
@@ -45,6 +48,7 @@ func loadHostConfiguration(
 
 		return hostConfiguration{
 			assignments: assignments,
+			telemetry:   compiled.Telemetry(),
 			declarative: true,
 		}, nil
 	}
@@ -103,4 +107,10 @@ func (c hostConfiguration) Count() int {
 	}
 
 	return 1
+}
+
+// Telemetry returns the validated operational settings.
+// Legacy CLI configuration disables diagnostic output.
+func (c hostConfiguration) Telemetry() config.TelemetrySettings {
+	return c.telemetry
 }

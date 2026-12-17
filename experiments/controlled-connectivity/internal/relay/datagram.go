@@ -5,65 +5,52 @@ import (
 	"net/netip"
 )
 
-// DatagramConnection represents a connectionless UDP communication flow.
-//
-// Unlike Connection (stream-based), DatagramConnection preserves datagram
-// boundaries and maintains independent flow state for each logical connection.
+// DatagramConnection represents an independent UDP communication flow.
 //
 // Implementations must:
-//   - Preserve datagram boundaries (each Read returns exactly one datagram)
-//   - Handle best-effort delivery (datagrams may be lost, reordered)
-//   - Manage flow state implicitly (no explicit close, timeout-based cleanup)
-//   - Respect context cancellation
+//   - Preserve datagram boundaries.
+//   - Support best-effort delivery without stream semantics.
+//   - Support one concurrent reader and one concurrent writer.
+//   - Support Close concurrently with pending I/O.
+//   - Respect context cancellation.
+//   - Release owned resources when the flow terminates.
 //
-// DatagramConnection is NOT thread-safe. Concurrent calls to Read/Write
-// must be synchronized by the caller.
+// Flow admission, resource limits and idle expiration are managed
+// by the owning runtime or relay.
 type DatagramConnection interface {
-	// Read receives one datagram from the connection.
+	// Read receives exactly one complete datagram.
 	//
-	// Returns the datagram payload. Each call returns exactly one datagram
-	// (never partial, never merged). Returns error on:
-	//  - Context cancellation
-	//  - Timeout expiration
-	//  - Resource exhaustion
-	//  - Connection closed
+	// A zero-length payload is a valid datagram.
+	// The returned slice is valid until the next Read call.
 	//
-	// The returned slice is valid only until the next Read call.
+	// Read returns an error on cancellation, timeout,
+	// resource exhaustion or connection closure.
 	Read() ([]byte, error)
 
-	// Write sends one datagram on the connection.
+	// Write sends exactly one complete datagram.
 	//
-	// Sends the entire payload as one datagram (never split, never merged).
-	// Returns error on:
-	//  - Context cancellation
-	//  - Resource exhaustion
-	//  - Connection closed
-	//  - Datagram too large (> 65535 bytes)
+	// A zero-length payload is valid.
+	// Datagram size limits depend on the supported address family
+	// and transport configuration.
 	//
-	// Write is best-effort. The datagram may be lost in transit.
+	// Successful Write does not guarantee remote delivery.
 	Write(payload []byte) error
 
-	// Close terminates the datagram connection.
+	// Close terminates the flow, cancels its context,
+	// interrupts pending I/O and releases owned resources.
 	//
-	// Closes the connection and releases resources. After Close,
-	// subsequent Read/Write calls will return errors.
-	//
-	// Close is idempotent and safe to call multiple times.
+	// Close is idempotent and safe for concurrent use.
 	Close() error
 
-	// Context returns the context associated with this connection.
+	// Context returns the flow-owned context.
 	//
-	// The context is cancelled when:
-	//  - The connection is closed
-	//  - The flow timeout expires
-	//  - Parent context is cancelled
-	//
-	// Callers should check context.Done() to detect flow termination.
+	// The context is cancelled on flow closure,
+	// flow expiration or parent cancellation.
 	Context() context.Context
 
-	// LocalAddr returns the local address (source IP:port) for this flow.
+	// LocalAddr returns the local address of the flow.
 	LocalAddr() netip.AddrPort
 
-	// RemoteAddr returns the remote address (destination IP:port) for this flow.
+	// RemoteAddr returns the remote destination of the flow.
 	RemoteAddr() netip.AddrPort
 }

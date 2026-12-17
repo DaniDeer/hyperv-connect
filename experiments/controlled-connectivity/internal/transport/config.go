@@ -7,7 +7,7 @@ import (
 
 // Config holds configuration parameters for transport providers.
 type Config struct {
-	// Timeout for external TCP connections.
+	// Timeout for native transport connection establishment.
 	ConnectTimeout time.Duration
 }
 

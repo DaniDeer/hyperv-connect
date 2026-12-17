@@ -2,8 +2,11 @@ package externalrelay
 
 import (
 	"context"
+	"controlled-connectivity/internal/observability"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"io"
 	"net"
 	"net/netip"
@@ -156,6 +159,27 @@ func TestExternalRelayTCPTransfer(t *testing.T) {
 	)
 	defer cancel()
 
+	local := observability.NewLocal(nil)
+
+	t.Cleanup(func() {
+		shutdownCtx, shutdownCancel := context.WithTimeout(
+			context.Background(),
+			5*time.Second,
+		)
+		defer shutdownCancel()
+
+		if err := local.Shutdown(shutdownCtx); err != nil {
+			t.Error(err)
+		}
+	})
+
+	observer, err := observability.NewFlowObserver(
+		local.Telemetry(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	p, err := policy.New("192.0.2.10:443")
 	if err != nil {
 		t.Fatal(err)
@@ -249,13 +273,30 @@ func TestExternalRelayTCPTransfer(t *testing.T) {
 
 	relayDone := make(chan outcome, 1)
 
+	observer.Requested(ctx, observability.ProtocolTCP)
+
+	flowCtx, flow := observer.StartFlow(
+		ctx,
+		observability.ProtocolTCP,
+	)
+
 	go func() {
-		result, err := ServeRelay(
-			ctx,
+		result, err := ServeObservedRelay(
+			flowCtx,
 			guest,
 			destination,
 			p,
 			transport,
+			0,
+			flow,
+		)
+
+		flow.Finish(
+			ClassifyOutcome(flowCtx, err),
+			observability.Transfer{
+				SentBytes:     result.LeftToRight,
+				ReceivedBytes: result.RightToLeft,
+			},
 		)
 
 		relayDone <- outcome{
@@ -333,5 +374,136 @@ func TestExternalRelayTCPTransfer(t *testing.T) {
 
 	case <-ctx.Done():
 		t.Fatal("relay did not terminate:", ctx.Err())
+	}
+
+	assertObservedConnectionMetric(
+		t,
+		local,
+		observability.ProtocolTCP,
+		observability.OutcomeSuccess,
+	)
+
+	assertObservedTransferMetrics(
+		t,
+		local,
+		observability.ProtocolTCP,
+		observability.OutcomeSuccess,
+		observability.Transfer{
+			SentBytes:     int64(len(request)),
+			ReceivedBytes: int64(len(response)),
+		},
+	)
+}
+
+// assertObservedTransferMetrics verifies completed flow accounting
+// using actual SDK metric collection.
+func assertObservedTransferMetrics(
+	t *testing.T,
+	local *observability.Local,
+	protocol observability.Protocol,
+	outcome observability.Outcome,
+	transfer observability.Transfer,
+) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	snapshot, err := local.Collect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	values := make(map[string]int64)
+	seen := make(map[string]bool)
+
+	for _, scope := range snapshot.ScopeMetrics {
+		for _, instrument := range scope.Metrics {
+			sum, ok := instrument.Data.(metricdata.Sum[int64])
+			if !ok {
+				continue
+			}
+
+			for _, point := range sum.DataPoints {
+				p, ok := point.Attributes.Value(
+					attribute.Key("protocol"),
+				)
+
+				if !ok || p.AsString() != protocol.String() {
+					continue
+				}
+
+				key := instrument.Name
+
+				switch instrument.Name {
+				case "hyperv_connect.flow.requests",
+					"hyperv_connect.flow.active":
+
+				case "hyperv_connect.flow.completed":
+					o, ok := point.Attributes.Value(
+						attribute.Key("outcome"),
+					)
+
+					if !ok || o.AsString() != outcome.String() {
+						t.Fatal("unexpected completion outcome")
+					}
+
+				case "hyperv_connect.flow.bytes",
+					"hyperv_connect.flow.datagrams":
+
+					direction, ok := point.Attributes.Value(
+						attribute.Key("direction"),
+					)
+					if !ok {
+						t.Fatal("missing transfer direction")
+					}
+
+					key += "." + direction.AsString()
+
+				default:
+					continue
+				}
+
+				values[key] += point.Value
+				seen[key] = true
+			}
+		}
+	}
+
+	expected := map[string]int64{
+		"hyperv_connect.flow.requests":       1,
+		"hyperv_connect.flow.active":         0,
+		"hyperv_connect.flow.completed":      1,
+		"hyperv_connect.flow.bytes.outbound": transfer.SentBytes,
+		"hyperv_connect.flow.bytes.inbound":  transfer.ReceivedBytes,
+	}
+
+	if protocol == observability.ProtocolUDP {
+		expected["hyperv_connect.flow.datagrams.outbound"] =
+			transfer.SentDatagrams
+
+		expected["hyperv_connect.flow.datagrams.inbound"] =
+			transfer.ReceivedDatagrams
+	}
+
+	for key, want := range expected {
+		if !seen[key] {
+			t.Errorf("missing metric series: %s", key)
+			continue
+		}
+
+		if got := values[key]; got != want {
+			t.Errorf("%s: expected %d, got %d", key, want, got)
+		}
+	}
+
+	if protocol == observability.ProtocolTCP {
+		if seen["hyperv_connect.flow.datagrams.outbound"] ||
+			seen["hyperv_connect.flow.datagrams.inbound"] {
+			t.Fatal("unexpected TCP datagram metrics")
+		}
 	}
 }

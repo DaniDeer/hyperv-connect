@@ -21,30 +21,67 @@ func Serve(
 	conn Connection,
 	maxBytes int64,
 ) (int64, error) {
+	result, err := ServeWithStats(ctx, conn, maxBytes)
+	return result.WrittenBytes, err
+}
+
+// Result describes the echo and shutdown drain phases.
+type Result struct {
+	ReadBytes      int64
+	WrittenBytes   int64
+	DiscardedBytes int64
+}
+
+// countingReader counts bytes actually consumed from its source.
+type countingReader struct {
+	reader io.Reader
+	bytes  int64
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	r.bytes += int64(n)
+	return n, err
+}
+
+// ServeWithStats preserves the bounded echo behavior while
+// distinguishing received, echoed and discarded bytes.
+func ServeWithStats(
+	ctx context.Context,
+	conn Connection,
+	maxBytes int64,
+) (Result, error) {
+	var result Result
+
 	if maxBytes <= 0 {
-		return 0, fmt.Errorf("invalid payload limit")
+		return result, fmt.Errorf("invalid payload limit")
 	}
 
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return result, err
 	}
 
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := conn.SetDeadline(deadline); err != nil {
-			return 0, err
+			return result, err
 		}
 	}
 
-	n, err := io.Copy(
-		conn,
-		io.LimitReader(conn, maxBytes),
-	)
+	reader := &countingReader{
+		reader: io.LimitReader(conn, maxBytes),
+	}
+
+	n, err := io.Copy(conn, reader)
+
+	result.ReadBytes = reader.bytes
+	result.WrittenBytes = n
+
 	if err != nil {
-		return n, err
+		return result, err
 	}
 
 	if err := conn.CloseWrite(); err != nil {
-		return n, err
+		return result, err
 	}
 
 	deadline := time.Now().Add(shutdownTimeout)
@@ -55,15 +92,15 @@ func Serve(
 	}
 
 	if err := conn.SetReadDeadline(deadline); err != nil {
-		return n, err
+		return result, err
 	}
 
 	// Discard a bounded amount of remaining input.
 	// Excess input must never be echoed.
-	_, err = io.Copy(
+	result.DiscardedBytes, err = io.Copy(
 		io.Discard,
 		io.LimitReader(conn, maxBytes),
 	)
 
-	return n, err
+	return result, err
 }

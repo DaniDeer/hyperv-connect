@@ -1,17 +1,13 @@
-package main
+package gateway
 
 import (
 	"context"
-	"fmt"
-	"io"
-	"net"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"controlled-connectivity/internal/policy"
-	"controlled-connectivity/internal/relay"
 )
 
 // NOTE: These are mock-based tests validating relay logic with mock connections.
@@ -336,96 +332,3 @@ func TestExternalRelayWithLifecycle(t *testing.T) {
 }
 
 // Mock transport implementations for testing
-
-type mockTransportSuccess struct {
-	returnConn    relay.Connection
-	connectCalled bool
-	connectCtx    context.Context
-}
-
-func (m *mockTransportSuccess) ConnectTCP(
-	ctx context.Context,
-	destination netip.AddrPort,
-) (relay.Connection, error) {
-	m.connectCalled = true
-	m.connectCtx = ctx
-	return m.returnConn, nil
-}
-
-func (m *mockTransportSuccess) ConnectUDP(
-	ctx context.Context,
-	destination netip.AddrPort,
-) (relay.DatagramConnection, error) {
-	return nil, fmt.Errorf("UDP not supported by this transport")
-}
-
-type mockTransportFailure struct {
-	failureReason string
-	connectCalled bool
-}
-
-func (m *mockTransportFailure) ConnectTCP(
-	ctx context.Context,
-	destination netip.AddrPort,
-) (relay.Connection, error) {
-	m.connectCalled = true
-	return nil, fmt.Errorf("connection failed: %s", m.failureReason)
-}
-
-func (m *mockTransportFailure) ConnectUDP(
-	ctx context.Context,
-	destination netip.AddrPort,
-) (relay.DatagramConnection, error) {
-	return nil, fmt.Errorf("UDP not supported by this transport")
-}
-
-type mockConnection struct {
-	name     string
-	closed   bool
-	readErr  error
-	writeErr error
-}
-
-func (m *mockConnection) Read(p []byte) (int, error) {
-	if m.readErr != nil {
-		return 0, m.readErr
-	}
-	// Return EOF to signal end of stream
-	return 0, io.EOF
-}
-
-func (m *mockConnection) Write(p []byte) (int, error) {
-	if m.writeErr != nil {
-		return 0, m.writeErr
-	}
-	return len(p), nil
-}
-
-func (m *mockConnection) Close() error {
-	m.closed = true
-	return nil
-}
-
-func (m *mockConnection) LocalAddr() net.Addr {
-	return &net.TCPAddr{IP: net.IPv4(192, 168, 127, 1), Port: 9000}
-}
-
-func (m *mockConnection) RemoteAddr() net.Addr {
-	return &net.TCPAddr{IP: net.IPv4(192, 168, 1, 1), Port: 443}
-}
-
-func (m *mockConnection) SetDeadline(t time.Time) error {
-	return nil
-}
-
-func (m *mockConnection) SetReadDeadline(t time.Time) error {
-	return nil
-}
-
-func (m *mockConnection) SetWriteDeadline(t time.Time) error {
-	return nil
-}
-
-func (m *mockConnection) CloseWrite() error {
-	return nil
-}

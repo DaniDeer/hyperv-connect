@@ -16,6 +16,7 @@ type Config struct {
 	Version     int                      `yaml:"version"`
 	Connections ConnectionConfig         `yaml:"connections"`
 	Policies    map[string]NetworkConfig `yaml:"policies"`
+	Telemetry   TelemetryConfig          `yaml:"telemetry"`
 }
 
 // NetworkConfig defines independent TCP, UDP and DNS policies.

@@ -1,7 +1,9 @@
-package main
+package gateway
 
 import (
 	"context"
+	"controlled-connectivity/internal/externalrelay"
+	"controlled-connectivity/internal/observability"
 	"fmt"
 	"io"
 	"net"
@@ -18,6 +20,16 @@ import (
 func serveLocalRelay(
 	ctx context.Context,
 	guest relay.Connection,
+) (relay.Result, error) {
+	return serveObservedLocalRelay(ctx, guest, nil)
+}
+
+// serveObservedLocalRelay instruments the isolated native
+// TCP dial without changing local relay behavior.
+func serveObservedLocalRelay(
+	ctx context.Context,
+	guest relay.Connection,
+	flow *observability.Flow,
 ) (relay.Result, error) {
 	var result relay.Result
 
@@ -53,13 +65,38 @@ func serveLocalRelay(
 		Timeout: 2 * time.Second,
 	}
 
+	started := time.Now()
+
 	conn, err := dialer.DialContext(
 		ctx,
 		"tcp4",
 		listener.Addr().String(),
 	)
+
+	duration := time.Since(started)
+
 	if err != nil {
-		return result, fmt.Errorf("local test connection: %w", err)
+		connectErr := fmt.Errorf(
+			"local test connection: %w: %w",
+			externalrelay.ErrStreamConnect,
+			err,
+		)
+
+		if flow != nil {
+			flow.Connected(
+				externalrelay.ClassifyOutcome(ctx, connectErr),
+				duration,
+			)
+		}
+
+		return result, connectErr
+	}
+
+	if flow != nil {
+		flow.Connected(
+			observability.OutcomeSuccess,
+			duration,
+		)
 	}
 	defer conn.Close()
 

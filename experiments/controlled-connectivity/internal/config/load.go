@@ -12,25 +12,35 @@ import (
 // Load reads a configuration file and returns validated,
 // compiled virtual machine policy assignments.
 func Load(path string) (Assignments, error) {
+	compiled, err := LoadCompiled(path)
+	if err != nil {
+		return Assignments{}, err
+	}
+
+	return compiled.Assignments(), nil
+}
+
+// LoadCompiled loads and validates the complete configuration.
+func LoadCompiled(path string) (CompiledConfig, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return Assignments{}, fmt.Errorf(
+		return CompiledConfig{}, fmt.Errorf(
 			"open configuration: %w",
 			err,
 		)
 	}
 	defer file.Close()
 
-	assignments, err := Decode(file)
+	compiled, err := DecodeCompiled(file)
 	if err != nil {
-		return Assignments{}, fmt.Errorf(
+		return CompiledConfig{}, fmt.Errorf(
 			"configuration %q: %w",
 			path,
 			err,
 		)
 	}
 
-	return assignments, nil
+	return compiled, nil
 }
 
 // Decode reads exactly one YAML configuration document,
@@ -39,9 +49,20 @@ func Load(path string) (Assignments, error) {
 // Unknown fields, explicit null values, and invalid
 // configurations are rejected.
 func Decode(reader io.Reader) (Assignments, error) {
+	compiled, err := DecodeCompiled(reader)
+	if err != nil {
+		return Assignments{}, err
+	}
+
+	return compiled.Assignments(), nil
+}
+
+// DecodeCompiled validates exactly one YAML configuration
+// document and compiles all configuration sections.
+func DecodeCompiled(reader io.Reader) (CompiledConfig, error) {
 	data, err := io.ReadAll(reader)
 	if err != nil {
-		return Assignments{}, fmt.Errorf(
+		return CompiledConfig{}, fmt.Errorf(
 			"read configuration: %w",
 			err,
 		)
@@ -53,14 +74,14 @@ func Decode(reader io.Reader) (Assignments, error) {
 	var document yaml.Node
 
 	if err := yaml.Unmarshal(data, &document); err != nil {
-		return Assignments{}, fmt.Errorf(
+		return CompiledConfig{}, fmt.Errorf(
 			"decode configuration: %w",
 			err,
 		)
 	}
 
 	if err := rejectNullValues(&document); err != nil {
-		return Assignments{}, fmt.Errorf(
+		return CompiledConfig{}, fmt.Errorf(
 			"validate YAML structure: %w",
 			err,
 		)
@@ -72,7 +93,7 @@ func Decode(reader io.Reader) (Assignments, error) {
 	decoder.KnownFields(true)
 
 	if err := decoder.Decode(&cfg); err != nil {
-		return Assignments{}, fmt.Errorf(
+		return CompiledConfig{}, fmt.Errorf(
 			"decode configuration: %w",
 			err,
 		)
@@ -85,26 +106,26 @@ func Decode(reader io.Reader) (Assignments, error) {
 		// Exactly one YAML document was provided.
 
 	case nil:
-		return Assignments{}, fmt.Errorf(
+		return CompiledConfig{}, fmt.Errorf(
 			"multiple YAML documents are not supported",
 		)
 
 	default:
-		return Assignments{}, fmt.Errorf(
+		return CompiledConfig{}, fmt.Errorf(
 			"invalid trailing YAML content: %w",
 			err,
 		)
 	}
 
-	assignments, err := cfg.CompileAssignments()
+	compiled, err := cfg.Compile()
 	if err != nil {
-		return Assignments{}, fmt.Errorf(
+		return CompiledConfig{}, fmt.Errorf(
 			"validate configuration: %w",
 			err,
 		)
 	}
 
-	return assignments, nil
+	return compiled, nil
 }
 
 // rejectNullValues rejects YAML null scalars before typed

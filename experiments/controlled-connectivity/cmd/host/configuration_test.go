@@ -1,6 +1,7 @@
 package main
 
 import (
+	"controlled-connectivity/internal/testutil"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -8,35 +9,6 @@ import (
 
 	"github.com/Microsoft/go-winio/pkg/guid"
 )
-
-const testHostConfiguration = `
-version: 1
-
-connections:
-  virtualMachines:
-    - id: "11111111-1111-1111-1111-111111111111"
-      policy: developer
-
-    - id: "22222222-2222-2222-2222-222222222222"
-      policy: restricted
-
-policies:
-  developer:
-    tcp:
-      default: allow
-    udp:
-      default: deny
-
-  restricted:
-    tcp:
-      default: deny
-      rules:
-        - action: allow
-          destination: 192.0.2.0/24
-          ports: [443]
-    udp:
-      default: deny
-`
 
 func writeTestHostConfiguration(
 	t *testing.T,
@@ -60,7 +32,7 @@ func writeTestHostConfiguration(
 func TestHostDeclarativeConfiguration(t *testing.T) {
 	path := writeTestHostConfiguration(
 		t,
-		testHostConfiguration,
+		testutil.HostConfiguration,
 	)
 
 	cfg, err := loadHostConfiguration(path, "", "")
@@ -199,7 +171,7 @@ func TestHostLegacyConfiguration(t *testing.T) {
 func TestHostInvalidConfiguration(t *testing.T) {
 	path := writeTestHostConfiguration(
 		t,
-		testHostConfiguration,
+		testutil.HostConfiguration,
 	)
 
 	emptyPath := writeTestHostConfiguration(

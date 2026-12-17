@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"strings"
 	"testing"
 	"time"
 )
@@ -414,20 +413,8 @@ func TestSimpleUDPRejectUnexpectedPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := conn.Read()
-	if err == nil {
-		t.Fatal("expected remote peer rejection")
-	}
-
-	if !strings.Contains(err.Error(), "unexpected UDP peer") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if data != nil {
-		t.Fatal("unexpected peer payload was returned")
-	}
-
-	// The expected peer must remain functional.
+	// The unexpected datagram must not interrupt the flow.
+	// Only the authorized peer's payload may be delivered.
 	payload := []byte("authorized payload")
 
 	_, err = expected.WriteToUDP(payload, local)
@@ -435,7 +422,7 @@ func TestSimpleUDPRejectUnexpectedPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err = conn.Read()
+	data, err := conn.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
