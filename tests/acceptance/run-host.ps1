@@ -85,6 +85,9 @@ function Get-RequiredAcceptanceArtifacts {
         "recovery-test.py"
         "run-guest.sh"
         "run-guest-test.py"
+        "guest-profile.example.env"
+        "host-telemetry.example.yaml"
+        "README.md"
         "build-info.txt"
     )
 }

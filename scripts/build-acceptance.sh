@@ -83,6 +83,9 @@ cp tests/acceptance/host.ps1 \
     tests/acceptance/run-guest-test.py \
     tests/acceptance/run-host.ps1 \
     tests/acceptance/run-host-test.ps1 \
+    tests/acceptance/guest-profile.example.env \
+    tests/acceptance/host-telemetry.example.yaml \
+    tests/acceptance/README.md \
     "$package/"
 
 echo "=== Record build metadata ==="
@@ -137,6 +140,9 @@ echo "=== Generate and verify checksums ==="
         run-guest-test.py \
         run-host.ps1 \
         run-host-test.ps1 \
+        guest-profile.example.env \
+        host-telemetry.example.yaml \
+        README.md \
         build-info.txt \
         >SHA256SUMS
 

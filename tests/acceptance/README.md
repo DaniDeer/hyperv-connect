@@ -38,8 +38,11 @@ component updates.
 - Validated or reproducibly built guest forwarder.
 - Configured VM identity and network policy.
 - Appropriate authorized test endpoints.
-- Bash, curl, host, ip, awk, and grep on the guest.
-- Windows PowerShell or PowerShell on the host.
+- Bash, Python 3, curl, host, ip, awk, grep, and coreutils
+  on the guest.
+- Windows PowerShell 5.1 for automated native host acceptance.
+- A configured managed guest service for automated acceptance.
+- Authorized sudo access for guest service lifecycle operations.
 
 The acceptance scripts do not configure firewall rules,
 VPN settings, TAP interfaces, or organizational proxies.
@@ -66,8 +69,315 @@ See the [Project README](../../README.md).
 | `host.ps1` | Host acceptance and runtime evidence |
 | `guest.sh` | Guest connectivity acceptance |
 | `recovery.sh` | Transport interruption and recovery |
+| `run-host.ps1` | Automated native host acceptance |
+| `run-host-test.ps1` | Host orchestration regression tests |
+| `run-guest.sh` | Automated managed guest acceptance |
+| `run-guest-test.py` | Guest orchestration regression tests |
+| `network-probes.py` | Native TCP and UDP acceptance probes |
+| `network-probes-test.py` | Network probe regression tests |
+| `recovery-test.py` | Managed recovery regression tests |
+| `guest-profile.example.env` | Guest acceptance profile template |
+| `host-telemetry.example.yaml` | Host telemetry configuration fragment |
+| `README.md` | Acceptance runbook |
 | `build-info.txt` | Build and dependency metadata |
 | `SHA256SUMS` | Artifact integrity manifest |
+
+## Automated Native Acceptance
+
+The automated procedure is the preferred entry point for
+repeated native observability acceptance.
+
+It coordinates the existing host and guest acceptance
+components without introducing a separate management
+service or additional network listeners.
+
+The procedure requires a managed NixOS guest with an
+existing hyperv-connect.service configuration.
+
+The manual procedures below remain available for
+diagnosis, compatibility testing, and reference.
+
+### Prepare the Acceptance Package
+
+Execute the canonical quality gates from the repository
+root before building the acceptance package.
+
+```sh
+nix develop --no-update-lock-file --command ./scripts/verify-all.sh
+
+nix develop --no-update-lock-file --command ./scripts/build-acceptance.sh
+```
+
+The source tree must be clean and committed.
+
+Record the full source revision and archive SHA256.
+
+Transfer the archive to the Windows host and the guest
+using an approved transfer mechanism.
+
+Use a fresh dedicated acceptance directory for every run.
+
+Verify the archive SHA256 against the recorded value
+before extraction. Verify the extracted artifacts against
+SHA256SUMS before execution.
+
+On the Linux guest, verify the extracted package using:
+
+```sh
+sha256sum -c SHA256SUMS
+```
+
+The Windows host orchestrator verifies the required
+artifacts and source revision during preflight.
+
+The expected source revision must be obtained from the
+qualified source tree, not solely from the archive itself.
+
+### Prepare Local Profiles
+
+On Windows, copy the existing authorized host
+configuration into the acceptance directory as
+config.local.yaml.
+
+Merge the telemetry configuration from
+host-telemetry.example.yaml into the local configuration.
+
+Preserve the existing VM identity, connections, network
+configuration, and explicit forwarding policies.
+
+The managed file log must be host-managed.jsonl.
+
+The telemetry fragment is not a standalone host
+configuration.
+
+On the guest, prepare a local acceptance profile:
+
+```sh
+cp guest-profile.example.env guest-profile.local.env
+chmod 600 guest-profile.local.env
+```
+
+Replace all environment-specific example values with
+the actual authorized acceptance parameters.
+
+The example documentation addresses are placeholders
+and must not be used as real acceptance destinations.
+
+The profile is trusted Bash configuration and is sourced
+by the guest orchestrator. Review it before execution.
+
+Keep the local profiles outside version control.
+
+Before running acceptance, perform the native host
+reference checks described under External Forwarding
+Acceptance.
+
+Verify that the authorized destinations are reachable
+from the Windows host and that negative policy tests
+use appropriate reference destinations.
+
+Do not change organizational network policies, firewall
+rules, VPN settings, or proxy configuration to make
+acceptance pass.
+
+### Start the Windows Host Orchestrator
+
+Open Windows PowerShell 5.1 in the extracted acceptance
+directory.
+
+Replace FULL_SOURCE_REVISION with the recorded full
+40-character Git revision.
+
+```powershell
+.\run-host.ps1 `
+    -ConfigPath "config.local.yaml" `
+    -ExpectedRevision "FULL_SOURCE_REVISION" `
+    -HostLog "host-acceptance.log" `
+    -HostFileLog "host-managed.jsonl"
+```
+
+The host orchestrator performs package integrity checks,
+source revision verification, native regression tests,
+host startup, and independent process observation.
+
+It starts the host launcher and exit observer in
+separate PowerShell processes.
+
+Wait until the orchestrator reports that the guest
+acceptance orchestrator may be started.
+
+Do not start a second host runtime or exit observer.
+
+### Start the Managed Guest Orchestrator
+
+Open a terminal in the extracted acceptance directory
+on the NixOS guest.
+
+The managed hyperv-connect.service must be inactive
+before starting acceptance.
+
+The orchestrator owns the service lifecycle for the
+duration of the acceptance run.
+
+```sh
+bash ./run-guest.sh \
+    ./guest-profile.local.env \
+    ./reports/native-acceptance
+```
+
+The report directory must not already exist.
+
+The guest orchestrator validates its profile, requests
+sudo authorization, starts the managed service, and
+waits for gateway connectivity.
+
+It performs the initial network checks, UDP idle
+recovery, managed transport recovery, recovered
+network checks, and shutdown preparation.
+
+Do not start a separate guest forwarder or manually
+restart the managed service during the procedure.
+
+### Synchronization Checkpoints
+
+The host and guest orchestrators use explicit operator
+confirmation to coordinate acceptance phases.
+
+| Checkpoint | Operator action |
+| --- | --- |
+| Host startup | Start the guest when the host reports readiness |
+| Initial flow evidence | Enter YES in the guest after host confirmation |
+| Recovered flow evidence | Enter YES in the guest after host confirmation |
+| Active shutdown flow | Press Ctrl+C in the host launcher window |
+| Final host evidence | Enter YES in the guest after final host PASS |
+
+The initial UDP checkpoint keeps the same guest UDP
+socket open while the host observes the idle timeout.
+
+After confirmation, the guest sends another request
+through that socket before transport recovery.
+
+The recovered flow checkpoint waits for completed
+recovered UDP evidence before authorizing a new
+shutdown probe.
+
+Request host shutdown promptly after the host
+orchestrator reports a fresh active UDP snapshot.
+
+Press Ctrl+C only in the host launcher window.
+
+Do not interrupt the host orchestrator or the
+independent exit observer.
+
+The final guest confirmation must only be entered
+after the host orchestrator reports successful
+completion of final structured evidence validation.
+
+### Successful Completion
+
+Both orchestrators must report successful completion.
+
+The independent host exit report must record exit
+code zero and the SHA256 of the closed console log.
+
+The guest service must be inactive after completion.
+
+The final host report permits only the three explicit
+Windows regression skips because those suites have
+already passed in the same orchestration run.
+
+The guest connectivity reports permit only the two
+explicit external TCP skips because those checks are
+performed by the dedicated network probes.
+
+All other required acceptance checks must pass.
+
+The upstream UDP DNS probe demonstrates authorized
+bidirectional DNS transport using an expected
+NXDOMAIN response.
+
+It does not establish successful public DNS resolution.
+
+### Failure Handling
+
+Do not confirm a synchronization checkpoint when its
+required evidence is missing or a preceding check fails.
+
+A timeout, unexpected process exit, failed probe,
+invalid report, or failed integrity check invalidates
+the acceptance run.
+
+Preserve all generated evidence.
+
+If the host is still running, request graceful shutdown
+using Ctrl+C in its launcher window.
+
+Leave the independent exit observer running until host
+termination or its bounded observation timeout.
+
+Do not use forced process termination as a substitute
+for successful graceful shutdown acceptance.
+
+The guest orchestrator attempts to stop the service
+it owns when acceptance fails.
+
+If sudo authorization has expired or cleanup fails,
+verify the service state and perform authorized manual
+cleanup:
+
+```sh
+sudo systemctl stop hyperv-connect.service
+systemctl is-active hyperv-connect.service
+```
+
+The expected final service state is inactive.
+
+The orchestrator refreshes sudo authorization before
+recovery and regular guest shutdown. Unexpected failure
+cleanup may still require manual authorization.
+
+Use a fresh acceptance directory for a subsequent run.
+Do not overwrite or reuse failed-run evidence.
+
+### Automated Acceptance Evidence
+
+Preserve the following Windows artifacts:
+
+- build-info.txt
+- SHA256SUMS
+- host-regression.tap
+- host-acceptance.tap
+- host-acceptance.log
+- host-managed.jsonl
+- host-acceptance.log.exit.json
+- host-acceptance.log.observer.ready
+
+Preserve the following guest report artifacts:
+
+- guest.tap
+- network-initial.log
+- recovery.tap
+- guest-recovered.tap
+- network-recovered.log
+- network-shutdown.log
+
+Record the source revision, archive SHA256, relevant
+Windows and Linux versions, and overall acceptance
+result together with the evidence.
+
+Local profiles and raw evidence may contain sensitive
+environment-specific information.
+
+Follow the Evidence Handling requirements below.
+
+## Manual Acceptance Reference
+
+The following procedures document the individual
+acceptance components and their manual execution.
+
+Use them for targeted diagnosis and compatibility
+testing rather than repeating them after every
+successful automated acceptance run.
 
 ## 1. Build and Internal Regression
 
