@@ -18,7 +18,8 @@ section() {
 }
 
 authorize_service_control() {
-    timeout --kill-after=5s 120s sudo -v
+    # Interactive sudo must retain foreground terminal access.
+    timeout --foreground --kill-after=5s 120s sudo -v
 }
 
 service_control() {

@@ -285,6 +285,54 @@ class GuestProfileTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
 
 
+class GuestAuthorizationTests(unittest.TestCase):
+    def invoke(self, function, status=0):
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                """
+source "$1"
+
+status="$3"
+
+timeout() {
+    printf '%s\\n' "$@"
+    return "$status"
+}
+
+"$2"
+""",
+                "guest-authorization-test",
+                str(ORCHESTRATOR),
+                function,
+                str(status),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+
+    def test_interactive_authorization_preserves_foreground(self):
+        result = self.invoke("authorize_service_control")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "--foreground",
+                "--kill-after=5s",
+                "120s",
+                "sudo",
+                "-v",
+            ],
+        )
+
+    def test_authorization_failure_is_propagated(self):
+        result = self.invoke("authorize_service_control", 124)
+        self.assertEqual(result.returncode, 124)
+
+
 class GuestSequenceTests(unittest.TestCase):
     EXPECTED = [
         "service:start",
