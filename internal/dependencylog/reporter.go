@@ -5,6 +5,7 @@ package dependencylog
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 
 	"golang.org/x/time/rate"
@@ -20,6 +21,9 @@ const (
 //
 // Each reporter owns an independent rate limit.
 type reporter struct {
+	mu      sync.RWMutex
+	stopped bool
+
 	logger     *slog.Logger
 	limiter    *rate.Limiter
 	suppressed atomic.Uint64
@@ -50,6 +54,13 @@ func newReporter(
 // Suppression accounting describes rate-limited diagnostic
 // events, not failed logging deliveries.
 func (r *reporter) report(level slog.Level) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if r.stopped {
+		return
+	}
+
 	ctx := context.Background()
 
 	if !r.logger.Enabled(ctx, level) {
@@ -70,4 +81,15 @@ func (r *reporter) report(level slog.Level) {
 			r.suppressed.Load(),
 		),
 	)
+}
+
+// stop disables future diagnostic delivery and waits for
+// diagnostic calls already using the borrowed logger.
+//
+// Repeated and concurrent calls are safe.
+func (r *reporter) stop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.stopped = true
 }

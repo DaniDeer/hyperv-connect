@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/DaniDeer/hyperv-connect/internal/dependencylog"
 	"github.com/DaniDeer/hyperv-connect/internal/gateway"
 	"github.com/DaniDeer/hyperv-connect/internal/observability"
 
@@ -167,12 +168,22 @@ func run(ctx context.Context) error {
 		)
 	}
 
+	stopNetworkDiagnostics := dependencylog.InstallNetworkDiagnostics(
+		logging.Logger,
+	)
+
 	runErr := serveHost(
 		ctx,
 		configuration,
 		mode,
 		logging.Logger,
 	)
+
+	// Network diagnostic producers must have stopped before
+	// releasing their borrowed logging sink.
+	if !errors.Is(runErr, errHostRuntimeShutdown) {
+		stopNetworkDiagnostics()
+	}
 
 	return finishHostLogging(logging, runErr, os.Stderr)
 }

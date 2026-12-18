@@ -206,3 +206,61 @@ func TestReporterWithoutLogger(t *testing.T) {
 		t.Fatal("no-op logging consumed diagnostic budget")
 	}
 }
+
+func TestReporterStop(t *testing.T) {
+	var output bytes.Buffer
+
+	logger := slog.New(slog.NewJSONHandler(&output, nil))
+	r := newReporter(logger, "test-dependency")
+
+	r.report(slog.LevelWarn)
+
+	r.stop()
+	r.stop()
+
+	before := output.String()
+
+	r.report(slog.LevelWarn)
+	r.report(slog.LevelError)
+
+	if output.String() != before {
+		t.Fatal("stopped reporter emitted diagnostics")
+	}
+
+	if r.suppressed.Load() != 0 {
+		t.Fatal("stopped reporter changed suppression accounting")
+	}
+}
+
+func TestReporterConcurrentStop(t *testing.T) {
+	var output bytes.Buffer
+
+	logger := slog.New(slog.NewJSONHandler(&output, nil))
+	r := newReporter(logger, "test-dependency")
+
+	var workers sync.WaitGroup
+
+	for range 64 {
+		workers.Go(func() {
+			r.report(slog.LevelWarn)
+		})
+	}
+
+	for range 8 {
+		workers.Go(func() {
+			r.stop()
+		})
+	}
+
+	workers.Wait()
+
+	before := output.String()
+
+	for range 10 {
+		r.report(slog.LevelError)
+	}
+
+	if output.String() != before {
+		t.Fatal("diagnostics emitted after concurrent stop")
+	}
+}
