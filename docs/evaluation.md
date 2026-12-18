@@ -1690,6 +1690,177 @@ readiness.
 Further practical validation and comparison with alternative
 approaches are required before selecting the final architecture.
 
+## Observability Integration Qualification
+
+### Qualification Record
+
+The automated native acceptance sequence completed
+successfully on 2026-12-18.
+
+| Property | Qualified value |
+| --- | --- |
+| Source revision | `dfb23c05ef13d4c371e3085d44db330cb5a781cc` |
+| Source tree | `41b9255ca543227bd7157c57b8b096f847140c8a` |
+| Source state | Clean |
+| Build target | Windows amd64, CGO disabled |
+| Go toolchain | 1.26.12 |
+| Windows environment | Windows 11 Enterprise, build 26200 |
+| PowerShell | 5.1 |
+| Guest environment | NixOS 26.05, x86_64 |
+| Guest kernel | 6.18.64 |
+| Native acceptance | Passed |
+
+The [qualified source revision](https://github.com/DaniDeer/hyperv-connect/commit/dfb23c05ef13d4c371e3085d44db330cb5a781cc)
+was built from a clean committed source tree.
+
+Acceptance archive SHA256:
+
+`1c455e8a30ef15c8f01e8d1901ba4e034a137053284d3ef783aa8d37d3ffebba`
+
+Archive integrity was verified on both operating systems.
+All 25 manifest-protected artifacts passed verification.
+
+### Local Regression Qualification
+
+| Acceptance regression suite | Passed |
+| --- | ---: |
+| Network probes | 22 |
+| Managed recovery | 11 |
+| Guest orchestrator | 46 |
+| Host orchestrator | 64 |
+| Total | 143 |
+
+The infrastructure quality gate passed at the qualified
+revision. The final complete canonical quality gate and
+hosted CI qualification remain separate integration steps.
+
+### Native Acceptance Results
+
+| Acceptance area | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Initial Windows regression | 9 | 0 | 1 |
+| Initial guest connectivity | 10 | 0 | 2 |
+| Managed transport recovery | 3 | 0 | 0 |
+| Recovered guest connectivity | 10 | 0 | 2 |
+| Final Windows acceptance | 13 | 0 | 3 |
+
+The skips matched the defined acceptance profiles.
+Dedicated network probes covered the external TCP checks
+omitted from the guest connectivity reports.
+
+The final Windows report omitted regression suites already
+executed during the initial host preflight.
+
+The native acceptance sequence established:
+
+- Successful host startup and independent exit observation.
+- Managed guest startup and gateway readiness.
+- Local HTTP, UDP echo, and DNS connectivity.
+- Authorized internal enterprise DNS resolution.
+- Authorized external TCP and UDP connectivity.
+- TCP and UDP destination policy rejection.
+- UDP flow expiration and subsequent guest socket reuse.
+- Managed transport interruption and recovery.
+- Recovered guest connectivity and host flow evidence.
+- A fresh active UDP metric snapshot before host shutdown.
+- Controlled host shutdown with an active UDP flow.
+- Structured console and managed file logging.
+- Matching critical evidence across both logging sinks.
+- Final runtime lifecycle and metric validation.
+- Successful independent host exit evidence.
+- Successful managed guest service cleanup.
+
+Both orchestrators reported successful completion.
+
+The independent host exit evidence passed validation,
+including exit code zero and closed console log integrity.
+
+The guest service ended in the inactive and dead states
+with a successful service result.
+
+### UDP and Recovery Observations
+
+| Measurement | Initial probes | Recovered probes |
+| --- | ---: | ---: |
+| Successful TCP connections | 2 | 2 |
+| Sent UDP datagrams | 4 | 1 |
+| Received UDP datagrams | 4 | 1 |
+| Sent UDP bytes | 132 | 33 |
+| Received UDP bytes | 492 | 123 |
+
+The initial UDP probe retained its guest socket across
+the host flow idle timeout and completed another transfer
+after host evidence confirmation.
+
+The managed transport recovery observation was one second.
+This is a functional observation from one acceptance run,
+not a statistically qualified recovery latency measurement.
+
+The authorized upstream UDP DNS probe received the expected
+NXDOMAIN response. It established bidirectional transport,
+not successful public DNS resolution.
+
+### Automation Qualification History
+
+| Revision | Result | Observation |
+| --- | --- | --- |
+| `835c85e` | Passed | Manual native observability acceptance |
+| `009899e` | Failed | Interactive sudo foreground terminal access |
+| `5648262` | Failed | UDP checkpoint input normalization |
+| `dfb23c0` | Passed | Complete automated native acceptance |
+
+The first automated run exposed an interactive sudo
+authorization failure. Foreground terminal access was
+restored and covered by guest orchestration regression tests.
+
+The second automated run confirmed the sudo correction
+but exposed incorrect newline normalization in the UDP
+checkpoint confirmation.
+
+The input normalization defect was reproduced independently
+of the native environment. Regression tests demonstrated
+the expected failures before correction and passed afterward.
+
+The final native run confirmed both corrections without
+changing the production networking components.
+
+An earlier diagnostic run also observed an unexpected
+transport failure that did not recur in the successful
+manual or final automated acceptance runs.
+
+Its underlying cause remains unresolved.
+
+Failed-run evidence remains separate from successful-run
+evidence and must not be overwritten.
+
+### Qualification Boundaries
+
+The successful run establishes functional native acceptance
+for the tested single-VM configuration.
+
+The following remain outside this qualification:
+
+- Representative observability CPU and memory overhead.
+- Logging throughput and sustained resource consumption.
+- Performance distributions and sustained load behavior.
+- Complete enterprise DNS and resolver fallback behavior.
+- Public DNS resolution in the evaluated enterprise environment.
+- Recovery across operating system and VPN changes.
+- Concurrent multi-VM operation.
+- External telemetry exporters and production trace correlation.
+- Final hosted CI, pull request review, and integration.
+- Production readiness and versioned release authorization.
+
+The acceptance results do not establish authorization
+for additional network destinations.
+
+Raw runtime evidence, local configuration profiles,
+enterprise endpoints, and environment-specific identifiers
+remain outside the repository.
+
+This record preserves sanitized qualification results.
+The original native reports and logs remain locally retained.
+
 ## Decision
 
 Pending evaluation.

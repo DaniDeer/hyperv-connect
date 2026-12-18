@@ -222,7 +222,7 @@ duration of the acceptance run.
 ```sh
 bash ./run-guest.sh \
     ./guest-profile.local.env \
-    ./reports/native-acceptance
+    ./native-acceptance
 ```
 
 The report directory must not already exist.
@@ -239,6 +239,15 @@ Do not start a separate guest forwarder or manually
 restart the managed service during the procedure.
 
 ### Synchronization Checkpoints
+
+The automated sequence was successfully qualified on
+2026-12-18 at revision `dfb23c0`.
+
+Enter YES only after the corresponding host confirmation.
+A guest prompt alone does not establish host readiness.
+
+The UDP idle timeout is observed through host evidence,
+not through a fixed operator delay.
 
 The host and guest orchestrators use explicit operator
 confirmation to coordinate acceptance phases.
@@ -281,6 +290,15 @@ The independent host exit report must record exit
 code zero and the SHA256 of the closed console log.
 
 The guest service must be inactive after completion.
+
+Verify the final managed service state:
+
+```sh
+systemctl show hyperv-connect.service \
+    -p ActiveState -p SubState -p Result
+```
+
+The expected state is inactive, dead, and successful.
 
 The final host report permits only the three explicit
 Windows regression skips because those suites have

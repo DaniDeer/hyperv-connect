@@ -94,8 +94,8 @@ implementation, qualification, or explicit disposition.
 | OBS-02 | Shared logging and resource lifecycle | Locally qualified |
 | OBS-03 | Structured application logging | Locally qualified |
 | OBS-04 | Dependency adapters and diagnostic privacy | Locally qualified |
-| OBS-05 | Documentation and acceptance infrastructure | In progress |
-| OBS-06 | Native Windows and Hyper-V acceptance | Pending |
+| OBS-05 | Documentation and acceptance infrastructure | Completed |
+| OBS-06 | Native Windows and Hyper-V acceptance | In progress |
 | OBS-07 | Pull request review and final integration | Pending |
 
 #### Implementation and Qualification
@@ -112,16 +112,27 @@ implementation, qualification, or explicit disposition.
 - [x] Preserve bounded audit and metric attributes.
 - [x] Define trace correlation and export boundaries.
 - [x] Document the implemented observability architecture.
-- [ ] Update native structured JSON acceptance tooling.
+- [x] Update native structured JSON acceptance tooling.
 - [ ] Qualify observability resource and performance overhead.
 - [ ] Complete all canonical local quality gates.
-- [ ] Complete native Windows regression qualification.
-- [ ] Complete native Hyper-V connectivity regression.
-- [ ] Validate console and managed file logging on Windows.
-- [ ] Validate final metrics, runtime recovery, and shutdown.
-- [ ] Record sanitized native acceptance evidence.
+- [x] Complete native Windows regression qualification.
+- [x] Complete native Hyper-V connectivity regression.
+- [x] Validate console and managed file logging on Windows.
+- [x] Validate final metrics, runtime recovery, and shutdown.
+- [x] Record sanitized native acceptance evidence.
 - [ ] Complete hosted CI and pull request review.
 - [ ] Establish the qualified observability baseline on main.
+
+The automated native acceptance sequence is qualified
+at revision `dfb23c0`.
+
+See the [Observability Integration Qualification](evaluation.md)
+for the sanitized acceptance record, automation qualification
+history, and remaining limitations.
+
+OBS-06 remains open for representative resource and
+performance qualification and the final canonical local
+quality gates.
 
 The application owns logging and telemetry configuration.
 
