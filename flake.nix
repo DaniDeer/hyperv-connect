@@ -83,6 +83,7 @@
 
           # Quality assurance
           python3
+          powershell
           markdownlint-cli2
           lychee
           actionlint
