@@ -371,7 +371,7 @@ function Test-InitialFlowReadiness {
     return ($tcp.Count -ge 2 -and $idle.Count -ge 1)
 }
 
-function Test-RecoveredFlowReadiness {
+function Get-RecoveredRuntimeRecords {
     param([object[]]$Records)
 
     $connections = @(
@@ -381,7 +381,7 @@ function Test-RecoveredFlowReadiness {
     )
 
     if ($connections.Count -lt 2) {
-        return $false
+        return
     }
 
     if ($connections.Count -ne 2) {
@@ -390,11 +390,17 @@ function Test-RecoveredFlowReadiness {
 
     $runtimeID = $connections[1].'runtime.id'
 
+    $Records | Where-Object {
+        $_.PSObject.Properties["runtime.id"] -and
+        $_.'runtime.id' -eq $runtimeID
+    }
+}
+
+function Test-RecoveredFlowReadiness {
+    param([object[]]$Records)
+
     $runtime = @(
-        $Records | Where-Object {
-            $_.PSObject.Properties["runtime.id"] -and
-            $_.'runtime.id' -eq $runtimeID
-        }
+        Get-RecoveredRuntimeRecords -Records $Records
     )
 
     $tcp = @(
@@ -405,9 +411,28 @@ function Test-RecoveredFlowReadiness {
         }
     )
 
-    if ($tcp.Count -lt 2) {
-        return $false
-    }
+    $udp = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "flow.closed" -and
+            $_.protocol -ceq "udp" -and
+            $_.outcome -ceq "idle_timeout" -and
+            $_.sent_datagrams -gt 0 -and
+            $_.received_datagrams -gt 0
+        }
+    )
+
+    return ($tcp.Count -ge 2 -and $udp.Count -ge 1)
+}
+
+function Test-ShutdownFlowReadiness {
+    param(
+        [object[]]$Records,
+        [DateTimeOffset]$AuthorizedAfter
+    )
+
+    $runtime = @(
+        Get-RecoveredRuntimeRecords -Records $Records
+    )
 
     $snapshots = @(
         $runtime | Where-Object {
@@ -421,10 +446,14 @@ function Test-RecoveredFlowReadiness {
     }
 
     $latest = $snapshots[-1]
+    $timestamp = [DateTimeOffset]$latest.time
+
+    if ($timestamp -le $AuthorizedAfter) {
+        return $false
+    }
 
     $age = (
-        [DateTimeOffset]::UtcNow -
-        [DateTimeOffset]$latest.time
+        [DateTimeOffset]::UtcNow - $timestamp
     ).TotalSeconds
 
     if ($age -lt 0 -or $age -gt 15) {
@@ -494,6 +523,8 @@ function Invoke-HostRuntime {
                 $HostLog
                 "-ReadyPath"
                 $readyPath
+                "-ExpectedLauncherId"
+                "$($launcher.Id)"
                 "-TimeoutSeconds"
                 "1200"
             ) `
@@ -505,9 +536,32 @@ function Invoke-HostRuntime {
             -Process $observer `
             -TimeoutSeconds 30 `
             -Condition {
-                return (
-                    Test-Path -LiteralPath $readyPath -PathType Leaf
+                if (-not (Test-Path -LiteralPath $readyPath -PathType Leaf)) {
+                    return $false
+                }
+
+                $observedId = Get-Content `
+                    -LiteralPath $readyPath `
+                    -Raw
+
+                if ($observedId -notmatch '^[1-9][0-9]*$') {
+                    throw "Invalid observer readiness identity."
+                }
+
+                $candidates = @(
+                    Get-Process `
+                        -Name "hyperv-connect-host" `
+                        -ErrorAction SilentlyContinue
                 )
+
+                if (
+                    $candidates.Count -ne 1 -or
+                    "$($candidates[0].Id)" -cne $observedId
+                ) {
+                    throw "Observer readiness process identity mismatch."
+                }
+
+                return $true
             }
 
         Write-Host ""
@@ -530,7 +584,7 @@ function Invoke-HostRuntime {
             -ForegroundColor Green
 
         Wait-AcceptanceCondition `
-            -Description "Recovered runtime with active UDP flow" `
+            -Description "Recovered TCP and completed UDP flow evidence" `
             -Process $observer `
             -TimeoutSeconds 600 `
             -Condition {
@@ -542,6 +596,27 @@ function Invoke-HostRuntime {
             }
 
         Write-Host ""
+        $shutdownAuthorizedAfter = [DateTimeOffset]::UtcNow
+
+        Write-Host "Confirm YES at the guest shutdown preparation checkpoint." `
+            -ForegroundColor Green
+
+        Wait-AcceptanceCondition `
+            -Description "New active UDP shutdown flow" `
+            -Process $observer `
+            -TimeoutSeconds 300 `
+            -Condition {
+                $records = @(Read-LiveHostEvidence -Path $HostLog)
+
+                return (
+                    Test-ShutdownFlowReadiness `
+                        -Records $records `
+                        -AuthorizedAfter $shutdownAuthorizedAfter
+                )
+            }
+
+        Write-Host ""
+
         Write-Host "Press Ctrl+C NOW in the HOST LAUNCHER window." `
             -ForegroundColor Green
 
@@ -562,6 +637,21 @@ function Invoke-HostRuntime {
             -ForegroundColor Green
 
         Write-Host "PASS: Host acceptance sequence completed."
+    } catch {
+        Write-Warning "Host acceptance did not complete successfully."
+        Write-Warning "Preserve all generated acceptance evidence."
+
+        if ($null -ne $launcher -and -not $launcher.HasExited) {
+            Write-Warning "The host launcher may still be running."
+            Write-Warning "Request graceful shutdown with Ctrl+C in the host launcher window."
+        }
+
+        if ($null -ne $observer -and -not $observer.HasExited) {
+            Write-Warning "Leave the exit observer running until host shutdown or observation timeout."
+        }
+
+        Write-Warning "Do not confirm successful acceptance in the guest."
+        throw
     } finally {
         if ($null -ne $observer) {
             $observer.Dispose()
@@ -569,6 +659,43 @@ function Invoke-HostRuntime {
 
         if ($null -ne $launcher) {
             $launcher.Dispose()
+        }
+    }
+}
+
+function Assert-FinalHostTAP {
+    param([string]$Path)
+
+    $expected = @(
+        "TAP version 13"
+        "ok 1 - Hypervisor present"
+        "ok 2 - Hyper-V Virtual Machine Management running"
+        "ok 3 - Host binary integrity"
+        "ok 4 - Test binary integrity"
+        "ok 5 - Gateway test binary integrity"
+        "ok 6 - Dependency diagnostic test binary integrity"
+        "ok 7 - Windows regression explicitly skipped # SKIP"
+        "ok 8 - Windows gateway regression explicitly skipped # SKIP"
+        "ok 9 - Windows dependency regression explicitly skipped # SKIP"
+        "ok 10 - Console and file structured JSON evidence"
+        "ok 11 - Console runtime lifecycle and recovery"
+        "ok 12 - File runtime lifecycle and recovery"
+        "ok 13 - Console TCP UDP policy and metric evidence"
+        "ok 14 - File TCP UDP policy and metric evidence"
+        "ok 15 - Matching critical logging sink evidence"
+        "ok 16 - Successful host process exit"
+        "1..16"
+    )
+
+    $actual = @(Get-Content -LiteralPath $Path)
+
+    if ($actual.Count -ne $expected.Count) {
+        throw "Incomplete final host acceptance report."
+    }
+
+    for ($index = 0; $index -lt $expected.Count; $index++) {
+        if ($actual[$index] -cne $expected[$index]) {
+            throw "Unexpected final host acceptance evidence."
         }
     }
 }
@@ -597,10 +724,31 @@ function Assert-FinalHostReport {
         throw "Final structured host acceptance failed."
     }
 
+    Assert-FinalHostTAP -Path "host-acceptance.tap"
+
     Write-Host "[PASS] Final structured host evidence"
 }
 
+function Assert-NativeHostEnvironment {
+    if (
+        $PSVersionTable.PSEdition -ne "Desktop" -or
+        $PSVersionTable.PSVersion.Major -ne 5 -or
+        $PSVersionTable.PSVersion.Minor -lt 1 -or
+        $env:OS -ne "Windows_NT"
+    ) {
+        throw "Native host acceptance requires Windows PowerShell 5.1."
+    }
+
+    $powershell = Join-Path $PSHOME "powershell.exe"
+
+    if (-not (Test-Path -LiteralPath $powershell -PathType Leaf)) {
+        throw "Native Windows PowerShell executable unavailable."
+    }
+}
+
 function Invoke-HostAcceptance {
+    Assert-NativeHostEnvironment
+
     Push-Location $PSScriptRoot
 
     try {

@@ -159,6 +159,8 @@ run_acceptance() {
 
     network_probes recovered
 
+    confirm "Confirm recovered host flow evidence and shutdown probe authorization."
+
     section "Host shutdown preparation"
 
     network_probes shutdown
@@ -197,6 +199,10 @@ main() {
         command -v "$command" >/dev/null ||
             die "Missing command: $command"
     done
+
+    if [[ "$profile" != */* ]]; then
+        profile="./$profile"
+    fi
 
     # The local profile is trusted shell configuration.
     # shellcheck disable=SC1090

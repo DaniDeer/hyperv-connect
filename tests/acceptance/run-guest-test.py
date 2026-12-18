@@ -178,6 +178,7 @@ class GuestSequenceTests(unittest.TestCase):
         "recovery",
         "guest:guest-recovered.tap",
         "network:recovered",
+        "confirm:recovered",
         "network:shutdown",
         "confirm:shutdown",
         "service:stop",
@@ -223,6 +224,9 @@ confirm() {
     case "$1" in
         "Confirm initial"*)
             event "confirm:initial"
+            ;;
+        "Confirm recovered"*)
+            event "confirm:recovered"
             ;;
         "Confirm active"*)
             event "confirm:shutdown"
@@ -314,6 +318,9 @@ run_acceptance
 
     def test_recovered_probe_failure_cleanup(self):
         self.assert_failed_sequence("network:recovered")
+
+    def test_recovered_confirmation_failure_cleanup(self):
+        self.assert_failed_sequence("confirm:recovered")
 
     def test_shutdown_probe_failure_cleanup(self):
         self.assert_failed_sequence("network:shutdown")

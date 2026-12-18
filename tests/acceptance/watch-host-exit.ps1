@@ -8,7 +8,9 @@ param(
     [ValidateRange(1, 3600)]
     [int]$TimeoutSeconds = 300,
 
-    [string]$ReadyPath = ""
+    [string]$ReadyPath = "",
+
+    [int]$ExpectedLauncherId = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -99,6 +101,24 @@ try {
         throw "Host launcher does not match the acceptance session."
     }
 
+    if ($ExpectedLauncherId -ne 0) {
+        if ($parent.ParentProcessId -ne $ExpectedLauncherId) {
+            throw "Unexpected acceptance launcher process identity."
+        }
+
+        $launcher = Get-CimInstance `
+            -ClassName Win32_Process `
+            -Filter "ProcessId = $ExpectedLauncherId"
+
+        if (
+            $null -eq $launcher -or
+            $launcher.Name -ne "powershell.exe" -or
+            $launcher.CreationDate -gt $parent.CreationDate
+        ) {
+            throw "Invalid acceptance launcher process."
+        }
+    }
+
     Write-Host "[PASS] Acceptance launch identity verified"
 
     $onReady = $null
@@ -107,21 +127,23 @@ try {
         $onReady = {
             $readyFile = Join-Path $PSScriptRoot $ReadyPath
 
-            $stream = [System.IO.File]::Open(
-                $readyFile,
-                [System.IO.FileMode]::CreateNew,
-                [System.IO.FileAccess]::Write,
-                [System.IO.FileShare]::None
-            )
+            $temporaryPath = "$readyFile.$([Guid]::NewGuid().ToString('N')).tmp"
 
             try {
-                $bytes = [System.Text.Encoding]::ASCII.GetBytes(
-                    "$($process.Id)"
+                [System.IO.File]::WriteAllText(
+                    $temporaryPath,
+                    "$($process.Id)",
+                    [System.Text.Encoding]::ASCII
                 )
 
-                $stream.Write($bytes, 0, $bytes.Length)
+                [System.IO.File]::Move(
+                    $temporaryPath,
+                    $readyFile
+                )
             } finally {
-                $stream.Dispose()
+                if (Test-Path -LiteralPath $temporaryPath) {
+                    Remove-Item -LiteralPath $temporaryPath -Force
+                }
             }
         }
     }
