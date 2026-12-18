@@ -345,7 +345,111 @@ try {
     }
 
     Write-Host ""
-    Write-Host "PASS: $script:Passed host preflight regression tests."
+    $livePath = Join-Path $root "live.log"
+    $encoding = New-Object System.Text.UTF8Encoding($false)
+
+    Test-Case "Missing live evidence is not ready" {
+        $records = @(Read-LiveHostEvidence -Path $livePath)
+
+        if ($records.Count -ne 0) {
+            throw "Unexpected live evidence."
+        }
+    }
+
+    Test-Case "Empty live evidence is not ready" {
+        [System.IO.File]::WriteAllText(
+            $livePath,
+            "",
+            $encoding
+        )
+
+        $records = @(Read-LiveHostEvidence -Path $livePath)
+
+        if ($records.Count -ne 0) {
+            throw "Unexpected live evidence."
+        }
+    }
+
+    Test-Case "Complete live JSON records" {
+        [System.IO.File]::WriteAllText(
+            $livePath,
+            "{`"msg`":`"host.started`"}`n" +
+            "{`"msg`":`"host.waiting`"}`n",
+            $encoding
+        )
+
+        $records = @(Read-LiveHostEvidence -Path $livePath)
+
+        if (
+            $records.Count -ne 2 -or
+            $records[0].msg -ne "host.started" -or
+            $records[1].msg -ne "host.waiting"
+        ) {
+            throw "Unexpected live evidence records."
+        }
+    }
+
+    Test-Case "Incomplete trailing JSON is deferred" {
+        [System.IO.File]::WriteAllText(
+            $livePath,
+            "{`"msg`":`"host.started`"}`n" +
+            "{`"msg`":",
+            $encoding
+        )
+
+        $records = @(Read-LiveHostEvidence -Path $livePath)
+
+        if (
+            $records.Count -ne 1 -or
+            $records[0].msg -ne "host.started"
+        ) {
+            throw "Unexpected incomplete-record handling."
+        }
+    }
+
+    Test-Case "Completed trailing JSON becomes visible" {
+        [System.IO.File]::AppendAllText(
+            $livePath,
+            "`"host.waiting`"}`n",
+            $encoding
+        )
+
+        $records = @(Read-LiveHostEvidence -Path $livePath)
+
+        if (
+            $records.Count -ne 2 -or
+            $records[1].msg -ne "host.waiting"
+        ) {
+            throw "Completed record was not observed."
+        }
+    }
+
+    Test-Case "Reject malformed complete JSON" {
+        [System.IO.File]::WriteAllText(
+            $livePath,
+            "{invalid}`n",
+            $encoding
+        )
+
+        Assert-Throws {
+            Read-LiveHostEvidence -Path $livePath
+        } "Invalid live acceptance evidence JSON"
+    }
+
+    Test-Case "Reject empty complete record" {
+        [System.IO.File]::WriteAllText(
+            $livePath,
+            "`n",
+            $encoding
+        )
+
+        Assert-Throws {
+            Read-LiveHostEvidence -Path $livePath
+        } "Invalid live acceptance evidence record"
+    }
+
+    Write-Host ""
+    Write-Host "PASS: $script:Passed host orchestrator regression tests."
 } finally {
     Pop-Location
 

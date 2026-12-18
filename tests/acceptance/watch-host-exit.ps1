@@ -6,7 +6,9 @@ param(
     [string]$LogPath,
 
     [ValidateRange(1, 3600)]
-    [int]$TimeoutSeconds = 300
+    [int]$TimeoutSeconds = 300,
+
+    [string]$ReadyPath = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,6 +24,16 @@ foreach ($file in @($ConfigPath, $HostBinary, $LogPath)) {
 
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
         throw "Required local file not found."
+    }
+}
+
+if ($ReadyPath -ne "") {
+    if ($ReadyPath -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]*$') {
+        throw "Expected a local readiness filename."
+    }
+
+    if (Test-Path -LiteralPath $ReadyPath) {
+        throw "Readiness artifact already exists."
     }
 }
 
@@ -89,10 +101,36 @@ try {
 
     Write-Host "[PASS] Acceptance launch identity verified"
 
+    $onReady = $null
+
+    if ($ReadyPath -ne "") {
+        $onReady = {
+            $readyFile = Join-Path $PSScriptRoot $ReadyPath
+
+            $stream = [System.IO.File]::Open(
+                $readyFile,
+                [System.IO.FileMode]::CreateNew,
+                [System.IO.FileAccess]::Write,
+                [System.IO.FileShare]::None
+            )
+
+            try {
+                $bytes = [System.Text.Encoding]::ASCII.GetBytes(
+                    "$($process.Id)"
+                )
+
+                $stream.Write($bytes, 0, $bytes.Length)
+            } finally {
+                $stream.Dispose()
+            }
+        }
+    }
+
     $exitCode = Wait-ObservedHostExit `
         -Process $process `
         -ConsoleLog $LogPath `
-        -TimeoutSeconds $TimeoutSeconds
+        -TimeoutSeconds $TimeoutSeconds `
+        -OnReady $onReady
 } finally {
     $process.Dispose()
 }

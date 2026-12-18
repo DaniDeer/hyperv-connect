@@ -211,6 +211,395 @@ function Invoke-HostRegression {
     Assert-RegressionReport -Path "host-regression.tap"
 }
 
+function Read-LiveHostEvidence {
+    param([string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return
+    }
+
+    $resolvedPath = (Resolve-Path -LiteralPath $Path).Path
+
+    $stream = [System.IO.File]::Open(
+        $resolvedPath,
+        [System.IO.FileMode]::Open,
+        [System.IO.FileAccess]::Read,
+        [System.IO.FileShare]::ReadWrite
+    )
+
+    try {
+        # Read only the bytes present when this snapshot began.
+        $length = $stream.Length
+
+        if ($length -gt 16777216) {
+            throw "Live acceptance evidence exceeds size limit."
+        }
+
+        $bytes = New-Object byte[] ([int]$length)
+        $offset = 0
+
+        while ($offset -lt $length) {
+            $count = $stream.Read(
+                $bytes,
+                $offset,
+                [int]($length - $offset)
+            )
+
+            if ($count -eq 0) {
+                throw "Live acceptance evidence was truncated."
+            }
+
+            $offset += $count
+        }
+    } finally {
+        $stream.Dispose()
+    }
+
+    $lastNewline = [Array]::LastIndexOf(
+        $bytes,
+        [byte]10
+    )
+
+    if ($lastNewline -lt 0) {
+        return
+    }
+
+    $encoding = New-Object System.Text.UTF8Encoding($false, $true)
+
+    $text = $encoding.GetString(
+        $bytes,
+        0,
+        $lastNewline + 1
+    )
+
+    $lines = $text.Split([char]10)
+
+    for ($index = 0; $index -lt ($lines.Count - 1); $index++) {
+        $line = $lines[$index].TrimEnd([char]13)
+
+        if (
+            [string]::IsNullOrWhiteSpace($line) -or
+            -not $line.TrimStart().StartsWith("{")
+        ) {
+            throw "Invalid live acceptance evidence record."
+        }
+
+        try {
+            $record = ConvertFrom-Json `
+                -InputObject $line `
+                -ErrorAction Stop
+        } catch {
+            throw "Invalid live acceptance evidence JSON."
+        }
+
+        if ($record -isnot [PSCustomObject]) {
+            throw "Invalid live acceptance evidence object."
+        }
+
+        $record
+    }
+}
+
+function Wait-AcceptanceCondition {
+    param(
+        [scriptblock]$Condition,
+        [string]$Description,
+        [int]$TimeoutSeconds = 120,
+        [System.Diagnostics.Process]$Process
+    )
+
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+
+    while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        if ($null -ne $Process -and $Process.HasExited) {
+            throw "Acceptance process exited: $Description"
+        }
+
+        if (& $Condition) {
+            Write-Host "[PASS] $Description"
+            return
+        }
+
+        Start-Sleep -Milliseconds 500
+    }
+
+    throw "Acceptance timeout: $Description"
+}
+
+function Test-InitialFlowReadiness {
+    param([object[]]$Records)
+
+    $runtime = @(
+        $Records | Where-Object {
+            $_.PSObject.Properties["runtime.id"] -and
+            $_.'runtime.id' -eq 1
+        }
+    )
+
+    $tcp = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "flow.closed" -and
+            $_.protocol -ceq "tcp" -and
+            $_.outcome -ceq "success"
+        }
+    )
+
+    $idle = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "flow.closed" -and
+            $_.protocol -ceq "udp" -and
+            $_.outcome -ceq "idle_timeout" -and
+            $_.sent_datagrams -ge 3 -and
+            $_.received_datagrams -ge 3
+        }
+    )
+
+    foreach ($protocol in @("tcp", "udp")) {
+        $rejected = @(
+            $runtime | Where-Object {
+                $_.msg -ceq "flow.rejected" -and
+                $_.protocol -ceq $protocol -and
+                $_.reason -ceq "policy"
+            }
+        )
+
+        if ($rejected.Count -eq 0) {
+            return $false
+        }
+    }
+
+    return ($tcp.Count -ge 2 -and $idle.Count -ge 1)
+}
+
+function Test-RecoveredFlowReadiness {
+    param([object[]]$Records)
+
+    $connections = @(
+        $Records | Where-Object {
+            $_.msg -ceq "vm.connected"
+        }
+    )
+
+    if ($connections.Count -lt 2) {
+        return $false
+    }
+
+    if ($connections.Count -ne 2) {
+        throw "Unexpected additional runtime connection."
+    }
+
+    $runtimeID = $connections[1].'runtime.id'
+
+    $runtime = @(
+        $Records | Where-Object {
+            $_.PSObject.Properties["runtime.id"] -and
+            $_.'runtime.id' -eq $runtimeID
+        }
+    )
+
+    $tcp = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "flow.closed" -and
+            $_.protocol -ceq "tcp" -and
+            $_.outcome -ceq "success"
+        }
+    )
+
+    if ($tcp.Count -lt 2) {
+        return $false
+    }
+
+    $snapshots = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "metrics.snapshot" -and
+            $_.trigger -ceq "periodic"
+        }
+    )
+
+    if ($snapshots.Count -eq 0) {
+        return $false
+    }
+
+    $latest = $snapshots[-1]
+
+    $age = (
+        [DateTimeOffset]::UtcNow -
+        [DateTimeOffset]$latest.time
+    ).TotalSeconds
+
+    if ($age -lt 0 -or $age -gt 15) {
+        return $false
+    }
+
+    $active = @(
+        $latest.snapshot.metrics | Where-Object {
+            $_.name -ceq "hyperv_connect.flow.active" -and
+            $_.attributes.protocol -ceq "udp" -and
+            $_.value -gt 0
+        }
+    )
+
+    return ($active.Count -eq 1)
+}
+
+function Invoke-HostRuntime {
+    param([hashtable]$Hashes)
+
+    $powershell = Join-Path $PSHOME "powershell.exe"
+    $readyPath = "$HostLog.observer.ready"
+
+    Assert-FreshPath -Path $readyPath
+
+    $launcher = $null
+    $observer = $null
+
+    try {
+        $launcher = Start-Process `
+            -FilePath $powershell `
+            -ArgumentList @(
+                "-NoProfile"
+                "-File"
+                ".\start-host.ps1"
+                "-ConfigPath"
+                $ConfigPath
+                "-LogPath"
+                $HostLog
+            ) `
+            -WorkingDirectory $PSScriptRoot `
+            -PassThru
+
+        Wait-AcceptanceCondition `
+            -Description "Host startup" `
+            -Process $launcher `
+            -TimeoutSeconds 30 `
+            -Condition {
+                $records = @(Read-LiveHostEvidence -Path $HostLog)
+
+                return (@(
+                    $records | Where-Object {
+                        $_.msg -ceq "host.waiting"
+                    }
+                ).Count -eq 1)
+            }
+
+        $observer = Start-Process `
+            -FilePath $powershell `
+            -ArgumentList @(
+                "-NoProfile"
+                "-File"
+                ".\watch-host-exit.ps1"
+                "-ConfigPath"
+                $ConfigPath
+                "-LogPath"
+                $HostLog
+                "-ReadyPath"
+                $readyPath
+                "-TimeoutSeconds"
+                "1200"
+            ) `
+            -WorkingDirectory $PSScriptRoot `
+            -PassThru
+
+        Wait-AcceptanceCondition `
+            -Description "Independent exit observer ready" `
+            -Process $observer `
+            -TimeoutSeconds 30 `
+            -Condition {
+                return (
+                    Test-Path -LiteralPath $readyPath -PathType Leaf
+                )
+            }
+
+        Write-Host ""
+        Write-Host "Start the guest acceptance orchestrator now."
+
+        Wait-AcceptanceCondition `
+            -Description "Initial TCP UDP policy and idle evidence" `
+            -Process $observer `
+            -TimeoutSeconds 300 `
+            -Condition {
+                $records = @(Read-LiveHostEvidence -Path $HostLog)
+
+                return (
+                    Test-InitialFlowReadiness -Records $records
+                )
+            }
+
+        Write-Host ""
+        Write-Host "Confirm YES at the initial guest checkpoint." `
+            -ForegroundColor Green
+
+        Wait-AcceptanceCondition `
+            -Description "Recovered runtime with active UDP flow" `
+            -Process $observer `
+            -TimeoutSeconds 600 `
+            -Condition {
+                $records = @(Read-LiveHostEvidence -Path $HostLog)
+
+                return (
+                    Test-RecoveredFlowReadiness -Records $records
+                )
+            }
+
+        Write-Host ""
+        Write-Host "Press Ctrl+C NOW in the HOST LAUNCHER window." `
+            -ForegroundColor Green
+
+        Write-Host "Do not interrupt this orchestrator or the observer."
+
+        if (-not $observer.WaitForExit(60000)) {
+            throw "Controlled host shutdown timeout."
+        }
+
+        if ($observer.ExitCode -ne 0) {
+            throw "Independent host exit observation failed."
+        }
+
+        Assert-FinalHostReport -Hashes $Hashes
+
+        Write-Host ""
+        Write-Host "Confirm YES at the final guest checkpoint." `
+            -ForegroundColor Green
+
+        Write-Host "PASS: Host acceptance sequence completed."
+    } finally {
+        if ($null -ne $observer) {
+            $observer.Dispose()
+        }
+
+        if ($null -ne $launcher) {
+            $launcher.Dispose()
+        }
+    }
+}
+
+function Assert-FinalHostReport {
+    param([hashtable]$Hashes)
+
+    Assert-FreshPath -Path "host-acceptance.tap"
+
+    $powershell = Join-Path $PSHOME "powershell.exe"
+
+    & $powershell -NoProfile -File ".\host.ps1" `
+        -ReportPath "host-acceptance.tap" `
+        -HostLog $HostLog `
+        -HostFileLog $HostFileLog `
+        -HostExitReport "$HostLog.exit.json" `
+        -ExpectedHostSHA256 $Hashes["hyperv-connect-host.exe"] `
+        -ExpectedTestSHA256 $Hashes["hyperv-connect-host.test.exe"] `
+        -ExpectedGatewayTestSHA256 $Hashes["hyperv-connect-gateway.test.exe"] `
+        -ExpectedDependencyTestSHA256 $Hashes["hyperv-connect-dependencylog.test.exe"] `
+        -RequireRecovery `
+        -RequireShutdown `
+        -SkipRegression
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Final structured host acceptance failed."
+    }
+
+    Write-Host "[PASS] Final structured host evidence"
+}
+
 function Invoke-HostAcceptance {
     Push-Location $PSScriptRoot
 
@@ -235,6 +624,7 @@ function Invoke-HostAcceptance {
             $HostLog
             $HostFileLog
             "$HostLog.exit.json"
+            "$HostLog.observer.ready"
             "host-regression.tap"
             "host-acceptance.tap"
         )
@@ -268,7 +658,8 @@ function Invoke-HostAcceptance {
 
         Write-Host ""
         Write-Host "PASS: Host preflight and regression completed."
-        Write-Host "Runtime orchestration is not yet implemented."
+
+        Invoke-HostRuntime -Hashes $hashes
     } finally {
         Pop-Location
     }
