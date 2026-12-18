@@ -3,7 +3,7 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 
 	"github.com/miekg/dns"
@@ -56,6 +56,14 @@ func (r *Runtime) startDNS() error {
 	}
 
 	newDNSHandler := func(udp bool) dns.Handler {
+		protocol := "tcp"
+
+		if udp {
+			protocol = "udp"
+		}
+
+		logger := r.serviceLogger("dns", protocol)
+
 		return dns.HandlerFunc(func(
 			w dns.ResponseWriter,
 			req *dns.Msg,
@@ -69,9 +77,9 @@ func (r *Runtime) startDNS() error {
 			)
 
 			if err := w.WriteMsg(response); err != nil {
-				log.Printf(
-					"DNS response failed: %v",
-					err,
+				logger.Warn(
+					"service.response.failed",
+					slog.String("reason", "write_failed"),
 				)
 			}
 		})
@@ -88,13 +96,13 @@ func (r *Runtime) startDNS() error {
 	}
 
 	r.startDNSServer(
-		"UDP",
+		"udp",
 		udpServer,
 		func() { _ = udpConn.Close() },
 	)
 
 	r.startDNSServer(
-		"TCP",
+		"tcp",
 		tcpServer,
 		func() { _ = tcpListener.Close() },
 	)
@@ -108,11 +116,18 @@ func (r *Runtime) startDNS() error {
 		},
 	)
 
+	resolverMode := "local"
+
 	if r.dnsResolver != nil {
-		log.Println("DNS resolver: native host")
-	} else {
-		log.Println("DNS resolver: local records only")
+		resolverMode = "host"
 	}
+
+	r.runtimeLogger().Info(
+		"dns.resolver.configured",
+		slog.String("component", "gateway.service"),
+		slog.String("service.kind", "dns"),
+		slog.String("mode", resolverMode),
+	)
 
 	return nil
 }
@@ -144,19 +159,19 @@ func (r *Runtime) startDNSServer(
 		closeSocket()
 	})
 
+	logger := r.serviceLogger("dns", protocol)
+
 	r.startWorker(func() {
 		defer close(done)
 
-		log.Printf(
-			"DNS %s service: %s:53",
-			protocol,
-			gatewayIP,
-		)
+		logger.Info("service.started")
 
-		log.Printf(
-			"DNS %s ended: %v",
-			protocol,
-			server.ActivateAndServe(),
+		err := server.ActivateAndServe()
+
+		logServiceTermination(
+			logger,
+			r.lifecycle.Context().Err() != nil,
+			err,
 		)
 	})
 }

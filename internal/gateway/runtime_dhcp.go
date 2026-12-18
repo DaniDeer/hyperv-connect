@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"log"
 
 	"github.com/containers/gvisor-tap-vsock/pkg/services/dhcp"
 	"github.com/containers/gvisor-tap-vsock/pkg/tap"
@@ -58,20 +57,18 @@ func (r *Runtime) startDHCP() error {
 		_ = server.Underlying.Close()
 	})
 
+	logger := r.serviceLogger("dhcp", "udp")
+
 	r.startWorker(func() {
-		log.Printf(
-			"DHCP service started: subnet=%s gateway=%s",
-			subnet,
-			gatewayIP,
-		)
+		logger.Info("service.started")
 
 		err := server.Serve()
 
-		if r.lifecycle.Context().Err() == nil {
-			log.Printf("DHCP service ended unexpectedly: %v", err)
-		} else {
-			log.Println("DHCP service stopped")
-		}
+		logServiceTermination(
+			logger,
+			r.lifecycle.Context().Err() != nil,
+			err,
+		)
 	})
 
 	return nil

@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"fmt"
-	"log"
 	"net"
 
 	"github.com/containers/gvisor-tap-vsock/pkg/tap"
@@ -96,7 +95,7 @@ func (r *Runtime) createNetwork(
 			return err
 		}
 
-		log.Println("Generic IPv4 gateway enabled")
+		r.runtimeLogger().Info("network.ipv4.gateway.enabled")
 	}
 
 	if err := registerTCPHandler(

@@ -3,7 +3,7 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -30,13 +30,18 @@ func (r *Runtime) startServices() error {
 		return err
 	}
 
+	httpLogger := r.serviceLogger("http", "tcp")
+
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
-		log.Printf("HTTP request from %q", req.RemoteAddr) // #nosec G706 -- Quoted string escapes log control characters.
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		httpLogger.Debug("service.request.received")
 		w.Header().Set("Content-Type", "text/plain")
 		if _, err := fmt.Fprintln(w, "PASS: native TCP networking"); err != nil {
-			log.Printf("HTTP response failed: %v", err)
+			httpLogger.Warn(
+				"service.response.failed",
+				slog.String("reason", "write_failed"),
+			)
 		}
 	})
 
@@ -59,10 +64,14 @@ func (r *Runtime) startServices() error {
 	})
 
 	r.startWorker(func() {
-		log.Printf("HTTP service: %s:8080", gatewayIP)
-		log.Printf(
-			"HTTP service ended: %v",
-			httpServer.Serve(httpListener),
+		httpLogger.Info("service.started")
+
+		err := httpServer.Serve(httpListener)
+
+		logServiceTermination(
+			httpLogger,
+			r.lifecycle.Context().Err() != nil,
+			err,
 		)
 	})
 
@@ -79,25 +88,34 @@ func (r *Runtime) startServices() error {
 		_ = udpConn.Close()
 	})
 
+	udpLogger := r.serviceLogger("udp", "udp")
+
 	r.startWorker(func() {
-		log.Printf("UDP service: %s:9000", gatewayIP)
+		udpLogger.Info("service.started")
 
 		buffer := make([]byte, 2048)
 
 		for {
 			n, remote, err := udpConn.ReadFrom(buffer)
 			if err != nil {
-				log.Printf("UDP service ended: %v", err)
+				logServiceTermination(
+					udpLogger,
+					r.lifecycle.Context().Err() != nil,
+					err,
+				)
 				return
 			}
 
-			log.Printf("UDP request from %s", remote)
+			udpLogger.Debug("service.request.received")
 
 			if _, err := udpConn.WriteTo(
 				buffer[:n],
 				remote,
 			); err != nil {
-				log.Printf("UDP response failed: %v", err)
+				udpLogger.Warn(
+					"service.response.failed",
+					slog.String("reason", "write_failed"),
+				)
 			}
 		}
 	})

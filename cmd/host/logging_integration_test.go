@@ -147,14 +147,18 @@ func TestManagedHostRuntimeLoggingLifecycle(t *testing.T) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 
 	type record struct {
-		Message    string `json:"msg"`
-		Service    string `json:"service.name"`
-		InstanceID string `json:"service.instance.id"`
-		VMID       string `json:"vm.id"`
-		RuntimeID  uint64 `json:"runtime.id"`
-		Trigger    string `json:"trigger"`
-		Step       string `json:"step"`
-		DurationNS *int64 `json:"duration_ns"`
+		Message     string `json:"msg"`
+		Service     string `json:"service.name"`
+		InstanceID  string `json:"service.instance.id"`
+		VMID        string `json:"vm.id"`
+		RuntimeID   uint64 `json:"runtime.id"`
+		Trigger     string `json:"trigger"`
+		Step        string `json:"step"`
+		DurationNS  *int64 `json:"duration_ns"`
+		ServiceKind string `json:"service.kind"`
+		Protocol    string `json:"protocol"`
+		Component   string `json:"component"`
+		Mode        string `json:"mode"`
 	}
 
 	expected := []string{
@@ -174,6 +178,18 @@ func TestManagedHostRuntimeLoggingLifecycle(t *testing.T) {
 		"destroy network stack",
 	}
 
+	expectedServices := []string{
+		"dhcp/udp",
+		"dns/udp",
+		"dns/tcp",
+		"http/tcp",
+		"udp/udp",
+	}
+
+	startedServices := make(map[string]int)
+	stoppedServices := make(map[string]int)
+
+	var resolverEvents int
 	var stepPosition int
 	var position int
 	var instanceID string
@@ -206,6 +222,43 @@ func TestManagedHostRuntimeLoggingLifecycle(t *testing.T) {
 
 		if event.InstanceID != instanceID {
 			t.Fatal("inconsistent service instance identity")
+		}
+
+		switch event.Message {
+		case "service.started", "service.stopped":
+			if event.VMID != reference ||
+				event.RuntimeID != 1 ||
+				event.Component != "gateway.service" {
+				t.Error("service event missing expected context")
+			}
+
+			key := event.ServiceKind + "/" + event.Protocol
+
+			if event.Message == "service.started" {
+				startedServices[key]++
+			} else {
+				stoppedServices[key]++
+
+				if startedServices[key] != 1 {
+					t.Errorf("service stopped without one start: %s", key)
+				}
+			}
+
+			if shutdownSnapshots != 0 {
+				t.Error("service event emitted after final metric snapshot")
+			}
+
+		case "service.failed", "service.shutdown.failed":
+			t.Errorf("unexpected service failure: %+v", event)
+
+		case "dns.resolver.configured":
+			resolverEvents++
+
+			if event.Mode != "local" ||
+				event.VMID != reference ||
+				event.RuntimeID != 1 {
+				t.Error("unexpected DNS resolver evidence")
+			}
 		}
 
 		if event.Message == "runtime.shutdown.step.started" ||
@@ -268,6 +321,27 @@ func TestManagedHostRuntimeLoggingLifecycle(t *testing.T) {
 
 			shutdownSnapshots++
 		}
+	}
+
+	for _, service := range expectedServices {
+		if startedServices[service] != 1 ||
+			stoppedServices[service] != 1 {
+			t.Errorf(
+				"incorrect service lifecycle for %s: started=%d stopped=%d",
+				service,
+				startedServices[service],
+				stoppedServices[service],
+			)
+		}
+	}
+
+	if len(startedServices) != len(expectedServices) ||
+		len(stoppedServices) != len(expectedServices) {
+		t.Error("unexpected service lifecycle inventory")
+	}
+
+	if resolverEvents != 1 {
+		t.Error("expected exactly one DNS resolver configuration event")
 	}
 
 	if stepPosition != len(expectedSteps)*2 {
