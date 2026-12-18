@@ -69,6 +69,10 @@ echo "=== Managed recovery regression ==="
 
 python3 -B tests/acceptance/recovery-test.py
 
+echo "=== Guest orchestrator regression ==="
+
+python3 -B tests/acceptance/run-guest-test.py
+
 echo "=== GitHub Actions validation ==="
 
 if [[ -d .github/workflows ]] &&

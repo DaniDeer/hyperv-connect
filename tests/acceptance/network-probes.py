@@ -171,6 +171,11 @@ def parse_args():
     parser.add_argument("--udp-denied", type=endpoint)
     parser.add_argument("--dns-rcode", type=int, choices=range(16), default=3)
 
+    parser.add_argument(
+        "--validate-only",
+        action="store_true",
+        help="Validate probe configuration without network operations",
+    )
     args = parser.parse_args()
 
     if args.phase in ("initial", "recovered"):
@@ -192,6 +197,10 @@ def parse_args():
 
 def main():
     args = parse_args()
+
+    if args.validate_only:
+        print("PASS: Network probe configuration validated.")
+        return
     source = str(args.source)
 
     print(f"=== Native network probes: {args.phase} ===")
