@@ -66,6 +66,10 @@ Write-Host ""
 Write-Host "Monitor the runtime log in another PowerShell:"
 Write-Host "Get-Content .\$LogPath -Wait"
 Write-Host ""
+Write-Host "Start the exit observer in another PowerShell:"
+Write-Host ".\watch-host-exit.ps1 -ConfigPath $ConfigPath -HostBinary $HostBinary -LogPath $LogPath"
+Write-Host ""
+Write-Host "Wait for the exit observer to report READY."
 Write-Host "Press Ctrl+C to request controlled shutdown."
 Write-Host ""
 
@@ -78,21 +82,8 @@ $command = ".\$HostBinary -config $ConfigPath " +
 
 $exitCode = $LASTEXITCODE
 
-$consoleHash = (
-    Get-FileHash -LiteralPath $LogPath -Algorithm SHA256
-).Hash
-
-[ordered]@{
-    schemaVersion = 1
-    exitCode = $exitCode
-    consoleSHA256 = $consoleHash
-} | ConvertTo-Json -Compress |
-    Set-Content -LiteralPath $exitReport -Encoding ASCII
-
-Write-Host "Host exit report: $exitReport"
-
 Write-Host ""
-Write-Host "Host process exit code: $exitCode"
+Write-Host "Launcher exit code: $exitCode"
 Write-Host "Runtime log: $LogPath"
 
 exit $exitCode

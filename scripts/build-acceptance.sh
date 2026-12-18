@@ -69,6 +69,9 @@ echo "=== Copy acceptance tooling ==="
 cp tests/acceptance/host.ps1 \
     tests/acceptance/evidence.ps1 \
     tests/acceptance/evidence-test.ps1 \
+    tests/acceptance/exit-evidence.ps1 \
+    tests/acceptance/exit-evidence-test.ps1 \
+    tests/acceptance/watch-host-exit.ps1 \
     tests/acceptance/start-host.ps1 \
     tests/acceptance/guest.sh \
     tests/acceptance/recovery.sh \
@@ -113,6 +116,9 @@ echo "=== Generate and verify checksums ==="
         host.ps1 \
         evidence.ps1 \
         evidence-test.ps1 \
+        exit-evidence.ps1 \
+        exit-evidence-test.ps1 \
+        watch-host-exit.ps1 \
         start-host.ps1 \
         guest.sh \
         recovery.sh \

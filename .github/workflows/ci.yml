@@ -166,6 +166,7 @@ jobs:
             }
 
           & ./tests/acceptance/evidence-test.ps1
+          & ./tests/acceptance/exit-evidence-test.ps1
 
       - name: Run native verification
         if: matrix.goos != 'linux'

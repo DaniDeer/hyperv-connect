@@ -58,6 +58,9 @@ See the [Project README](../../README.md).
 | `hyperv-connect-dependencylog.test.exe` | Windows dependency diagnostic tests |
 | `evidence.ps1` | Structured host evidence validation |
 | `evidence-test.ps1` | Synthetic evidence regression tests |
+| `exit-evidence.ps1` | Process observation and exit report generation |
+| `exit-evidence-test.ps1` | Native process exit evidence regression |
+| `watch-host-exit.ps1` | Independent host process observer |
 | `start-host.ps1` | Controlled host startup |
 | `start-guest.sh` | Manual guest startup |
 | `host.ps1` | Host acceptance and runtime evidence |
@@ -167,14 +170,18 @@ Get-ChildItem -Filter "*.ps1" | ForEach-Object {
 }
 ```
 
-Execute the synthetic evidence regression suite:
+Execute both PowerShell evidence regression suites:
 
 ```powershell
 .\evidence-test.ps1
+.\exit-evidence-test.ps1
 ```
 
-All synthetic evidence checks must pass before starting
+All evidence regression checks must pass before starting
 native runtime acceptance.
+
+The exit evidence regression observes real Windows child
+processes without requiring a Hyper-V guest.
 
 ## 5. Windows Regression
 
@@ -252,8 +259,11 @@ Get-Content .\host-acceptance.log -Tail 20 -Wait
 ```
 
 The startup script preserves direct stdout and stderr
-redirection and records a hash-bound exit report after
-the native process returns.
+redirection.
+
+An independent process observer records native process
+termination and generates the hash-bound exit report.
+Start the observer before requesting controlled shutdown.
 
 Do not use PowerShell output pipelines for the host
 process. Pipelines may lose final shutdown evidence.
@@ -424,6 +434,24 @@ transport recovery.
 Repeat both authorized TCP connectivity probes and
 the authorized external UDP probe on the recovered runtime.
 
+Start the independent process observer in a separate
+PowerShell session before establishing the final UDP flow:
+
+```powershell
+.\watch-host-exit.ps1 `
+    -ConfigPath config.yaml `
+    -LogPath host-acceptance.log
+```
+
+Use the same configuration, executable, and console log
+filenames as the host startup script.
+
+The observer verifies the executable and launcher identity
+and acquires a process handle before reporting readiness.
+The default observation timeout is five minutes.
+
+Wait for the observer to report READY before proceeding.
+
 Establish an additional bidirectional UDP flow shortly
 before host shutdown.
 
@@ -432,6 +460,8 @@ at least one active UDP flow.
 
 Request controlled shutdown before the flow expires
 using Ctrl+C in the host startup terminal.
+
+Do not interrupt the independent process observer.
 
 The runtime must terminate admitted flows and release
 network resources before final telemetry collection.
@@ -453,11 +483,15 @@ shutdown is not independently a lifecycle failure.
 The console log must be finalized before calculating
 its checksum.
 
-The startup script records the exit code and console
-SHA256 in host-acceptance.log.exit.json.
+The independent observer records the actual process exit
+code and console SHA256 in host-acceptance.log.exit.json.
 
-If the startup script is interrupted before recording
-the exit report, successful process exit has not been
+It waits for the console log to become exclusively readable
+before calculating the checksum and does not overwrite an
+existing report.
+
+If the observer fails, times out, or does not generate
+the report, successful process exit has not been
 automatically established.
 
 Do not manufacture a replacement exit report.
@@ -617,7 +651,7 @@ The applicable acceptance run is successful when:
 
 - Required Go regression tests pass.
 - Windows integration tests pass.
-- Synthetic PowerShell evidence regression tests pass.
+- Both PowerShell evidence regression suites pass.
 - Artifact integrity verification passes.
 - All required guest connectivity checks pass.
 - Expected policy authorization and rejection are observed.
@@ -754,6 +788,8 @@ Place the following files in a dedicated local directory:
 
 - `hyperv-connect-host.exe`
 - `start-host.ps1`
+- `watch-host-exit.ps1`
+- `exit-evidence.ps1`
 - `config.yaml`
 
 Start the host connector:
@@ -775,7 +811,13 @@ The script performs the following operations:
 3. Record the executable SHA256.
 4. Select a timestamped runtime log.
 5. Start the host connector in the foreground.
-6. Record the process exit code and console evidence hash.
+6. Display the command for the independent exit observer.
+
+Before controlled shutdown, execute the displayed observer
+command in a separate PowerShell session and wait for READY.
+
+The observer, rather than the startup script, records the
+actual process exit code and console evidence hash.
 
 The script explicitly enables external TCP and UDP forwarding.
 
@@ -883,11 +925,13 @@ or establish external application compatibility.
 Stop the Windows host connector first when collecting
 host runtime shutdown evidence.
 
-1. Press Ctrl+C in the host startup terminal.
-2. Verify the runtime log contains all shutdown steps.
-3. Verify the runtime reports zero active handlers.
-4. Verify the host process has stopped.
-5. Stop the guest startup script using Ctrl+C.
+1. Start the independent exit observer.
+2. Wait for the observer to report READY.
+3. Press Ctrl+C in the host startup terminal.
+4. Verify the runtime log contains all shutdown steps.
+5. Verify the runtime reports zero active handlers.
+6. Verify successful exit evidence from the observer.
+7. Stop the guest startup script using Ctrl+C.
 
 The guest startup script attempts to terminate its
 forwarder process gracefully.
