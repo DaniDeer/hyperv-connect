@@ -89,6 +89,174 @@ function Assert-EvidenceRejected {
     $script:Passed++
 }
 
+function New-RuntimeLifecycleFixture {
+    param(
+        [int]$RuntimeID,
+        [switch]$FinalRuntime
+    )
+
+    $identity = @{
+        "vm.id" = $vmReference
+        "runtime.id" = $RuntimeID
+    }
+
+    New-EventJSON -Message "vm.connected" -Fields $identity
+
+    New-EventJSON `
+        -Message "network.ipv4.gateway.enabled" `
+        -Fields $identity
+
+    New-EventJSON `
+        -Message "dns.resolver.configured" `
+        -Fields ($identity + @{ mode = "host" })
+
+    $services = @(
+        @{ "service.kind" = "dhcp"; protocol = "udp" },
+        @{ "service.kind" = "dns"; protocol = "udp" },
+        @{ "service.kind" = "dns"; protocol = "tcp" },
+        @{ "service.kind" = "http"; protocol = "tcp" },
+        @{ "service.kind" = "udp"; protocol = "udp" }
+    )
+
+    foreach ($service in $services) {
+        New-EventJSON `
+            -Message "service.started" `
+            -Fields (
+                $identity + $service + @{
+                    component = "gateway.service"
+                }
+            )
+    }
+
+    New-EventJSON -Message "runtime.started" -Fields $identity
+
+    New-EventJSON `
+        -Message "runtime.transport.established" `
+        -Fields $identity
+
+    if ($FinalRuntime) {
+        New-EventJSON -Message "host.shutdown.requested"
+    }
+
+    New-EventJSON `
+        -Message "runtime.transport.ended" `
+        -Fields ($identity + @{ outcome = "interrupted" })
+
+    New-EventJSON `
+        -Message "runtime.stopping" `
+        -Fields ($identity + @{ active_handlers = 0 })
+
+    $steps = @(
+        "close transport",
+        "stop internal services",
+        "drain admitted handlers",
+        "drain service workers",
+        "destroy network stack"
+    )
+
+    foreach ($step in $steps) {
+        New-EventJSON `
+            -Message "runtime.shutdown.step.started" `
+            -Fields ($identity + @{ step = $step })
+
+        if ($step -eq "stop internal services") {
+            foreach ($service in $services) {
+                New-EventJSON `
+                    -Message "service.stopped" `
+                    -Fields (
+                        $identity + $service + @{
+                            component = "gateway.service"
+                        }
+                    )
+            }
+        }
+
+        New-EventJSON `
+            -Message "runtime.shutdown.step.completed" `
+            -Fields (
+                $identity + @{
+                    step = $step
+                    duration_ns = 100
+                }
+            )
+    }
+
+    New-EventJSON `
+        -Message "metrics.snapshot" `
+        -Fields (
+            $identity + @{
+                trigger = "shutdown"
+                component = "observability"
+                snapshot = @{
+                    schemaVersion = 1
+                    service = "hyperv-connect"
+                    metrics = @()
+                }
+            }
+        )
+
+    New-EventJSON `
+        -Message "runtime.stopped" `
+        -Fields (
+            $identity + @{
+                active_handlers = 0
+                duration_ns = 1000
+            }
+        )
+
+    New-EventJSON `
+        -Message "runtime.cleanup.completed" `
+        -Fields $identity
+}
+
+function New-HostLifecycleFixture {
+    New-EventJSON `
+        -Message "host.started" `
+        -Fields @{
+            "configuration.mode" = "declarative"
+            "forwarding.mode" = "authorized external test"
+            authorized_vms = 1
+            "external_tcp.enabled" = $true
+            "external_udp.enabled" = $true
+        }
+
+    New-RuntimeLifecycleFixture -RuntimeID 1
+
+    New-RuntimeLifecycleFixture `
+        -RuntimeID 2 `
+        -FinalRuntime
+
+    New-EventJSON -Message "host.stopped"
+}
+
+function Assert-LifecycleRejected {
+    param(
+        [string]$Name,
+        [object[]]$Records,
+        [string]$ExpectedFailure
+    )
+
+    $failure = $null
+
+    try {
+        Assert-HostLifecycleEvidence `
+            -Records $Records `
+            -RequireRecovery
+    } catch {
+        $failure = $_.Exception.Message
+    }
+
+    if (
+        $null -eq $failure -or
+        -not $failure.StartsWith($ExpectedFailure)
+    ) {
+        throw "Lifecycle rejection failed: $Name"
+    }
+
+    Write-Host "[PASS] $Name"
+    $script:Passed++
+}
+
 try {
     $hostEvent = New-EventJSON -Message "host.started"
 
@@ -220,8 +388,152 @@ try {
         -Lines @($hostEvent, $independentFailure) `
         -ExpectedFailure "logging_failure_reported"
 
+    $fixture = @(New-HostLifecycleFixture)
+
+    $path = Write-EvidenceFixture -Lines $fixture
+
+    $lifecycleRecords = @(Read-HostEvidence -Path $path)
+
+    Assert-HostLifecycleEvidence `
+        -Records $lifecycleRecords `
+        -RequireRecovery
+
+    Write-Host "[PASS] Complete runtime recovery and shutdown"
+    $script:Passed++
+
+    $missingCleanup = @(
+        $lifecycleRecords | Where-Object {
+            -not (
+                $_.msg -ceq "runtime.cleanup.completed" -and
+                $_.'runtime.id' -eq 1
+            )
+        }
+    )
+
+    Assert-LifecycleRejected `
+        -Name "Missing previous runtime cleanup" `
+        -Records $missingCleanup `
+        -ExpectedFailure "missing_required_event"
+
+    $missingSnapshot = @(
+        $lifecycleRecords | Where-Object {
+            -not (
+                $_.msg -ceq "metrics.snapshot" -and
+                $_.'runtime.id' -eq 2
+            )
+        }
+    )
+
+    Assert-LifecycleRejected `
+        -Name "Missing shutdown snapshot" `
+        -Records $missingSnapshot `
+        -ExpectedFailure "missing_unique_shutdown_snapshot"
+
+    $missingService = @(
+        $lifecycleRecords | Where-Object {
+            -not (
+                $_.msg -ceq "service.stopped" -and
+                $_.'service.kind' -ceq "dns" -and
+                $_.protocol -ceq "tcp" -and
+                $_.'runtime.id' -eq 1
+            )
+        }
+    )
+
+    Assert-LifecycleRejected `
+        -Name "Incomplete DNS service shutdown" `
+        -Records $missingService `
+        -ExpectedFailure "incomplete_service_lifecycle"
+
+    $missingStep = @(
+        $lifecycleRecords | Where-Object {
+            -not (
+                $_.msg -ceq "runtime.shutdown.step.completed" -and
+                $_.step -ceq "destroy network stack" -and
+                $_.'runtime.id' -eq 1
+            )
+        }
+    )
+
+    Assert-LifecycleRejected `
+        -Name "Incomplete shutdown steps" `
+        -Records $missingStep `
+        -ExpectedFailure "incomplete_runtime_shutdown_steps"
+
+    $missingRecovery = @(
+        $lifecycleRecords | Where-Object {
+            $_.'runtime.id' -ne 2
+        }
+    )
+
+    Assert-LifecycleRejected `
+        -Name "Missing recovered runtime" `
+        -Records $missingRecovery `
+        -ExpectedFailure "missing_runtime_recovery"
+
+    $activeHandlers = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $activeHandlers) {
+        if (
+            $event.msg -ceq "runtime.stopped" -and
+            $event.'runtime.id' -eq 2
+        ) {
+            $event.active_handlers = 1
+        }
+    }
+
+    Assert-LifecycleRejected `
+        -Name "Remaining active runtime handlers" `
+        -Records $activeHandlers `
+        -ExpectedFailure "remaining_active_handlers"
+
+    $mixedVM = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $mixedVM) {
+        if ($event.'runtime.id' -eq 2) {
+            $event.'vm.id' = "ffffffffffffffffffffffffffffffff"
+        }
+    }
+
+    Assert-LifecycleRejected `
+        -Name "Recovery connected a different VM" `
+        -Records $mixedVM `
+        -ExpectedFailure "mixed_vm_references"
+
+    $invalidOrder = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $invalidOrder) {
+        if (
+            $event.msg -ceq "runtime.shutdown.step.completed" -and
+            $event.step -ceq "close transport" -and
+            $event.'runtime.id' -eq 1
+        ) {
+            $event.step = "destroy network stack"
+        }
+    }
+
+    Assert-LifecycleRejected `
+        -Name "Unexpected shutdown step order" `
+        -Records $invalidOrder `
+        -ExpectedFailure "invalid_runtime_shutdown_step_order"
+
+    $runtimeFailure = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $runtimeFailure) {
+        if ($event.msg -ceq "runtime.stopped") {
+            $event.msg = "runtime.shutdown.failed"
+            $event.level = "ERROR"
+            break
+        }
+    }
+
+    Assert-LifecycleRejected `
+        -Name "Unexpected runtime shutdown failure" `
+        -Records $runtimeFailure `
+        -ExpectedFailure "unexpected_lifecycle_failure"
+
     Write-Host ""
-    Write-Host "$script:Passed evidence parser checks passed."
+    Write-Host "$script:Passed evidence checks passed."
     Write-Host "PASS: Structured evidence parser regression."
 } finally {
     Remove-Item -LiteralPath $directory -Recurse -Force
