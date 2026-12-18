@@ -6,6 +6,7 @@ require (
 	github.com/DaniDeer/go-logx v0.1.0
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/containers/gvisor-tap-vsock v0.9.1
+	github.com/go-logr/logr v1.4.4
 	github.com/insomniacslk/dhcp v0.0.0-20240710054256-ddd8a41251c9
 	github.com/miekg/dns v1.1.73
 	github.com/sirupsen/logrus v1.10.2
@@ -22,7 +23,6 @@ require (
 require (
 	github.com/DaniDeer/go-filesink v0.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/btree v1.1.2 // indirect
 	github.com/google/gopacket v1.1.19 // indirect

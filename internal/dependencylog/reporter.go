@@ -93,3 +93,13 @@ func (r *reporter) stop() {
 
 	r.stopped = true
 }
+
+// enabled reports whether diagnostic delivery is currently
+// enabled without consuming the reporter's rate limit.
+func (r *reporter) enabled(level slog.Level) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return !r.stopped &&
+		r.logger.Enabled(context.Background(), level)
+}

@@ -168,7 +168,7 @@ func run(ctx context.Context) error {
 		)
 	}
 
-	stopNetworkDiagnostics := dependencylog.InstallNetworkDiagnostics(
+	stopProcessDiagnostics := dependencylog.InstallProcessDiagnostics(
 		logging.Logger,
 	)
 
@@ -179,10 +179,11 @@ func run(ctx context.Context) error {
 		logging.Logger,
 	)
 
-	// Network diagnostic producers must have stopped before
-	// releasing their borrowed logging sink.
+	// External diagnostic delivery must stop before releasing
+	// the borrowed logging sink. Incomplete runtime shutdown
+	// remains a fatal process-owned failure path.
 	if !errors.Is(runErr, errHostRuntimeShutdown) {
-		stopNetworkDiagnostics()
+		stopProcessDiagnostics()
 	}
 
 	return finishHostLogging(logging, runErr, os.Stderr)

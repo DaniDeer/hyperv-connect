@@ -7,7 +7,7 @@ import (
 	gvisorlog "gvisor.dev/gvisor/pkg/log"
 )
 
-// InstallNetworkDiagnostics configures process-wide
+// installNetworkDiagnostics configures process-wide
 // diagnostics for the external networking libraries.
 //
 // The host composition root must call it once, before
@@ -19,7 +19,7 @@ import (
 //
 // The configured upstream adapters remain installed for
 // the remaining host process lifetime.
-func InstallNetworkDiagnostics(logger *slog.Logger) func() {
+func installNetworkDiagnostics(logger *slog.Logger) func() {
 	logrusReporter := newReporter(
 		logger,
 		"gvisor-tap-vsock",
