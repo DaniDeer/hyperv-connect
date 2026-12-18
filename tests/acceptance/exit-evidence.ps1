@@ -78,7 +78,9 @@ function Wait-ObservedHostExit {
         [ValidateRange(1, 3600)]
         [int]$TimeoutSeconds = 300,
 
-        [scriptblock]$OnReady
+        [scriptblock]$OnReady,
+
+        [string]$ReadyMessage = "READY: Request controlled host shutdown."
     )
 
     if (-not (Test-Path -LiteralPath $ConsoleLog -PathType Leaf)) {
@@ -104,7 +106,7 @@ function Wait-ObservedHostExit {
     Write-Host "[PASS] Process handle acquired"
     Write-Host "Process ID: $($Process.Id)"
 
-    Write-Host "READY: Request controlled host shutdown." `
+    Write-Host $ReadyMessage `
         -ForegroundColor Green
 
     # Allow callers to coordinate an action only after the

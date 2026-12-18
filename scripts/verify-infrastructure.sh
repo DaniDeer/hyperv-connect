@@ -65,6 +65,10 @@ echo "=== Acceptance network probe regression ==="
 
 python3 -B tests/acceptance/network-probes-test.py
 
+echo "=== Network performance regression ==="
+
+python3 -B tests/acceptance/network-performance-test.py
+
 echo "=== Managed recovery regression ==="
 
 python3 -B tests/acceptance/recovery-test.py
@@ -114,6 +118,11 @@ echo "=== Host preflight regression ==="
 
 pwsh -NoLogo -NoProfile -NonInteractive \
     -File tests/acceptance/run-host-test.ps1
+
+echo "=== Host performance regression ==="
+
+pwsh -NoLogo -NoProfile -NonInteractive \
+    -File tests/acceptance/host-performance-test.ps1
 
 echo "=== GitHub Actions validation ==="
 

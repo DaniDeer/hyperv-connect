@@ -78,6 +78,10 @@ cp tests/acceptance/host.ps1 \
     tests/acceptance/start-guest.sh \
     tests/acceptance/network-probes.py \
     tests/acceptance/network-probes-test.py \
+    tests/acceptance/network-performance.py \
+    tests/acceptance/network-performance-test.py \
+    tests/acceptance/watch-host-performance.ps1 \
+    tests/acceptance/host-performance-test.ps1 \
     tests/acceptance/recovery-test.py \
     tests/acceptance/run-guest.sh \
     tests/acceptance/run-guest-test.py \
@@ -135,6 +139,10 @@ echo "=== Generate and verify checksums ==="
         start-guest.sh \
         network-probes.py \
         network-probes-test.py \
+        network-performance.py \
+        network-performance-test.py \
+        watch-host-performance.ps1 \
+        host-performance-test.ps1 \
         recovery-test.py \
         run-guest.sh \
         run-guest-test.py \

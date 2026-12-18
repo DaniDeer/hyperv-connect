@@ -996,6 +996,237 @@ explicitly defined acceptance scope.
 Record skipped and failed checks rather than silently
 excluding them.
 
+## Native Performance Qualification
+
+### Purpose and Scope
+
+The performance qualification complements functional acceptance.
+It does not replace the structured observability acceptance.
+
+The native qualification consists of two complementary measurements:
+
+- Integrated forwarding benchmarks on Windows, using isolated
+  native loopback endpoints and simulated guest transport.
+- Actual Hyper-V transport performance using the isolated TCP
+  streaming relay and the internal UDP echo service.
+
+The latter uses the existing legacy local relay mode. Local flow
+instrumentation and console logging remain active, but managed file
+logging and periodic metric output are not configured in this mode.
+
+The UDP echo service does not exercise external UDP forwarding.
+The integrated Windows benchmarks cover that forwarding path
+independently of the real Hyper-V transport.
+
+No external network destinations, enterprise servers, additional
+network listeners on physical adapters, or policy exceptions are
+required.
+
+### Preparation
+
+Build and deploy a clean, checksum-verified acceptance package
+using the preceding deployment procedures.
+
+Use the same published revision on the Windows host and Linux guest.
+
+Ensure that:
+
+- The guest forwarder service is initially inactive.
+- No host connector process is running.
+- Previous acceptance evidence is preserved.
+- The guest has Python 3 available.
+- Host and guest clocks are synchronized.
+- Unrelated intensive workloads are stopped where practical.
+
+### Native Windows Forwarding Benchmarks
+
+Run the following command on Windows before starting the host
+connector, from the extracted acceptance directory:
+
+```powershell
+& .\hyperv-connect-gateway.test.exe `
+    '-test.run=^$' `
+    '-test.bench=^BenchmarkForwarding' `
+    '-test.benchmem' `
+    '-test.benchtime=500ms' `
+    '-test.count=5' `
+    '-test.cpu=1,2' `
+    '-test.timeout=15m' 2>&1 |
+    Tee-Object -FilePath windows-forwarding.log
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Native Windows forwarding benchmarks failed."
+}
+```
+
+Do not run the race detector during performance measurements.
+
+### Isolated Hyper-V Measurement
+
+Use three terminals in the following order.
+
+#### PowerShell A: Start the Host
+
+Run from the extracted acceptance directory.
+
+```powershell
+& {
+    $ErrorActionPreference = "Stop"
+
+    if (
+        Get-Process -Name "hyperv-connect-host" `
+            -ErrorAction SilentlyContinue
+    ) {
+        throw "Host connector is already running."
+    }
+
+    foreach ($path in @(
+        "host-performance.log",
+        "host-performance.log.exit.json",
+        "host-resources.jsonl"
+    )) {
+        if (Test-Path -LiteralPath $path) {
+            throw "Performance evidence already exists."
+        }
+    }
+
+    $vmName = Read-Host "Authorized Hyper-V VM name"
+    $vm = Get-VM -Name $vmName
+
+    if (@($vm).Count -ne 1 -or $vm.State -ne "Running") {
+        throw "Expected one running authorized virtual machine."
+    }
+
+    $vmId = ([Guid]$vm.Id).ToString("D")
+
+    $command = ".\hyperv-connect-host.exe -vm-id $vmId " +
+        "-allow-tcp 192.168.127.1:9443 " +
+        "-enable-local-relay-test > host-performance.log 2>&1"
+
+    Write-Host "Starting isolated TCP relay host."
+
+    & cmd.exe /d /c $command
+}
+```
+
+Leave this terminal running.
+
+#### PowerShell B: Start Resource Observation
+
+Run from the same extracted acceptance directory.
+
+```powershell
+& .\watch-host-performance.ps1
+```
+
+Wait for the observer to report readiness.
+
+The observer verifies the executable and isolated launch, retains
+the native process handle, and records resource measurements
+approximately once per second.
+
+Do not interrupt the observer.
+
+#### Linux Guest: Run Performance Measurements
+
+Run from the extracted acceptance directory.
+
+```bash
+(
+    set -euo pipefail
+
+    if [[ -e guest-performance.jsonl ]]; then
+        printf 'Performance evidence already exists.\n' >&2
+        exit 1
+    fi
+
+    sudo systemctl start hyperv-connect.service
+
+    timeout 60s bash -c '
+        until curl --fail --silent --max-time 2             http://192.168.127.1:8080/ >/dev/null; do
+            sleep 1
+        done
+    '
+
+    python3 -B network-performance.py         --output guest-performance.jsonl
+)
+```
+
+The script performs:
+
+- An initial 15-second idle observation.
+- Three repetitions of six TCP and UDP workloads.
+- Twelve additional repeated load measurements.
+- A final 15-second idle observation.
+
+TCP sessions are deliberately short to remain within the existing
+local relay session lifetime.
+
+The workload uses one or four concurrent connections.
+It verifies echoed payloads and records throughput, echo-operation
+latency percentiles, UDP timeouts, and late responses.
+
+Throughput is aggregate bidirectional successfully echoed application
+payload goodput, not one-way transport line rate.
+
+UDP timeout counts represent missing timely echo responses, not an
+isolated measurement of transport packet loss.
+
+### Controlled Shutdown and Evidence
+
+After the guest performance script completes successfully:
+
+1. Request controlled shutdown with Ctrl+C in PowerShell A.
+2. Wait for PowerShell B to report the actual successful host exit.
+3. Stop the guest forwarder service.
+
+```bash
+sudo systemctl stop hyperv-connect.service
+systemctl is-active hyperv-connect.service || true
+```
+
+The expected guest service state is inactive.
+
+Validate the closed Windows console log and independent exit report:
+
+```powershell
+& {
+    $ErrorActionPreference = "Stop"
+
+    . .\evidence.ps1
+
+    Assert-HostExitEvidence `
+        -Path ".\host-performance.log.exit.json" `
+        -ConsoleLog ".\host-performance.log"
+
+    $records = @(Read-HostEvidence -Path ".\host-performance.log")
+
+    Assert-NoLifecycleFailures -Records $records
+
+    Write-Host "PASS: Native performance shutdown evidence"
+}
+```
+
+Preserve the following local evidence:
+
+- Windows forwarding benchmark output.
+- Guest performance JSONL report.
+- Host resource JSONL report.
+- Host console log and hash-bound process exit report.
+- Build provenance and relevant environment information.
+
+The guest report contains workload timestamps for correlation with
+the host resource samples. CPU utilization can be derived from
+successive cumulative CPU-time and elapsed-time measurements.
+
+Do not treat the short resource observation as proof of the absence
+of long-term memory leaks. Report measurements and their limitations,
+rather than inferring production performance guarantees.
+
+If a measurement fails, preserve the partial evidence, request
+controlled host shutdown, and stop the guest service. Use a fresh
+evidence directory for a subsequent run.
+
 ## Test Reports
 
 The acceptance scripts generate TAP version 13 reports.
