@@ -178,14 +178,18 @@ func (r *Runtime) Serve(conn net.Conn) error {
 
 	r.runtimeLogger().Info("runtime.transport.established")
 
-	return r.networkSwitch.Accept(
+	if err := r.networkSwitch.Accept(
 		r.lifecycle.Context(),
 		&bufferedConn{
 			Conn:   conn,
 			reader: reader,
 		},
 		types.HyperKitProtocol,
-	)
+	); err != nil {
+		return &transportServeError{err: err}
+	}
+
+	return nil
 }
 
 // ErrRuntimeTelemetryShutdown indicates that network shutdown

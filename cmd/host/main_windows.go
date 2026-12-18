@@ -332,17 +332,12 @@ func serveHost(
 
 		runtimeLogger.Info("runtime.started")
 
-		if err := runtime.Serve(conn); err != nil { //nolint:contextcheck // Serve uses the context owned by the VM runtime.
-			runtimeLogger.Info(
-				"runtime.transport.ended",
-				slog.String("outcome", "interrupted"),
-			)
-		} else {
-			runtimeLogger.Info(
-				"runtime.transport.ended",
-				slog.String("outcome", "completed"),
-			)
-		}
+		serveErr := runtime.Serve(conn) //nolint:contextcheck // Serve uses the context owned by the VM runtime.
+
+		logRuntimeTransportEnd(
+			runtimeLogger,
+			gateway.TransportEndReason(serveErr, ctx.Err() != nil),
+		)
 
 		if err := runtime.Shutdown(conn); err != nil { //nolint:contextcheck // Shutdown must remain possible after host cancellation.
 			return classifyRuntimeShutdownError(err)

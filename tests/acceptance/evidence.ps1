@@ -184,6 +184,70 @@ function Get-EvidenceEventIndex {
     return $position
 }
 
+function Test-CorrelatedTransportDiagnostic {
+    param(
+        [object[]]$Records,
+        [int]$Index,
+        $ActiveRuntimeID,
+        [bool]$ShutdownRequested
+    )
+
+    $record = $Records[$Index]
+
+    if (
+        $record.msg -cne "dependency.diagnostic" -or
+        $record.level -cne "ERROR" -or
+        $record.dependency -cne "gvisor-tap-vsock" -or
+        $null -ne $record.'runtime.id' -or
+        $null -ne $record.'vm.id' -or
+        -not (Test-EvidenceInteger $record.suppressed_total) -or
+        $record.suppressed_total -ne 0 -or
+        $null -eq $ActiveRuntimeID -or
+        ($Index + 1) -ge $Records.Count
+    ) {
+        return $false
+    }
+
+    $next = $Records[$Index + 1]
+
+    if (
+        $next.msg -cne "runtime.transport.ended" -or
+        $next.level -cne "INFO" -or
+        $next.outcome -cne "interrupted" -or
+        $next.'runtime.id' -ne $ActiveRuntimeID -or
+        $next.'service.instance.id' -cne $record.'service.instance.id'
+    ) {
+        return $false
+    }
+
+    if ($next.reason -cne "peer_eof") {
+        if (
+            -not $ShutdownRequested -or
+            $next.reason -cnotin @(
+                "shutdown_closed",
+                "shutdown_cancelled"
+            )
+        ) {
+            return $false
+        }
+    }
+
+    if ($null -eq $record.time -or $null -eq $next.time) {
+        return $false
+    }
+
+    try {
+        $elapsed = (
+            ([DateTimeOffset]$next.time) -
+            ([DateTimeOffset]$record.time)
+        ).TotalMilliseconds
+    } catch {
+        return $false
+    }
+
+    return ($elapsed -ge 0 -and $elapsed -le 1000)
+}
+
 function Assert-NoLifecycleFailures {
     param([object[]]$Records)
 
@@ -200,12 +264,63 @@ function Assert-NoLifecycleFailures {
         "logging.diagnostics"
     )
 
-    foreach ($record in $Records) {
-        if (
-            $record.msg -cin $failureEvents -or
-            $record.level -ceq "ERROR"
-        ) {
+    $activeRuntimeID = $null
+    $shutdownRequested = $false
+
+    for ($i = 0; $i -lt $Records.Count; $i++) {
+        $record = $Records[$i]
+
+        if ($record.msg -cin $failureEvents) {
             throw "unexpected_lifecycle_failure"
+        }
+
+        if ($record.level -ceq "ERROR") {
+            $correlated = Test-CorrelatedTransportDiagnostic `
+                -Records $Records `
+                -Index $i `
+                -ActiveRuntimeID $activeRuntimeID `
+                -ShutdownRequested $shutdownRequested
+
+            if (-not $correlated) {
+                throw "unexpected_lifecycle_failure"
+            }
+        }
+
+        if ($record.msg -ceq "host.shutdown.requested") {
+            $shutdownRequested = $true
+        }
+
+        if ($record.msg -ceq "runtime.transport.established") {
+            $activeRuntimeID = $record.'runtime.id'
+        }
+
+        if ($record.msg -ceq "runtime.transport.ended") {
+            switch -CaseSensitive ($record.reason) {
+                "completed" {
+                    Assert-EvidenceCondition (
+                        $record.outcome -ceq "completed"
+                    ) "invalid_transport_end_reason"
+                }
+
+                "peer_eof" {
+                    Assert-EvidenceCondition (
+                        $record.outcome -ceq "interrupted"
+                    ) "invalid_transport_end_reason"
+                }
+
+                { $_ -cin @("shutdown_closed", "shutdown_cancelled") } {
+                    Assert-EvidenceCondition (
+                        $shutdownRequested -and
+                        $record.outcome -ceq "interrupted"
+                    ) "invalid_transport_end_reason"
+                }
+
+                default {
+                    throw "invalid_transport_end_reason"
+                }
+            }
+
+            $activeRuntimeID = $null
         }
 
         $hasRuntime = $null -ne (
@@ -1002,7 +1117,13 @@ function Get-CriticalEvidenceSignatures {
     param([object[]]$Records)
 
     foreach ($record in $Records) {
+        $dependencyError = (
+            $record.msg -ceq "dependency.diagnostic" -and
+            $record.level -ceq "ERROR"
+        )
+
         if (
+            -not $dependencyError -and
             $record.msg -cnotmatch
                 '^(host|vm|runtime|network|service|dns|flow|metrics)\.'
         ) {

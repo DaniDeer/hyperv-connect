@@ -319,9 +319,20 @@ function New-RuntimeLifecycleFixture {
         }
     )
 
+    $transportEndReason = "peer_eof"
+
+    if ($FinalRuntime) {
+        $transportEndReason = "shutdown_closed"
+    }
+
     New-EventJSON `
         -Message "runtime.transport.ended" `
-        -Fields ($identity + @{ outcome = "interrupted" })
+        -Fields (
+            $identity + @{
+                outcome = "interrupted"
+                reason = $transportEndReason
+            }
+        )
 
     New-EventJSON `
         -Message "runtime.stopping" `
@@ -1023,6 +1034,228 @@ try {
         }
 
     Write-Host ""
+
+    function New-TransportDiagnosticFixture {
+        param([string]$Variant = "valid")
+
+        foreach ($line in @(New-HostLifecycleFixture)) {
+            $event = ConvertFrom-Json -InputObject $line
+
+            $fields = @{
+                level = "ERROR"
+                dependency = "gvisor-tap-vsock"
+                suppressed_total = 0
+            }
+
+            if (
+                $Variant -ceq "early" -and
+                $event.msg -ceq "runtime.transport.established" -and
+                $event.'runtime.id' -eq 1
+            ) {
+                New-EventJSON `
+                    -Message "dependency.diagnostic" `
+                    -Fields $fields
+            }
+
+            if ($event.msg -cne "runtime.transport.ended") {
+                $line
+                continue
+            }
+
+            if ($event.'runtime.id' -eq 1) {
+                switch -CaseSensitive ($Variant) {
+                    "unknown_dependency" {
+                        $fields.dependency = "opentelemetry"
+                    }
+
+                    "suppressed" {
+                        $fields.suppressed_total = 1
+                    }
+
+                    "outside_window" {
+                        $fields.time = "2025-12-31T23:59:58Z"
+                    }
+
+                    "negative_elapsed" {
+                        $fields.time = "2026-01-01T00:00:01Z"
+                    }
+
+                    "window_boundary" {
+                        $fields.time = "2025-12-31T23:59:59Z"
+                    }
+
+                    "missing_reason" {
+                        $event.PSObject.Properties.Remove("reason")
+                    }
+
+                    "unexpected_transport_error" {
+                        $event.reason = "transport_error"
+                        $event.outcome = "failed"
+                        $event.level = "ERROR"
+                    }
+
+                    "shutdown_without_request" {
+                        $event.reason = "shutdown_closed"
+                    }
+
+                    "wrong_runtime" {
+                        $event.'runtime.id' = 2
+                    }
+
+                    "runtime_scoped_diagnostic" {
+                        $fields["runtime.id"] = 1
+                        $fields["vm.id"] = $vmReference
+                    }
+
+                    "completed_transport" {
+                        $event.reason = "completed"
+                        $event.outcome = "completed"
+                    }
+                }
+
+                if ($Variant -ceq "early") {
+                    $line
+                    continue
+                }
+
+                if ($Variant -ceq "after_end") {
+                    $line
+
+                    New-EventJSON `
+                        -Message "dependency.diagnostic" `
+                        -Fields $fields
+
+                    continue
+                }
+
+                if ($Variant -ceq "duplicate") {
+                    New-EventJSON `
+                        -Message "dependency.diagnostic" `
+                        -Fields $fields
+                }
+            }
+
+            New-EventJSON `
+                -Message "dependency.diagnostic" `
+                -Fields $fields
+
+            if (
+                $Variant -ceq "nonadjacent" -and
+                $event.'runtime.id' -eq 1
+            ) {
+                New-EventJSON `
+                    -Message "dependency.diagnostic" `
+                    -Fields @{ dependency = "gvisor-tap-vsock" }
+            }
+
+            $event | ConvertTo-Json -Compress -Depth 30
+        }
+    }
+
+    $diagnosticPath = Write-EvidenceFixture `
+        -Lines @(New-TransportDiagnosticFixture)
+
+    $correlatedRecords = @(
+        Read-HostEvidence -Path $diagnosticPath
+    )
+
+    Assert-HostLifecycleEvidence `
+        -Records $correlatedRecords `
+        -RequireRecovery
+
+    Assert-HostFlowEvidence -Records $correlatedRecords
+
+    Write-Host "[PASS] Expected transport diagnostic correlation"
+    $script:Passed++
+
+    $boundaryPath = Write-EvidenceFixture `
+        -Lines @(New-TransportDiagnosticFixture -Variant "window_boundary")
+
+    Assert-HostLifecycleEvidence `
+        -Records @(Read-HostEvidence -Path $boundaryPath) `
+        -RequireRecovery
+
+    Write-Host "[PASS] Transport diagnostic correlation time boundary"
+    $script:Passed++
+
+    $variants = @(
+        "unknown_dependency",
+        "suppressed",
+        "outside_window",
+        "negative_elapsed",
+        "missing_reason",
+        "unexpected_transport_error",
+        "shutdown_without_request",
+        "wrong_runtime",
+        "runtime_scoped_diagnostic",
+        "completed_transport",
+        "early",
+        "after_end",
+        "duplicate",
+        "nonadjacent"
+    )
+
+    foreach ($variant in $variants) {
+        $invalidPath = Write-EvidenceFixture `
+            -Lines @(New-TransportDiagnosticFixture -Variant $variant)
+
+        Assert-LifecycleRejected `
+            -Name "Transport diagnostic rejection: $variant" `
+            -Records @(Read-HostEvidence -Path $invalidPath) `
+            -ExpectedFailure "unexpected_lifecycle_failure"
+    }
+
+    $diagnosticPath = Write-EvidenceFixture `
+        -Lines @(New-TransportDiagnosticFixture)
+
+    $fileDiagnostics = @(
+        Read-HostEvidence -Path $diagnosticPath
+    )
+
+    Assert-MatchingHostEvidence `
+        -ConsoleRecords $correlatedRecords `
+        -FileRecords $fileDiagnostics
+
+    Write-Host "[PASS] Matching transport diagnostics across sinks"
+    $script:Passed++
+
+    $missingDiagnostics = @(
+        $fileDiagnostics | Where-Object {
+            -not (
+                $_.msg -ceq "dependency.diagnostic" -and
+                $_.level -ceq "ERROR"
+            )
+        }
+    )
+
+    Assert-ValidationRejected `
+        -Name "Logging sink lost transport diagnostics" `
+        -ExpectedFailure "logging_sink_event_count_mismatch" `
+        -Action {
+            Assert-MatchingHostEvidence `
+                -ConsoleRecords $correlatedRecords `
+                -FileRecords $missingDiagnostics
+        }
+
+    foreach ($event in $fileDiagnostics) {
+        if (
+            $event.msg -ceq "dependency.diagnostic" -and
+            $event.level -ceq "ERROR"
+        ) {
+            $event.dependency = "opentelemetry"
+            break
+        }
+    }
+
+    Assert-ValidationRejected `
+        -Name "Logging sink contains different transport diagnostics" `
+        -ExpectedFailure "logging_sink_event_content_mismatch" `
+        -Action {
+            Assert-MatchingHostEvidence `
+                -ConsoleRecords $correlatedRecords `
+                -FileRecords $fileDiagnostics
+        }
+
     Write-Host "$script:Passed evidence checks passed."
     Write-Host "PASS: Complete structured evidence regression."
 } finally {
