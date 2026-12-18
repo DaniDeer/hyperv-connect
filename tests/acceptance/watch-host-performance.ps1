@@ -33,8 +33,12 @@ function Measure-HostResources {
         [int]$TimeoutSeconds
     )
 
+    $resolvedPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $Path
+    )
+
     $stream = [System.IO.File]::Open(
-        $Path,
+        $resolvedPath,
         [System.IO.FileMode]::CreateNew,
         [System.IO.FileAccess]::Write,
         [System.IO.FileShare]::Read

@@ -1861,6 +1861,287 @@ remain outside the repository.
 This record preserves sanitized qualification results.
 The original native reports and logs remain locally retained.
 
+## Observability Performance Qualification
+
+### Qualification Record
+
+The representative performance qualification was completed
+on 2026-12-18.
+
+| Property | Qualified value |
+| --- | --- |
+| Integrated benchmark revision | `58214bf` |
+| Native performance revision | `8b834396ef89fbbe3848818bbb48da858bf66279` |
+| Native source tree | `efe324ff3b29ce6ccc30a74f7a214d41e797c49f` |
+| Go toolchain | 1.26.12 |
+| Linux benchmark CPU | Intel Xeon Platinum 8370C |
+| Linux logical processors available | 2 |
+| Windows benchmark CPU | Intel Core i7-13850HX |
+| Windows physical cores | 20 |
+| Windows logical processors | 28 |
+| Guest environment | NixOS 26.05, x86_64 |
+| Guest kernel | 6.18.64 |
+| Hosted CI at native performance revision | Passed |
+| Native performance shutdown | Passed |
+
+The checksum-verified native acceptance archive was built
+from a clean source tree.
+
+Archive SHA256:
+
+`2b00f7119fca316d16a02bf400ed9386c6b2b800bb0a635063d4e49e1fb53624`
+
+### Integrated Forwarding Benchmarks
+
+The integrated benchmarks exercise the networking stack,
+virtual Ethernet transport, native loopback endpoints,
+TCP and UDP forwarding, and payload verification.
+
+They do not require a physical network or an external server.
+
+Measurements were repeated five times with a 500 ms benchmark
+duration and GOMAXPROCS values of one and two.
+
+The performance runs did not enable the race detector.
+Separate race-enabled smoke tests passed.
+
+The following values represent median bidirectional
+application payload goodput in decimal MB/s.
+
+| Workload | Linux, CPU 1 | Linux, CPU 2 | Windows, CPU 1 | Windows, CPU 2 |
+| --- | ---: | ---: | ---: | ---: |
+| TCP 64 B | 2.23 | 1.69 | 1.06 | 0.62 |
+| TCP 1 KiB | 31.16 | 24.81 | 17.83 | 10.06 |
+| TCP 16 KiB | 76.29 | 67.16 | 58.62 | 49.51 |
+| TCP 64 KiB | 82.66 | 75.59 | 63.26 | 59.80 |
+| UDP 64 B | 3.98 | 3.36 | 1.82 | 1.12 |
+| UDP 512 B | 30.20 | 21.90 | 15.82 | 8.10 |
+| UDP 1200 B | 62.26 | 48.31 | 30.48 | 13.71 |
+
+Parallel forwarding was measured with one, two, four,
+and eight workers across the configured processor counts.
+
+| Protocol | GOMAXPROCS | Workers | Linux MB/s | Windows MB/s |
+| --- | ---: | ---: | ---: | ---: |
+| TCP | 1 | 1 | 76.47 | 78.48 |
+| TCP | 1 | 2 | 79.35 | 58.45 |
+| TCP | 1 | 4 | 75.73 | 68.50 |
+| TCP | 2 | 2 | 69.53 | 75.03 |
+| TCP | 2 | 4 | 74.30 | 55.27 |
+| TCP | 2 | 8 | 77.38 | 85.02 |
+| UDP | 1 | 1 | 65.48 | 34.97 |
+| UDP | 1 | 2 | 68.67 | 24.54 |
+| UDP | 1 | 4 | 68.30 | 32.83 |
+| UDP | 2 | 2 | 68.48 | 36.36 |
+| UDP | 2 | 4 | 73.56 | 38.74 |
+| UDP | 2 | 8 | 72.75 | 46.32 |
+
+All 150 native Windows forwarding benchmark samples passed.
+
+TCP session benchmarks additionally include connection
+establishment, payload transfer, connection termination,
+and observed resource cleanup.
+
+Session timing showed substantial scheduling variability
+at GOMAXPROCS one. These results must not be interpreted
+as isolated TCP connection establishment latency.
+
+Differences between the Linux and Windows environments
+are not controlled operating system comparisons.
+
+### Observability Component Overhead
+
+The hyperv-connect observability benchmarks compare
+no-op and local telemetry configurations.
+
+The following values are median microseconds per operation
+at GOMAXPROCS one.
+
+| Operation | No-op | Local |
+| --- | ---: | ---: |
+| TCP flow metrics | 2.896 | 4.632 |
+| UDP flow metrics | 2.943 | 4.759 |
+| TCP flow observer | 3.682 | 5.179 |
+| UDP flow observer | 3.756 | 5.772 |
+| TCP rejection | 0.704 | 1.062 |
+| UDP rejection | 0.701 | 1.053 |
+
+The corresponding local telemetry cases introduced no
+additional median allocations per operation.
+
+| Additional operation | Median duration |
+| --- | ---: |
+| Metric snapshot collection | 24.842 microseconds |
+| Metric snapshot emission | 86.983 microseconds |
+| Disabled snapshot emission | 8.796 nanoseconds |
+| Local telemetry lifecycle | 20.880 microseconds |
+
+Snapshot emission includes JSON encoding into a discard
+destination rather than physical file I/O.
+
+These measurements characterize application instrumentation.
+They do not repeat standalone logging library qualification
+or establish total native host telemetry overhead.
+
+### Native Hyper-V Performance
+
+The native measurement used the actual Hyper-V transport,
+an isolated TCP streaming relay, and the internal UDP echo
+service.
+
+Local flow instrumentation and console logging were active.
+Managed file logging and periodic metric output were not
+configured in this isolated legacy test mode.
+
+External UDP forwarding was exercised separately by the
+integrated forwarding benchmarks.
+
+No enterprise network destinations were required.
+
+All 30 native guest workload phases completed successfully.
+
+| Measurement | Result |
+| --- | ---: |
+| Requests | 337756 |
+| Verified responses | 337756 |
+| Timeouts | 0 |
+| Late responses | 0 |
+
+The following throughput and RTT values are medians of
+the individual workload phase results.
+
+Throughput counts successfully echoed application payload
+bytes in both directions. RTT percentiles are medians of
+per-phase percentiles, not pooled request percentiles.
+
+| Workload | Workers | MB/s | P50 ms | P95 ms | P99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TCP 64 B | 1 | 0.225 | 0.521 | 0.790 | 1.256 |
+| TCP 16 KiB | 1 | 38.696 | 0.757 | 1.238 | 3.175 |
+| TCP 16 KiB | 4 | 49.236 | 2.346 | 5.112 | 8.034 |
+| UDP 64 B | 1 | 0.374 | 0.282 | 0.596 | 1.166 |
+| UDP 1200 B | 1 | 7.830 | 0.259 | 0.459 | 0.681 |
+| UDP 1200 B | 4 | 21.798 | 0.390 | 0.673 | 1.263 |
+| Repeated TCP 16 KiB | 4 | 46.823 | 2.506 | 5.273 | 7.088 |
+| Repeated UDP 1200 B | 4 | 17.583 | 0.470 | 0.873 | 2.859 |
+
+Repeated workloads alternated TCP and UDP load phases.
+The active measurement period was approximately 90 seconds.
+
+### Native Host Resource Consumption
+
+The independent Windows process observer collected
+315 resource samples over approximately 319 seconds.
+
+Sampling intervals ranged from approximately 1.00 to
+1.05 seconds.
+
+CPU utilization was derived from cumulative process CPU
+time and elapsed observation time.
+
+Protocol-specific values include only sample intervals
+fully contained within the corresponding guest workload
+phases, assuming synchronized host and guest clocks.
+
+| Operating state | Logical CPU equivalents | Total CPU capacity |
+| --- | ---: | ---: |
+| Initial idle | 0.00 | 0.00% |
+| TCP workload | 2.39 | 8.55% |
+| UDP workload | 0.71 | 2.55% |
+| Combined workload window | 1.56 | 5.58% |
+| Final idle | 0.00 | 0.00% |
+
+Resource measurements describe the host connector process,
+not the complete Windows host or guest virtual machine.
+
+| Resource | Initial idle median | Maximum | Final idle median |
+| --- | ---: | ---: | ---: |
+| Working set, MiB | 67.84 | 85.94 | 82.84 |
+| Private bytes, MiB | 56.07 | 76.18 | 73.08 |
+| Threads | 8 | 28 | 28 |
+| Handles | 168 | 320 | 312 |
+
+Process resources stabilized above the initial idle baseline
+during the final observation window.
+
+No measurable CPU consumption was observed in the sampled
+final idle intervals.
+
+The elevated resource baseline does not establish a resource
+leak or prove that retained resources are intentionally pooled.
+Long-duration resource stability remains unqualified.
+
+The independent process exit code was zero.
+Closed console log hash verification and native lifecycle
+validation passed.
+
+The guest forwarder was stopped after measurement.
+
+### Acceptance Tooling Corrections
+
+The native measurement exposed two test infrastructure
+limitations:
+
+- Local gateway readiness depended on the guest proxy
+  environment.
+- Relative .NET file paths could resolve outside the current
+  PowerShell working directory.
+
+Direct local gateway connectivity was verified.
+
+All 315 resource samples were recovered from the original
+output file without repeating performance measurements.
+
+The readiness procedure now explicitly excludes proxy use
+for the isolated gateway check.
+
+Resource evidence paths are resolved through the PowerShell
+provider before opening the native file stream.
+
+A regression test covers different PowerShell and process
+working directories.
+
+These corrections do not change production networking
+behavior.
+
+### Evidence Integrity
+
+The original native reports remain locally retained.
+
+| Native report | SHA256 |
+| --- | --- |
+| Windows forwarding log | `9c73b4a1a14d1d7db94aae8433d822f26850b3c434c2f8d94ca02021b4b0a46c` |
+| Guest performance JSONL | `f4ee9df7da1065d79aed15f2e7ed92c0ed47db25f00608b05c989cf2ed31c82f` |
+| Host resource JSONL | `0629087fae82bc72e35a6ae8e15e2f5bc91c4c1cebfc4c843c14957df1d4f1d2` |
+
+Only sanitized aggregate results and evidence identities
+belong in the public repository.
+
+### Qualification Boundaries
+
+This qualification establishes a representative performance
+and resource baseline for the evaluated single-VM configuration.
+
+The earlier functional qualification record remains unchanged.
+
+The measurements do not establish:
+
+- Maximum one-way transport throughput.
+- Sustained production workload capacity.
+- Long-term absence of resource leaks.
+- Complete native telemetry on/off resource overhead.
+- Managed file logging throughput under native network load.
+- Worst-case latency or guaranteed recovery time.
+- Concurrent multi-VM scalability.
+- General enterprise application compatibility.
+- Production readiness or release authorization.
+
+The existing architecture can proceed to final integration
+review without performance-driven production changes.
+
+Further optimization should be justified by representative
+developer workloads and explicit performance requirements.
+
 ## Decision
 
 Pending evaluation.

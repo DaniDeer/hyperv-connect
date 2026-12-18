@@ -95,6 +95,65 @@ try {
 
     Write-Host "[PASS] Resource evidence file released"
 
+
+    $processDirectory = Join-Path $directory "process-working-directory"
+
+    New-Item -ItemType Directory -Path $processDirectory | Out-Null
+
+    $originalProcessDirectory = [Environment]::CurrentDirectory
+
+    Push-Location $directory
+
+    try {
+        [Environment]::CurrentDirectory = $processDirectory
+
+        $relativePath = "relative-resources.jsonl"
+        $expectedPath = Join-Path $directory $relativePath
+        $incorrectPath = Join-Path $processDirectory $relativePath
+
+        $timedOut = $false
+
+        try {
+            Measure-HostResources `
+                -Process $process `
+                -Path $relativePath `
+                -TimeoutSeconds 1
+        } catch {
+            if ($_.Exception.Message -ne "host_resource_observation_timeout") {
+                throw
+            }
+
+            $timedOut = $true
+        }
+
+        if (-not $timedOut) {
+            throw "Expected relative resource observation timeout."
+        }
+
+        if (
+            -not (Test-Path -LiteralPath $expectedPath -PathType Leaf) -or
+            (Test-Path -LiteralPath $incorrectPath)
+        ) {
+            throw "Incorrect relative resource evidence location."
+        }
+
+        $relativeRecords = @(Get-Content -LiteralPath $expectedPath)
+
+        if ($relativeRecords.Count -lt 1) {
+            throw "Relative resource samples missing."
+        }
+
+        foreach ($record in $relativeRecords) {
+            $null = $record | ConvertFrom-Json
+        }
+
+        Write-Host "[PASS] Relative resource evidence uses PowerShell location"
+    } finally {
+        [Environment]::CurrentDirectory = $originalProcessDirectory
+
+        Pop-Location
+    }
+
     Write-Host "PASS: Host performance observer regression completed."
 } finally {
     $process.Dispose()

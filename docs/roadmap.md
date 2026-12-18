@@ -95,8 +95,8 @@ implementation, qualification, or explicit disposition.
 | OBS-03 | Structured application logging | Locally qualified |
 | OBS-04 | Dependency adapters and diagnostic privacy | Locally qualified |
 | OBS-05 | Documentation and acceptance infrastructure | Completed |
-| OBS-06 | Native Windows and Hyper-V acceptance | In progress |
-| OBS-07 | Pull request review and final integration | Pending |
+| OBS-06 | Native Windows, Hyper-V, and performance acceptance | Completed |
+| OBS-07 | Pull request review and final integration | In progress |
 
 #### Implementation and Qualification
 
@@ -113,8 +113,9 @@ implementation, qualification, or explicit disposition.
 - [x] Define trace correlation and export boundaries.
 - [x] Document the implemented observability architecture.
 - [x] Update native structured JSON acceptance tooling.
-- [ ] Qualify observability resource and performance overhead.
-- [ ] Complete all canonical local quality gates.
+- [x] Qualify representative performance and resource consumption.
+- [x] Measure application observability component overhead.
+- [x] Complete all canonical local quality gates.
 - [x] Complete native Windows regression qualification.
 - [x] Complete native Hyper-V connectivity regression.
 - [x] Validate console and managed file logging on Windows.
@@ -130,9 +131,18 @@ See the [Observability Integration Qualification](evaluation.md)
 for the sanitized acceptance record, automation qualification
 history, and remaining limitations.
 
-OBS-06 remains open for representative resource and
-performance qualification and the final canonical local
-quality gates.
+Native performance qualification is recorded at revision
+`8b83439`.
+
+See the [Observability Performance Qualification](evaluation.md)
+for the measured throughput, latency, instrumentation overhead,
+host resource consumption, and qualification limitations.
+
+OBS-07 covers the final canonical local quality gates,
+hosted CI, security review, pull request review, and integration.
+
+Long-duration resource qualification and complete native
+telemetry overhead comparison remain future evaluation tasks.
 
 The application owns logging and telemetry configuration.
 

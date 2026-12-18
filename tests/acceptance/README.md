@@ -1142,13 +1142,18 @@ Run from the extracted acceptance directory.
 
     sudo systemctl start hyperv-connect.service
 
-    timeout 60s bash -c '
-        until curl --fail --silent --max-time 2             http://192.168.127.1:8080/ >/dev/null; do
+    if ! timeout 60s bash -c '
+        until curl --noproxy "*" --fail --silent --max-time 2 \
+            http://192.168.127.1:8080/ >/dev/null; do
             sleep 1
         done
-    '
+    '; then
+        printf 'Local gateway readiness timeout.\n' >&2
+        exit 1
+    fi
 
-    python3 -B network-performance.py         --output guest-performance.jsonl
+    python3 -B network-performance.py \
+        --output guest-performance.jsonl
 )
 ```
 
