@@ -153,15 +153,28 @@ func TestManagedHostRuntimeLoggingLifecycle(t *testing.T) {
 		VMID       string `json:"vm.id"`
 		RuntimeID  uint64 `json:"runtime.id"`
 		Trigger    string `json:"trigger"`
+		Step       string `json:"step"`
+		DurationNS *int64 `json:"duration_ns"`
 	}
 
 	expected := []string{
 		"runtime.started",
+		"runtime.stopping",
 		"metrics.snapshot",
+		"runtime.stopped",
 		"runtime.cleanup.completed",
 		"host.stopped",
 	}
 
+	expectedSteps := []string{
+		"close transport",
+		"stop internal services",
+		"drain admitted handlers",
+		"drain service workers",
+		"destroy network stack",
+	}
+
+	var stepPosition int
 	var position int
 	var instanceID string
 	var lastMessage string
@@ -195,6 +208,39 @@ func TestManagedHostRuntimeLoggingLifecycle(t *testing.T) {
 			t.Fatal("inconsistent service instance identity")
 		}
 
+		if event.Message == "runtime.shutdown.step.started" ||
+			event.Message == "runtime.shutdown.step.completed" {
+			if stepPosition >= len(expectedSteps)*2 {
+				t.Fatal("unexpected additional shutdown step")
+			}
+
+			if event.Step != expectedSteps[stepPosition/2] {
+				t.Fatalf("unexpected shutdown step: %s", event.Step)
+			}
+
+			if stepPosition%2 == 0 {
+				if event.Message != "runtime.shutdown.step.started" {
+					t.Fatal("shutdown step completion preceded start")
+				}
+			} else {
+				if event.Message != "runtime.shutdown.step.completed" {
+					t.Fatal("shutdown step completion missing")
+				}
+
+				if event.DurationNS == nil ||
+					*event.DurationNS < 0 {
+					t.Error("invalid shutdown step duration")
+				}
+			}
+
+			if event.VMID != reference ||
+				event.RuntimeID != 1 {
+				t.Error("shutdown step missing runtime identity")
+			}
+
+			stepPosition++
+		}
+
 		if position >= len(expected) ||
 			event.Message != expected[position] {
 			continue
@@ -222,6 +268,10 @@ func TestManagedHostRuntimeLoggingLifecycle(t *testing.T) {
 
 			shutdownSnapshots++
 		}
+	}
+
+	if stepPosition != len(expectedSteps)*2 {
+		t.Error("incomplete structured shutdown evidence")
 	}
 
 	if position != len(expected) {

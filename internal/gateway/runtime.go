@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -48,6 +47,7 @@ func (c *bufferedConn) Read(p []byte) (int, error) {
 // Runtime owns the networking resources associated
 // with one authorized VM transport connection.
 type Runtime struct {
+	logger             *slog.Logger
 	telemetrySettings  config.TelemetrySettings
 	telemetry          *observability.Local
 	flowObserver       *observability.FlowObserver
@@ -79,6 +79,7 @@ func NewRuntime(
 	logger *slog.Logger,
 ) (*Runtime, error) {
 	runtime := &Runtime{
+		logger:            logger,
 		telemetrySettings: telemetrySettings,
 		lifecycle:         lifecycle.New(parent),
 		t:                 t,
@@ -113,6 +114,18 @@ func NewRuntime(
 	runtime.startPeriodicCollection() //nolint:contextcheck // The periodic worker inherits the runtime lifecycle context.
 
 	return runtime, nil
+}
+
+// runtimeLogger returns the borrowed runtime logger.
+//
+// A discarded logger permits cleanup of partially initialized
+// runtimes whose logging dependency was not established.
+func (r *Runtime) runtimeLogger() *slog.Logger {
+	if r.logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+
+	return r.logger
 }
 
 // Serve handles the transport associated with this runtime.
@@ -163,7 +176,7 @@ func (r *Runtime) Serve(conn net.Conn) error {
 		return err
 	}
 
-	log.Println("Ethernet transport established")
+	r.runtimeLogger().Info("runtime.transport.established")
 
 	return r.networkSwitch.Accept(
 		r.lifecycle.Context(),
@@ -200,10 +213,11 @@ func (r *Runtime) shutdown(
 	timeout time.Duration,
 ) error {
 	started := time.Now()
+	logger := r.runtimeLogger()
 
-	log.Printf(
-		"VM runtime stopping: active_handlers=%d",
-		r.lifecycle.Active(),
+	logger.Info(
+		"runtime.stopping",
+		slog.Int("active_handlers", r.lifecycle.Active()),
 	)
 
 	r.lifecycle.Stop()
@@ -275,26 +289,35 @@ func (r *Runtime) shutdown(
 		steps[i].Run = func(ctx context.Context) error {
 			stepStarted := time.Now()
 
-			log.Printf(
-				"VM runtime shutdown step started: step=%q",
-				name,
+			logger.Info(
+				"runtime.shutdown.step.started",
+				slog.String("step", name),
 			)
 
 			if err := run(ctx); err != nil {
-				log.Printf(
-					"VM runtime shutdown step failed: step=%q duration=%s error=%v",
-					name,
-					time.Since(stepStarted),
-					err,
+				logger.Error(
+					"runtime.shutdown.step.failed",
+					slog.String("step", name),
+					slog.Int64(
+						"duration_ns",
+						time.Since(stepStarted).Nanoseconds(),
+					),
+					slog.String(
+						"reason",
+						shutdownFailureReason(err),
+					),
 				)
 
 				return err
 			}
 
-			log.Printf(
-				"VM runtime shutdown step completed: step=%q duration=%s",
-				name,
-				time.Since(stepStarted),
+			logger.Info(
+				"runtime.shutdown.step.completed",
+				slog.String("step", name),
+				slog.Int64(
+					"duration_ns",
+					time.Since(stepStarted).Nanoseconds(),
+				),
 			)
 
 			return nil
@@ -302,6 +325,14 @@ func (r *Runtime) shutdown(
 	}
 
 	if err := lifecycle.Shutdown(ctx, steps...); err != nil {
+		logger.Error(
+			"runtime.shutdown.failed",
+			slog.String(
+				"reason",
+				shutdownFailureReason(err),
+			),
+		)
+
 		return fmt.Errorf(
 			"runtime shutdown failed after %s: %w",
 			time.Since(started),
@@ -312,6 +343,8 @@ func (r *Runtime) shutdown(
 	// Network handlers and service workers have drained,
 	// and the network stack has been destroyed.
 	if err := r.shutdownObservability(); err != nil {
+		logger.Error("runtime.telemetry.shutdown.failed")
+
 		return fmt.Errorf(
 			"%w: %w",
 			ErrRuntimeTelemetryShutdown,
@@ -319,11 +352,29 @@ func (r *Runtime) shutdown(
 		)
 	}
 
-	log.Printf(
-		"VM runtime stopped: duration=%s active_handlers=%d",
-		time.Since(started),
-		r.lifecycle.Active(),
+	logger.Info(
+		"runtime.stopped",
+		slog.Int64(
+			"duration_ns",
+			time.Since(started).Nanoseconds(),
+		),
+		slog.Int("active_handlers", r.lifecycle.Active()),
 	)
 
 	return nil
+}
+
+// shutdownFailureReason exposes bounded failure categories
+// without serializing arbitrary underlying error messages.
+func shutdownFailureReason(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline_exceeded"
+
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+
+	default:
+		return "shutdown_failed"
+	}
 }
