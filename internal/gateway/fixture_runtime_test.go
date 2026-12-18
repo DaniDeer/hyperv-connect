@@ -29,7 +29,7 @@ type testRuntimeFixture struct {
 }
 
 func newTestRuntimeFixture(
-	t *testing.T,
+	t testing.TB,
 	parent context.Context,
 	p policy.Policy,
 	provider transport.Transport,
@@ -49,7 +49,7 @@ func newTestRuntimeFixture(
 // newTestRuntimeFixtureWithContext adopts an existing test context
 // and its cancellation function for shared lifecycle management.
 func newTestRuntimeFixtureWithContext(
-	t *testing.T,
+	t testing.TB,
 	ctx context.Context,
 	cancel context.CancelFunc,
 	p policy.Policy,
@@ -150,7 +150,7 @@ func (f *testRuntimeFixture) quiesce() {
 // startEthernetClient attaches a virtual client stack.
 // Call once per fixture.
 func (f *testRuntimeFixture) startEthernetClient(
-	t *testing.T,
+	t testing.TB,
 ) *stack.Stack {
 	t.Helper()
 

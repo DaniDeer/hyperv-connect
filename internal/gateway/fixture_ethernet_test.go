@@ -151,7 +151,7 @@ func receiveTestEthernetPackets(
 // newTestEthernetClient creates a guest stack connected
 // through an Ethernet-capable channel endpoint.
 func newTestEthernetClient(
-	t *testing.T,
+	t testing.TB,
 ) (*stack.Stack, *channel.Endpoint) {
 	t.Helper()
 
