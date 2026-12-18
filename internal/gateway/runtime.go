@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/containers/gvisor-tap-vsock/pkg/tap"
@@ -37,11 +38,20 @@ const (
 
 type bufferedConn struct {
 	net.Conn
-	reader *bufio.Reader
+	reader               *bufio.Reader
+	shutdownCloseStarted atomic.Bool
 }
 
 func (c *bufferedConn) Read(p []byte) (int, error) {
-	return c.reader.Read(p)
+	n, err := c.reader.Read(p)
+
+	if err != nil &&
+		c.shutdownCloseStarted.Load() &&
+		transport.IsHVSockReadAbort(err) {
+		return n, &localTransportAbortError{err: err}
+	}
+
+	return n, err
 }
 
 // Runtime owns the networking resources associated
@@ -132,6 +142,11 @@ func (r *Runtime) runtimeLogger() *slog.Logger {
 func (r *Runtime) Serve(conn net.Conn) error {
 	reader := bufio.NewReader(conn)
 
+	transportConn := &bufferedConn{
+		Conn:   conn,
+		reader: reader,
+	}
+
 	transportCleanupDone := make(chan struct{})
 
 	stop := context.AfterFunc(
@@ -139,6 +154,7 @@ func (r *Runtime) Serve(conn net.Conn) error {
 		func() {
 			defer close(transportCleanupDone)
 
+			transportConn.shutdownCloseStarted.Store(true)
 			_ = conn.Close()
 		},
 	)
@@ -180,10 +196,7 @@ func (r *Runtime) Serve(conn net.Conn) error {
 
 	if err := r.networkSwitch.Accept(
 		r.lifecycle.Context(),
-		&bufferedConn{
-			Conn:   conn,
-			reader: reader,
-		},
+		transportConn,
 		types.HyperKitProtocol,
 	); err != nil {
 		return &transportServeError{err: err}

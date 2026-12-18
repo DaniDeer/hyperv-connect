@@ -22,6 +22,21 @@ func (e *transportServeError) Unwrap() error {
 	return e.err
 }
 
+// localTransportAbortError marks a native transport read
+// abort observed after runtime-owned transport closure began.
+// The underlying native error remains available for inspection.
+type localTransportAbortError struct {
+	err error
+}
+
+func (e *localTransportAbortError) Error() string {
+	return e.err.Error()
+}
+
+func (e *localTransportAbortError) Unwrap() error {
+	return e.err
+}
+
 // TransportEndReason returns a bounded transport termination
 // category without exposing underlying error details.
 func TransportEndReason(err error, shuttingDown bool) string {
@@ -40,7 +55,12 @@ func TransportEndReason(err error, shuttingDown bool) string {
 	}
 
 	if shuttingDown {
+		var localAbort *localTransportAbortError
+
 		switch {
+		case errors.As(err, &localAbort):
+			return "shutdown_closed"
+
 		case errors.Is(err, context.Canceled):
 			return "shutdown_cancelled"
 
