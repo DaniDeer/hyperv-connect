@@ -58,6 +58,27 @@ function Write-EvidenceFixture {
     return $path
 }
 
+function Assert-EvidenceFileReleased {
+    param([string]$Path)
+
+    $stream = $null
+
+    try {
+        $stream = [System.IO.File]::Open(
+            $Path,
+            [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::Read,
+            [System.IO.FileShare]::None
+        )
+    } catch {
+        throw "evidence_file_handle_not_released"
+    } finally {
+        if ($null -ne $stream) {
+            $stream.Dispose()
+        }
+    }
+}
+
 function Assert-EvidenceRejected {
     param(
         [string]$Name,
@@ -84,6 +105,8 @@ function Assert-EvidenceRejected {
     if ($failure.Contains("private-diagnostic-canary")) {
         throw "Sensitive evidence content exposed"
     }
+
+    Assert-EvidenceFileReleased -Path $path
 
     Write-Host "[PASS] $Name"
     $script:Passed++
@@ -457,6 +480,8 @@ try {
     )
 
     $records = @(Read-HostEvidence -Path $path)
+
+    Assert-EvidenceFileReleased -Path $path
 
     Assert-Equal $records.Count 2
     Assert-Equal $records[0].msg "host.started"
