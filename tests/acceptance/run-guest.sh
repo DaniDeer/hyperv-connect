@@ -17,6 +17,10 @@ section() {
     printf '\n=== %s ===\n' "$1"
 }
 
+authorize_service_control() {
+    timeout --kill-after=5s 120s sudo -v
+}
+
 service_control() {
     timeout --kill-after=5s 30s sudo -n systemctl "$1" "$service"
 }
@@ -93,7 +97,7 @@ invoke_network_probes() {
 network_probes() {
     local phase="$1"
 
-    invoke_network_probes "$phase" |
+    PYTHONUNBUFFERED=1 invoke_network_probes "$phase" 2>&1 |
         tee "$report_dir/network-${phase}.log"
 }
 
@@ -122,6 +126,78 @@ EXPECTED_GUEST_REPORT
     printf '[PASS] Guest TAP evidence validated\n'
 }
 
+validate_recovery_report() {
+    python3 -B - "$1" <<'PYTHON'
+import re
+import sys
+from pathlib import Path
+
+lines = Path(sys.argv[1]).read_text().splitlines()
+
+expected = [
+    "TAP version 13",
+    "1..3",
+    "ok 1 - Initial gateway connectivity",
+    "ok 2 - Transport interruption",
+    "ok 3 - Gateway recovery",
+]
+
+if (
+    len(lines) != 6
+    or lines[:5] != expected
+    or not re.fullmatch(
+        r"# Recovery observation: [0-9]+ seconds", lines[5]
+    )
+):
+    sys.exit("[FAIL] Invalid recovery acceptance evidence")
+
+print("[PASS] Recovery TAP evidence validated")
+PYTHON
+}
+
+validate_guest_profile() {
+    python3 -B - <<'PYTHON'
+import ipaddress
+import os
+import re
+import sys
+
+try:
+    interface = os.environ["GUEST_INTERFACE"]
+
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}", interface):
+        raise ValueError("Invalid guest interface name")
+
+    guest = ipaddress.IPv4Interface(os.environ["GUEST_ADDRESS"])
+    gateway = ipaddress.IPv4Address(os.environ["GATEWAY_IP"])
+    expected = ipaddress.IPv4Address(os.environ["EXPECTED_IPV4"])
+
+    if gateway not in guest.network or gateway == guest.ip:
+        raise ValueError("Invalid gateway for guest network")
+
+    for address in (guest.ip, gateway, expected):
+        if address.is_unspecified or address.is_multicast:
+            raise ValueError("Invalid acceptance IPv4 address")
+
+    for key in ("GATEWAY_NAME", "TEST_FQDN"):
+        name = os.environ[key].rstrip(".")
+
+        if len(name) > 253 or not all(
+            re.fullmatch(
+                r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?",
+                label,
+            )
+            for label in name.split(".")
+        ):
+            raise ValueError("Invalid acceptance DNS name")
+
+except (KeyError, ValueError) as error:
+    sys.exit(f"[FAIL] Invalid guest profile: {error}")
+
+print("[PASS] Guest profile validated")
+PYTHON
+}
+
 run_guest_checks() {
     local report="$1"
 
@@ -144,14 +220,16 @@ run_acceptance() {
 
     network_probes initial
 
-    confirm "Confirm initial host flow evidence and UDP idle timeout."
-
     section "Managed transport recovery"
+
+    authorize_service_control
 
     RECOVERY_MANAGED=1 \
         RECOVERY_TIMEOUT=120 \
         ACCEPTANCE_REPORT="$report_dir/recovery.tap" \
         bash "$ROOT/recovery.sh"
+
+    validate_recovery_report "$report_dir/recovery.tap"
 
     section "Recovered guest connectivity"
 
@@ -169,6 +247,7 @@ run_acceptance() {
 
     section "Guest shutdown"
 
+    authorize_service_control
     service_control stop
     service_owned=0
 
@@ -240,9 +319,10 @@ main() {
         die "Guest service must be inactive before acceptance"
     fi
 
+    validate_guest_profile
     invoke_network_probes initial --validate-only
 
-    timeout --kill-after=5s 120s sudo -v
+    authorize_service_control
 
     mkdir -m 700 -- "$report_dir"
 

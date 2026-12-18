@@ -8,6 +8,7 @@ import secrets
 import socket
 import struct
 import sys
+import select
 
 
 TIMEOUT = 5
@@ -99,7 +100,25 @@ def validate_dns_response(response, transaction_id, expected_rcode):
     )
 
 
-def udp_dns_probe(target, source, count, expected_rcode):
+def confirm_idle_timeout():
+    print(
+        "Confirm initial host flow evidence and UDP idle timeout.",
+        flush=True,
+    )
+    print("Enter YES to continue: ", end="", flush=True)
+
+    ready, _, _ = select.select([sys.stdin], [], [], 300)
+
+    require(ready, "UDP idle synchronization timeout")
+    require(
+        sys.stdin.readline().rstrip("\\r\\n") == "YES",
+        "UDP idle synchronization not confirmed",
+    )
+
+
+def udp_dns_probe(
+    target, source, count, expected_rcode, after_transfer=None,
+):
     sent_bytes = 0
     received_bytes = 0
 
@@ -123,6 +142,28 @@ def udp_dns_probe(target, source, count, expected_rcode):
             )
 
             received_bytes += len(response)
+
+        if after_transfer is not None:
+            print("[PASS] Initial UDP transfers completed", flush=True)
+
+            after_transfer()
+
+            transaction_id = secrets.randbits(16)
+            query = dns_query(transaction_id)
+
+            sent_bytes += sock.send(query)
+            response = sock.recv(4096)
+
+            validate_dns_response(
+                response,
+                transaction_id,
+                expected_rcode,
+            )
+
+            received_bytes += len(response)
+            count += 1
+
+            print("[PASS] UDP transfer after idle timeout on same socket")
 
     print("[PASS] Authorized UDP DNS transfer")
     print(f"Sent datagrams: {count}")
@@ -215,15 +256,18 @@ def main():
     if args.phase == "initial":
         tcp_probe(args.tcp_denied, source, denied=True)
 
+    if args.phase == "initial":
+        udp_denied_probe(args.udp_denied, source)
+
     udp_dns_probe(
         args.udp_allowed,
         source,
         count=3 if args.phase == "initial" else 1,
         expected_rcode=args.dns_rcode,
+        after_transfer=(
+            confirm_idle_timeout if args.phase == "initial" else None
+        ),
     )
-
-    if args.phase == "initial":
-        udp_denied_probe(args.udp_denied, source)
 
     print(f"PASS: {args.phase} network probes completed.")
 

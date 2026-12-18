@@ -180,6 +180,75 @@ class NetworkProbeTests(unittest.TestCase):
         self.assertIn("Sent bytes: 99", output.getvalue())
         self.assertIn("Received bytes: 36", output.getvalue())
 
+    def test_udp_dns_reuse_after_checkpoint(self):
+        requests = []
+        checkpoints = []
+
+        def respond(request):
+            requests.append(request)
+            transaction_id = struct.unpack("!H", request[:2])[0]
+            return dns_response(transaction_id)
+
+        def checkpoint():
+            checkpoints.append(len(requests))
+            self.assertEqual(len(requests), 3)
+
+        output = io.StringIO()
+
+        with contextlib.redirect_stdout(output):
+            peers = self.run_udp_server(
+                4,
+                respond,
+                lambda target: probes.udp_dns_probe(
+                    target,
+                    LOOPBACK,
+                    count=3,
+                    expected_rcode=3,
+                    after_transfer=checkpoint,
+                ),
+            )
+
+        self.assertEqual(checkpoints, [3])
+        self.assertEqual(len(set(peers)), 1)
+        self.assertEqual(len(requests), 4)
+
+        self.assertIn(
+            "UDP transfer after idle timeout on same socket",
+            output.getvalue(),
+        )
+        self.assertIn("Sent datagrams: 4", output.getvalue())
+        self.assertIn("Received datagrams: 4", output.getvalue())
+        self.assertIn("Sent bytes: 132", output.getvalue())
+        self.assertIn("Received bytes: 48", output.getvalue())
+
+    def test_udp_dns_checkpoint_failure_closes_socket(self):
+        with patch.object(probes.socket, "socket") as factory:
+            context = factory.return_value
+            sock = context.__enter__.return_value
+
+            sock.send.return_value = 33
+            sock.recv.return_value = dns_response(1234)
+
+            def checkpoint():
+                raise RuntimeError("Checkpoint rejected")
+
+            with patch.object(
+                probes.secrets, "randbits", return_value=1234,
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError, "Checkpoint rejected",
+                ):
+                    probes.udp_dns_probe(
+                        (LOOPBACK, 53),
+                        LOOPBACK,
+                        count=3,
+                        expected_rcode=3,
+                        after_transfer=checkpoint,
+                    )
+
+            self.assertEqual(sock.send.call_count, 3)
+            context.__exit__.assert_called_once()
+
     def test_udp_denied(self):
         with patch.object(probes.socket, "socket") as factory:
             sock = factory.return_value.__enter__.return_value

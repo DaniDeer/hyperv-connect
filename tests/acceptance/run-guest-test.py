@@ -2,6 +2,7 @@
 """Regression tests for guest acceptance orchestration."""
 
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 import unittest
@@ -168,6 +169,122 @@ class GuestEvidenceTests(unittest.TestCase):
         self.assert_invalid("")
 
 
+class GuestRecoveryEvidenceTests(unittest.TestCase):
+    REPORT = (
+        "TAP version 13\n"
+        "1..3\n"
+        "ok 1 - Initial gateway connectivity\n"
+        "ok 2 - Transport interruption\n"
+        "ok 3 - Gateway recovery\n"
+        "# Recovery observation: 2 seconds\n"
+    )
+
+    def validate(self, content):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "recovery.tap"
+
+            if content is not None:
+                report.write_text(content)
+
+            return subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1"; validate_recovery_report "$2"',
+                    "recovery-evidence-test",
+                    str(ORCHESTRATOR),
+                    str(report),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+
+    def test_valid_recovery_report(self):
+        result = self.validate(self.REPORT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_missing_recovery_report(self):
+        self.assertNotEqual(self.validate(None).returncode, 0)
+
+    def test_failed_recovery_report(self):
+        report = self.REPORT.replace("ok 3 -", "not ok 3 -")
+        self.assertNotEqual(self.validate(report).returncode, 0)
+
+    def test_skipped_recovery_check(self):
+        report = self.REPORT.replace(
+            "Gateway recovery\n",
+            "Gateway recovery # SKIP\n",
+        )
+        self.assertNotEqual(self.validate(report).returncode, 0)
+
+    def test_invalid_recovery_observation(self):
+        report = self.REPORT.replace("2 seconds", "-1 seconds")
+        self.assertNotEqual(self.validate(report).returncode, 0)
+
+    def test_trailing_recovery_content(self):
+        report = self.REPORT + "unexpected\n"
+        self.assertNotEqual(self.validate(report).returncode, 0)
+
+
+class GuestProfileTests(unittest.TestCase):
+    PROFILE = {
+        "GUEST_INTERFACE": "hvconnect0",
+        "GUEST_ADDRESS": "192.168.127.2/24",
+        "GATEWAY_IP": "192.168.127.1",
+        "GATEWAY_NAME": "gateway.hyperv-connect.test",
+        "TEST_FQDN": "server.example.test",
+        "EXPECTED_IPV4": "192.0.2.10",
+    }
+
+    def validate(self, **overrides):
+        environment = os.environ.copy()
+        environment.update(self.PROFILE)
+        environment.update(overrides)
+
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1"; validate_guest_profile',
+                "guest-profile-test",
+                str(ORCHESTRATOR),
+            ],
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+
+    def test_valid_profile(self):
+        result = self.validate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_invalid_interface(self):
+        result = self.validate(GUEST_INTERFACE="../invalid")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_invalid_guest_address(self):
+        result = self.validate(GUEST_ADDRESS="invalid")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_gateway_outside_guest_network(self):
+        result = self.validate(GATEWAY_IP="192.168.128.1")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_gateway_equals_guest_address(self):
+        result = self.validate(GATEWAY_IP="192.168.127.2")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_invalid_dns_name(self):
+        result = self.validate(TEST_FQDN="-invalid.example")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_invalid_expected_address(self):
+        result = self.validate(EXPECTED_IPV4="0.0.0.0")
+        self.assertNotEqual(result.returncode, 0)
+
+
 class GuestSequenceTests(unittest.TestCase):
     EXPECTED = [
         "service:start",
@@ -175,12 +292,14 @@ class GuestSequenceTests(unittest.TestCase):
         "guest:guest.tap",
         "network:initial",
         "confirm:initial",
+        "authorize:recovery",
         "recovery",
         "guest:guest-recovered.tap",
         "network:recovered",
         "confirm:recovered",
         "network:shutdown",
         "confirm:shutdown",
+        "authorize:shutdown",
         "service:stop",
     ]
 
@@ -218,13 +337,26 @@ run_guest_checks() {
 
 network_probes() {
     event "network:$1"
+
+    if [[ "$1" == "initial" ]]; then
+        event "confirm:initial"
+    fi
+}
+
+authorization_count=0
+
+authorize_service_control() {
+    authorization_count=$((authorization_count + 1))
+
+    if ((authorization_count == 1)); then
+        event "authorize:recovery"
+    else
+        event "authorize:shutdown"
+    fi
 }
 
 confirm() {
     case "$1" in
-        "Confirm initial"*)
-            event "confirm:initial"
-            ;;
         "Confirm recovered"*)
             event "confirm:recovered"
             ;;
@@ -245,6 +377,15 @@ bash() {
         return 99
 
     event recovery
+
+    cat >"$ACCEPTANCE_REPORT" <<'RECOVERY_REPORT'
+TAP version 13
+1..3
+ok 1 - Initial gateway connectivity
+ok 2 - Transport interruption
+ok 3 - Gateway recovery
+# Recovery observation: 2 seconds
+RECOVERY_REPORT
 }
 
 trap cleanup EXIT
@@ -309,6 +450,12 @@ run_acceptance
 
     def test_initial_confirmation_failure_cleanup(self):
         self.assert_failed_sequence("confirm:initial")
+
+    def test_recovery_authorization_failure_cleanup(self):
+        self.assert_failed_sequence("authorize:recovery")
+
+    def test_shutdown_authorization_failure_cleanup(self):
+        self.assert_failed_sequence("authorize:shutdown")
 
     def test_recovery_failure_cleanup(self):
         self.assert_failed_sequence("recovery")
