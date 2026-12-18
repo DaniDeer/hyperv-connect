@@ -111,7 +111,7 @@ def confirm_idle_timeout():
 
     require(ready, "UDP idle synchronization timeout")
     require(
-        sys.stdin.readline().rstrip("\\r\\n") == "YES",
+        sys.stdin.readline().rstrip("\r\n") == "YES",
         "UDP idle synchronization not confirmed",
     )
 

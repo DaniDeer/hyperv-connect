@@ -8,6 +8,8 @@ import io
 from pathlib import Path
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import unittest
 from unittest.mock import patch
@@ -25,6 +27,84 @@ LOOPBACK = "127.0.0.1"
 
 def dns_response(transaction_id, flags=0x8183):
     return struct.pack("!HHHHHH", transaction_id, flags, 1, 0, 0, 0)
+
+
+class SynchronizationTests(unittest.TestCase):
+    def invoke(self, response):
+        return subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                (
+                    "import runpy, sys; "
+                    "runpy.run_path(sys.argv[1])"
+                    "['confirm_idle_timeout']()"
+                ),
+                str(Path(__file__).with_name("network-probes.py")),
+            ],
+            input=response,
+            capture_output=True,
+            timeout=5,
+        )
+
+    def assert_confirmed(self, response):
+        result = self.invoke(response)
+
+        self.assertEqual(
+            result.returncode,
+            0,
+            result.stderr.decode(),
+        )
+
+    def assert_rejected(self, response):
+        result = self.invoke(response)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            b"UDP idle synchronization not confirmed",
+            result.stderr,
+        )
+
+    def test_confirmation_lf(self):
+        self.assert_confirmed(b"YES\n")
+
+    def test_confirmation_crlf(self):
+        self.assert_confirmed(b"YES\r\n")
+
+    def test_negative_confirmation(self):
+        self.assert_rejected(b"NO\n")
+
+    def test_empty_confirmation(self):
+        self.assert_rejected(b"\n")
+
+    def test_confirmation_eof(self):
+        self.assert_rejected(b"")
+
+    def test_confirmation_with_extra_characters(self):
+        for response in (
+            b"YESx\n",
+            b" YES\n",
+            b"YES \n",
+            b"yes\n",
+        ):
+            with self.subTest(response=response):
+                self.assert_rejected(response)
+
+    def test_confirmation_timeout(self):
+        with (
+            patch.object(probes.select, "select", return_value=([], [], [])) as wait,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "UDP idle synchronization timeout",
+            ):
+                probes.confirm_idle_timeout()
+
+        wait.assert_called_once_with(
+            [probes.sys.stdin], [], [], 300,
+        )
 
 
 class NetworkProbeTests(unittest.TestCase):
