@@ -65,6 +65,10 @@ echo "=== Acceptance network probe regression ==="
 
 python3 -B tests/acceptance/network-probes-test.py
 
+echo "=== Managed recovery regression ==="
+
+python3 -B tests/acceptance/recovery-test.py
+
 echo "=== GitHub Actions validation ==="
 
 if [[ -d .github/workflows ]] &&

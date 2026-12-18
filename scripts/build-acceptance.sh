@@ -78,6 +78,7 @@ cp tests/acceptance/host.ps1 \
     tests/acceptance/start-guest.sh \
     tests/acceptance/network-probes.py \
     tests/acceptance/network-probes-test.py \
+    tests/acceptance/recovery-test.py \
     "$package/"
 
 echo "=== Record build metadata ==="
@@ -127,6 +128,7 @@ echo "=== Generate and verify checksums ==="
         start-guest.sh \
         network-probes.py \
         network-probes-test.py \
+        recovery-test.py \
         build-info.txt \
         >SHA256SUMS
 

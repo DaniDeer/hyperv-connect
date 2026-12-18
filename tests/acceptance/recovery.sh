@@ -6,6 +6,56 @@ export LC_ALL=C
 
 gateway="${GATEWAY_IP:-192.168.127.1}"
 timeout="${RECOVERY_TIMEOUT:-60}"
+managed="${RECOVERY_MANAGED:-0}"
+service="hyperv-connect.service"
+restore_required=0
+
+service_control() {
+    timeout --kill-after=5s 30s sudo -n systemctl "$1" "$service"
+}
+
+# Invoked indirectly by the EXIT trap.
+# shellcheck disable=SC2329
+restore_service() {
+    local status=$?
+
+    if ((restore_required == 1)); then
+        printf '[WARN] Attempting guest service restoration\n'
+
+        if ! service_control start; then
+            printf '[ERROR] Guest service restoration failed\n' >&2
+            status=1
+        fi
+    fi
+
+    exit "$status"
+}
+
+case "$managed" in
+    0) ;;
+    1)
+        if ! command -v systemctl >/dev/null ||
+            ! command -v sudo >/dev/null ||
+            ! command -v timeout >/dev/null ||
+            ! systemctl is-active --quiet "$service"; then
+            printf '[ERROR] Managed guest service is not ready\n'
+            exit 2
+        fi
+
+        if ! timeout --kill-after=5s 10s sudo -n -v; then
+            printf '[ERROR] Authorized sudo session required\n'
+            exit 2
+        fi
+
+        trap restore_service EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        ;;
+    *)
+        printf '[ERROR] Invalid managed recovery mode\n'
+        exit 2
+        ;;
+esac
 
 if [[ ! "$timeout" =~ ^[1-9][0-9]*$ ]]; then
     printf '[ERROR] Invalid recovery timeout\n'
@@ -19,7 +69,10 @@ fi
 
 report="${ACCEPTANCE_REPORT:-recovery-acceptance.tap}"
 
-if ! printf 'TAP version 13\n1..3\n' >"$report"; then
+if ! (
+    set -o noclobber
+    printf 'TAP version 13\n1..3\n' >"$report"
+); then
     printf '[ERROR] Unable to create recovery report\n'
     exit 2
 fi
@@ -61,6 +114,19 @@ record_result "ok 1 - Initial gateway connectivity"
 
 printf 'Waiting for transport interruption...\n'
 
+if ((managed == 1)); then
+    restore_required=1
+
+    if ! service_control stop; then
+        printf '[FAIL] Unable to stop managed guest service\n'
+
+        record_result "not ok 2 - Transport interruption"
+        record_result "ok 3 - Gateway recovery # SKIP Service stop failed"
+
+        exit 1
+    fi
+fi
+
 deadline=$((SECONDS + timeout))
 interrupted=0
 
@@ -88,7 +154,18 @@ record_result "ok 2 - Transport interruption"
 printf 'Waiting for gateway recovery...\n'
 
 started=$SECONDS
-deadline=$((SECONDS + timeout))
+
+if ((managed == 1)); then
+    if ! service_control start; then
+        printf '[FAIL] Unable to start managed guest service\n'
+        record_result "not ok 3 - Gateway recovery"
+        exit 1
+    fi
+
+    restore_required=0
+fi
+
+deadline=$((started + timeout))
 
 while ((SECONDS < deadline)); do
     if probe; then
