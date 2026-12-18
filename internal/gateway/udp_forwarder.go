@@ -279,6 +279,7 @@ func serveExternalUDPFlow(
 		slog.LevelInfo,
 		"flow.closed",
 		slog.String("outcome", outcome.String()),
+		slog.String("mode", ForwardingExternalTest.String()),
 		slog.Int64("sent_datagrams", transfer.SentDatagrams),
 		slog.Int64("sent_bytes", transfer.SentBytes),
 		slog.Int64("received_datagrams", transfer.ReceivedDatagrams),

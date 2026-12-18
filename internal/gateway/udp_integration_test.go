@@ -358,7 +358,13 @@ func TestExternalUDPForwarderIntegration(t *testing.T) {
 
 	runtime := lifecycle.New(ctx)
 
-	local := observability.NewLocal(nil)
+	local := observability.NewLocal(
+		newFlowLoggingFixture(
+			t,
+			"udp",
+			"authorized external test",
+		),
+	)
 
 	defer func() {
 		runtime.Stop()

@@ -89,7 +89,13 @@ func TestTCPForwarderIntegration(t *testing.T) {
 	}
 
 	telemetry := observability.New(
-		observability.Providers{},
+		observability.Providers{
+			Logger: newFlowLoggingFixture(
+				t,
+				"tcp",
+				"local echo test",
+			),
+		},
 	)
 
 	observer, err := observability.NewFlowObserver(telemetry)
@@ -298,7 +304,13 @@ func TestExternalTCPExtendedSessionIntegration(t *testing.T) {
 	}
 
 	telemetry := observability.New(
-		observability.Providers{},
+		observability.Providers{
+			Logger: newFlowLoggingFixture(
+				t,
+				"tcp",
+				"authorized external test",
+			),
+		},
 	)
 
 	observer, err := observability.NewFlowObserver(telemetry)
