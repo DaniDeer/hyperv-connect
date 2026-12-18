@@ -7,7 +7,7 @@ require (
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/containers/gvisor-tap-vsock v0.9.1
 	github.com/go-logr/logr v1.4.4
-	github.com/insomniacslk/dhcp v0.0.0-20240710054256-ddd8a41251c9
+	github.com/insomniacslk/dhcp v0.0.0-20260719225207-c76316d4aa82
 	github.com/miekg/dns v1.1.73
 	github.com/sirupsen/logrus v1.10.2
 	go.opentelemetry.io/otel v1.48.0
