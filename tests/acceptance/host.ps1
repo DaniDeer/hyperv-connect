@@ -5,6 +5,8 @@ param(
     [string]$GatewayTestBinary = ".\hyperv-connect-gateway.test.exe",
     [string]$DependencyTestBinary = ".\hyperv-connect-dependencylog.test.exe",
     [string]$HostLog = "",
+    [string]$HostFileLog = "",
+    [string]$HostExitReport = "",
     [string]$ExpectedHostSHA256 = "",
     [string]$ExpectedTestSHA256 = "",
     [string]$ExpectedGatewayTestSHA256 = "",
@@ -15,6 +17,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+. "$PSScriptRoot\evidence.ps1"
 
 $script:Passed = 0
 $script:Failed = 0
@@ -233,182 +237,84 @@ if ($SkipRegression) {
     }
 }
 
-Write-Section "Host Runtime Evidence"
+Write-Section "Structured Host Evidence"
 
-if ([string]::IsNullOrWhiteSpace($HostLog)) {
-    Write-Skip "Host runtime evidence: no log configured"
-} elseif (-not (
-    Test-Path -LiteralPath $HostLog -PathType Leaf
-)) {
-    Write-Fail "Host runtime log not found"
+$runtimeRequested = (
+    -not [string]::IsNullOrWhiteSpace($HostLog) -or
+    -not [string]::IsNullOrWhiteSpace($HostFileLog) -or
+    -not [string]::IsNullOrWhiteSpace($HostExitReport) -or
+    $RequireRecovery -or
+    $RequireShutdown
+)
+
+if (-not $runtimeRequested) {
+    Write-Skip "Structured runtime evidence not requested"
 } else {
-    $content = Get-Content -LiteralPath $HostLog -Raw
+    try {
+        Assert-EvidenceCondition (
+            $RequireRecovery -and
+            $RequireShutdown -and
+            -not [string]::IsNullOrWhiteSpace($HostLog) -and
+            -not [string]::IsNullOrWhiteSpace($HostFileLog) -and
+            -not [string]::IsNullOrWhiteSpace($HostExitReport)
+        ) "incomplete_native_acceptance_profile"
 
-    $markers = @(
-        @{
-            Name = "Declarative configuration"
-            Value = "Configuration mode: declarative"
-        },
-        @{
-            Name = "Authorized VM connection"
-            Value = "Authorized VM connected:"
-        },
-        @{
-            Name = "Generic IPv4 gateway"
-            Value = "Generic IPv4 gateway enabled"
-        },
-        @{
-            Name = "Ethernet transport"
-            Value = "Ethernet transport established"
-        },
-        @{
-            Name = "DHCP service"
-            Value = "DHCP service started:"
-        },
-        @{
-            Name = "Native DNS resolver"
-            Value = "DNS resolver: native host"
-        },
-        @{
-            Name = "DNS TCP service"
-            Value = "DNS TCP service:"
-        },
-        @{
-            Name = "DNS UDP service"
-            Value = "DNS UDP service:"
-        }
-    )
+        $consolePath = (Resolve-Path -LiteralPath $HostLog).Path
+        $filePath = (Resolve-Path -LiteralPath $HostFileLog).Path
 
-    foreach ($marker in $markers) {
-        if ($content.Contains($marker.Value)) {
-            Write-Pass $marker.Name
-        } else {
-            Write-Fail $marker.Name
-        }
-    }
+        Assert-EvidenceCondition (
+            $consolePath -ne $filePath
+        ) "logging_sink_paths_must_differ"
 
-    Write-Skip "Protocol policy evidence requires separate controlled flow validation"
-}
+        $consoleRecords = @(Read-HostEvidence -Path $HostLog)
+        $fileRecords = @(Read-HostEvidence -Path $HostFileLog)
 
-Write-Section "Runtime Lifecycle"
+        Write-Pass "Console and file structured JSON evidence"
 
-if (-not $RequireRecovery -and -not $RequireShutdown) {
-    Write-Skip "Lifecycle verification not requested"
-} elseif (
-    [string]::IsNullOrWhiteSpace($HostLog) -or
-    -not (Test-Path -LiteralPath $HostLog -PathType Leaf)
-) {
-    Write-Fail "Lifecycle verification requires a runtime log"
-} else {
-    $content = Get-Content -LiteralPath $HostLog -Raw
+        Assert-HostLifecycleEvidence `
+            -Records $consoleRecords `
+            -RequireRecovery
 
-    $connections = [regex]::Matches(
-        $content,
-        "Authorized VM connected: runtime=(\d+)"
-    )
+        Write-Pass "Console runtime lifecycle and recovery"
 
-    $completed = [regex]::Matches(
-        $content,
-        "VM runtime cleanup completed: runtime=(\d+)"
-    )
+        Assert-HostLifecycleEvidence `
+            -Records $fileRecords `
+            -RequireRecovery
 
-    $transportCount = [regex]::Matches(
-        $content,
-        "Ethernet transport established"
-    ).Count
+        Write-Pass "File runtime lifecycle and recovery"
 
-    Write-Host "Authorized connections: $($connections.Count)"
-    Write-Host "Established transports: $transportCount"
-    Write-Host "Completed runtimes: $($completed.Count)"
+        Assert-HostFlowEvidence -Records $consoleRecords
 
-    if ($RequireRecovery) {
-        $recovered = $false
+        Write-Pass "Console TCP UDP policy and metric evidence"
 
-        for ($i = 1; $i -lt $connections.Count; $i++) {
-            $previous = $connections[$i - 1]
-            $current = $connections[$i]
+        Assert-HostFlowEvidence -Records $fileRecords
 
-            $previousID = $previous.Groups[1].Value
-            $currentID = $current.Groups[1].Value
+        Write-Pass "File TCP UDP policy and metric evidence"
 
-            if ($previousID -eq $currentID) {
-                continue
-            }
+        Assert-MatchingHostEvidence `
+            -ConsoleRecords $consoleRecords `
+            -FileRecords $fileRecords
 
-            foreach ($cleanup in $completed) {
-                if (
-                    $cleanup.Groups[1].Value -eq $previousID -and
-                    $cleanup.Index -gt $previous.Index -and
-                    $cleanup.Index -lt $current.Index
-                ) {
-                    $recovered = $true
-                    break
-                }
-            }
+        Write-Pass "Matching critical logging sink evidence"
 
-            if ($recovered) {
-                break
-            }
+        Assert-HostExitEvidence `
+            -Path $HostExitReport `
+            -ConsoleLog $HostLog
+
+        Write-Pass "Successful host process exit"
+    } catch {
+        # Do not dump raw operational records or configuration
+        # details into the acceptance report.
+        $reason = $_.Exception.Message
+
+        if (
+            $reason -cmatch
+                '^[a-z_]+(?:: [a-z.]+| at line [0-9]+)?$'
+        ) {
+            Write-Host "Evidence failure category: $reason"
         }
 
-        if ($recovered -and $transportCount -ge 2) {
-            Write-Pass "Transport recovery after runtime cleanup"
-        } else {
-            Write-Fail "Transport recovery not verified"
-        }
-    }
-
-    if ($RequireShutdown) {
-        $shutdownSteps = @(
-            "close transport",
-            "stop internal services",
-            "drain admitted handlers",
-            "drain service workers",
-            "destroy network stack"
-        )
-
-        $shutdownIndex = $content.LastIndexOf(
-            "Host process shutdown requested"
-        )
-
-        if ($shutdownIndex -lt 0) {
-            Write-Fail "Controlled shutdown not requested"
-        } else {
-            Write-Pass "Controlled shutdown requested"
-
-            $shutdownLog = $content.Substring($shutdownIndex)
-
-            foreach ($step in $shutdownSteps) {
-                $marker = 'VM runtime shutdown step completed: step="' +
-                    $step + '"'
-
-                if ($shutdownLog.Contains($marker)) {
-                    Write-Pass "Shutdown step: $step"
-                } else {
-                    Write-Fail "Shutdown step: $step"
-                }
-            }
-
-            if ($shutdownLog -match
-                "VM runtime stopped:[^\r\n]*active_handlers=0(?:\s|$)") {
-                Write-Pass "No remaining active handlers"
-            } else {
-                Write-Fail "Handler cleanup not verified"
-            }
-
-            if ($shutdownLog.Contains("Host process stopped")) {
-                Write-Pass "Host process stopped cleanly"
-            } else {
-                Write-Fail "Clean process termination not verified"
-            }
-        }
-    }
-
-    if ($content -match
-        "runtime shutdown failed|runtime initialization cleanup failed|shutdown step failed|Host process failed") {
-        Write-Fail "Runtime lifecycle errors detected"
-    } else {
-        Write-Pass "No recorded runtime lifecycle failures"
+        Write-Fail "Structured host acceptance validation"
     }
 }
 

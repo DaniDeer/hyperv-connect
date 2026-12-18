@@ -33,6 +33,12 @@ if (Test-Path -LiteralPath $LogPath) {
     throw "Runtime log already exists: $LogPath"
 }
 
+$exitReport = "$LogPath.exit.json"
+
+if (Test-Path -LiteralPath $exitReport) {
+    throw "Host exit report already exists."
+}
+
 $processName = [System.IO.Path]::GetFileNameWithoutExtension(
     $HostBinary
 )
@@ -71,6 +77,19 @@ $command = ".\$HostBinary -config $ConfigPath " +
 & cmd.exe /d /c $command
 
 $exitCode = $LASTEXITCODE
+
+$consoleHash = (
+    Get-FileHash -LiteralPath $LogPath -Algorithm SHA256
+).Hash
+
+[ordered]@{
+    schemaVersion = 1
+    exitCode = $exitCode
+    consoleSHA256 = $consoleHash
+} | ConvertTo-Json -Compress |
+    Set-Content -LiteralPath $exitReport -Encoding ASCII
+
+Write-Host "Host exit report: $exitReport"
 
 Write-Host ""
 Write-Host "Host process exit code: $exitCode"

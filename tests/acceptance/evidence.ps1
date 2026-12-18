@@ -635,3 +635,473 @@ function Assert-HostLifecycleEvidence {
         $previousCleanup = $globalCleanup
     }
 }
+
+function Assert-EvidenceSnapshot {
+    param($Snapshot)
+
+    Assert-EvidenceCondition (
+        $null -ne $Snapshot -and
+        (Test-EvidenceInteger $Snapshot.schemaVersion) -and
+        $Snapshot.schemaVersion -eq 1 -and
+        $Snapshot.service -ceq "hyperv-connect" -and
+        $Snapshot.metrics -is [array] -and
+        $Snapshot.metrics.Count -le 128
+    ) "invalid_metric_snapshot"
+}
+
+function Get-EvidenceMetricSum {
+    param(
+        $Snapshot,
+        [string]$Metric,
+        [string]$Protocol,
+        [string]$Dimension = "",
+        [string]$DimensionValue = "",
+        [bool]$Monotonic = $true
+    )
+
+    Assert-EvidenceSnapshot -Snapshot $Snapshot
+
+    $points = @(
+        $Snapshot.metrics | Where-Object {
+            $_.name -ceq "hyperv_connect.$Metric" -and
+            $_.attributes.protocol -ceq $Protocol -and
+            (
+                $Dimension -eq "" -or
+                $_.attributes.$Dimension -ceq $DimensionValue
+            )
+        }
+    )
+
+    Assert-EvidenceCondition (
+        $points.Count -eq 1
+    ) "missing_unique_metric_point"
+
+    $point = $points[0]
+
+    $expectedKeys = 1
+
+    if ($Dimension -ne "") {
+        $expectedKeys++
+    }
+
+    Assert-EvidenceCondition (
+        $point.type -ceq "sum" -and
+        $point.temporality -ceq "cumulative" -and
+        $point.monotonic -is [bool] -and
+        $point.monotonic -eq $Monotonic -and
+        @($point.attributes.PSObject.Properties).Count -eq
+            $expectedKeys -and
+        (Test-EvidenceInteger $point.value) -and
+        $point.value -ge 0
+    ) "invalid_metric_point"
+
+    return $point.value
+}
+
+function Assert-RuntimeFlowEvidence {
+    param(
+        [object[]]$Records,
+        [switch]$RequirePolicyRejections,
+        [switch]$RequireUDPIdleTimeout,
+        [switch]$RequireActiveUDPShutdown
+    )
+
+    $transport = Get-EvidenceEventIndex `
+        -Records $Records `
+        -Message "runtime.transport.established"
+
+    $shutdownSnapshot = @(
+        $Records | Where-Object {
+            $_.msg -ceq "metrics.snapshot" -and
+            $_.trigger -ceq "shutdown"
+        }
+    )
+
+    Assert-EvidenceCondition (
+        $shutdownSnapshot.Count -eq 1
+    ) "missing_unique_shutdown_snapshot"
+
+    $snapshot = $shutdownSnapshot[0].snapshot
+
+    Assert-EvidenceSnapshot -Snapshot $snapshot
+
+    $snapshotObserved = $false
+
+    for ($i = 0; $i -lt $Records.Count; $i++) {
+        $record = $Records[$i]
+
+        if (
+            $record.msg -ceq "metrics.snapshot" -and
+            $record.trigger -ceq "shutdown"
+        ) {
+            $snapshotObserved = $true
+        }
+
+        if ($record.msg -cin @("flow.closed", "flow.rejected")) {
+            Assert-EvidenceCondition (
+                $i -gt $transport -and
+                -not $snapshotObserved -and
+                $record.component -ceq "forwarder" -and
+                $record.protocol -cin @("tcp", "udp")
+            ) "invalid_flow_event_scope"
+
+            if ($record.msg -ceq "flow.closed") {
+                Assert-EvidenceCondition (
+                    $record.mode -ceq "authorized external test" -and
+                    $record.outcome -cin @(
+                        "success", "cancelled", "idle_timeout"
+                    )
+                ) "unexpected_flow_outcome"
+            }
+        }
+    }
+
+    $tcpSuccess = @(
+        $Records | Where-Object {
+            $_.msg -ceq "flow.closed" -and
+            $_.protocol -ceq "tcp" -and
+            $_.outcome -ceq "success"
+        }
+    )
+
+    Assert-EvidenceCondition (
+        $tcpSuccess.Count -ge 2
+    ) "insufficient_successful_tcp_flows"
+
+    $tcpCompleted = Get-EvidenceMetricSum `
+        -Snapshot $snapshot `
+        -Metric "flow.completed" `
+        -Protocol "tcp" `
+        -Dimension "outcome" `
+        -DimensionValue "success"
+
+    Assert-EvidenceCondition (
+        $tcpCompleted -ge $tcpSuccess.Count
+    ) "inconsistent_tcp_completion_evidence"
+
+    $udpTransfers = @(
+        $Records | Where-Object {
+            $_.msg -ceq "flow.closed" -and
+            $_.protocol -ceq "udp" -and
+            (Test-EvidenceInteger $_.sent_datagrams) -and
+            (Test-EvidenceInteger $_.received_datagrams) -and
+            (Test-EvidenceInteger $_.sent_bytes) -and
+            (Test-EvidenceInteger $_.received_bytes) -and
+            $_.sent_datagrams -gt 0 -and
+            $_.received_datagrams -gt 0 -and
+            $_.sent_bytes -gt 0 -and
+            $_.received_bytes -gt 0
+        }
+    )
+
+    Assert-EvidenceCondition (
+        $udpTransfers.Count -ge 1
+    ) "missing_bidirectional_udp_transfer"
+
+    foreach ($direction in @("outbound", "inbound")) {
+        foreach ($metric in @("flow.datagrams", "flow.bytes")) {
+            $value = Get-EvidenceMetricSum `
+                -Snapshot $snapshot `
+                -Metric $metric `
+                -Protocol "udp" `
+                -Dimension "direction" `
+                -DimensionValue $direction
+
+            $field = "sent_"
+
+            if ($direction -ceq "inbound") {
+                $field = "received_"
+            }
+
+            if ($metric -ceq "flow.datagrams") {
+                $field += "datagrams"
+            } else {
+                $field += "bytes"
+            }
+
+            [decimal]$observed = 0
+
+            foreach ($transfer in $udpTransfers) {
+                $observed += [decimal]$transfer.$field
+            }
+
+            Assert-EvidenceCondition (
+                $value -gt 0
+            ) "missing_udp_transfer_metrics"
+
+            Assert-EvidenceCondition (
+                [decimal]$value -ge $observed
+            ) "inconsistent_udp_transfer_evidence"
+        }
+    }
+
+    foreach ($protocol in @("tcp", "udp")) {
+        $active = Get-EvidenceMetricSum `
+            -Snapshot $snapshot `
+            -Metric "flow.active" `
+            -Protocol $protocol `
+            -Monotonic $false
+
+        Assert-EvidenceCondition (
+            $active -eq 0
+        ) "remaining_active_flows"
+
+        if ($RequirePolicyRejections) {
+            $rejections = @(
+                $Records | Where-Object {
+                    $_.msg -ceq "flow.rejected" -and
+                    $_.protocol -ceq $protocol -and
+                    $_.reason -ceq "policy"
+                }
+            )
+
+            Assert-EvidenceCondition (
+                $rejections.Count -ge 1
+            ) "missing_policy_rejection"
+
+            $rejectionCount = Get-EvidenceMetricSum `
+                -Snapshot $snapshot `
+                -Metric "flow.rejections" `
+                -Protocol $protocol `
+                -Dimension "reason" `
+                -DimensionValue "policy"
+
+            Assert-EvidenceCondition (
+                $rejectionCount -ge $rejections.Count
+            ) "inconsistent_policy_rejection_evidence"
+        }
+    }
+
+    if ($RequireUDPIdleTimeout) {
+        $idle = @(
+            $udpTransfers | Where-Object {
+                $_.outcome -ceq "idle_timeout" -and
+                $_.sent_datagrams -ge 3 -and
+                $_.received_datagrams -ge 3
+            }
+        )
+
+        Assert-EvidenceCondition (
+            $idle.Count -ge 1
+        ) "missing_udp_idle_timeout"
+
+        $completed = Get-EvidenceMetricSum `
+            -Snapshot $snapshot `
+            -Metric "flow.completed" `
+            -Protocol "udp" `
+            -Dimension "outcome" `
+            -DimensionValue "idle_timeout"
+
+        Assert-EvidenceCondition (
+            $completed -ge $idle.Count
+        ) "inconsistent_udp_idle_evidence"
+    }
+
+    if ($RequireActiveUDPShutdown) {
+        $periodicActive = $false
+
+        foreach ($record in $Records) {
+            if (
+                $record.msg -ne "metrics.snapshot" -or
+                $record.trigger -ne "periodic"
+            ) {
+                continue
+            }
+
+            Assert-EvidenceSnapshot -Snapshot $record.snapshot
+
+            $points = @(
+                $record.snapshot.metrics | Where-Object {
+                    $_.name -ceq "hyperv_connect.flow.active" -and
+                    $_.attributes.protocol -ceq "udp"
+                }
+            )
+
+            if ($points.Count -eq 0) {
+                continue
+            }
+
+            $active = Get-EvidenceMetricSum `
+                -Snapshot $record.snapshot `
+                -Metric "flow.active" `
+                -Protocol "udp" `
+                -Monotonic $false
+
+            if ($active -gt 0) {
+                $periodicActive = $true
+            }
+        }
+
+        Assert-EvidenceCondition (
+            $periodicActive
+        ) "missing_active_udp_snapshot"
+
+        $cancelled = @(
+            $udpTransfers | Where-Object {
+                $_.outcome -ceq "cancelled"
+            }
+        )
+
+        Assert-EvidenceCondition (
+            $cancelled.Count -ge 1
+        ) "missing_udp_shutdown_cancellation"
+
+        $completed = Get-EvidenceMetricSum `
+            -Snapshot $snapshot `
+            -Metric "flow.completed" `
+            -Protocol "udp" `
+            -Dimension "outcome" `
+            -DimensionValue "cancelled"
+
+        Assert-EvidenceCondition (
+            $completed -ge $cancelled.Count
+        ) "inconsistent_udp_cancellation_evidence"
+    }
+}
+
+function Assert-HostFlowEvidence {
+    param([object[]]$Records)
+
+    $connections = @(
+        $Records | Where-Object {
+            $_.msg -ceq "vm.connected"
+        }
+    )
+
+    Assert-EvidenceCondition (
+        $connections.Count -ge 2
+    ) "missing_runtime_recovery"
+
+    for ($i = 0; $i -lt $connections.Count; $i++) {
+        $runtimeID = $connections[$i].'runtime.id'
+
+        $runtimeRecords = @(
+            $Records | Where-Object {
+                $_.'runtime.id' -eq $runtimeID
+            }
+        )
+
+        Assert-RuntimeFlowEvidence `
+            -Records $runtimeRecords `
+            -RequirePolicyRejections:($i -eq 0) `
+            -RequireUDPIdleTimeout:($i -eq 0) `
+            -RequireActiveUDPShutdown:(
+                $i -eq ($connections.Count - 1)
+            )
+    }
+}
+
+function Get-CriticalEvidenceSignatures {
+    param([object[]]$Records)
+
+    foreach ($record in $Records) {
+        if (
+            $record.msg -cnotmatch
+                '^(host|vm|runtime|network|service|dns|flow|metrics)\.'
+        ) {
+            continue
+        }
+
+        if ($record.level -ceq "DEBUG") {
+            continue
+        }
+
+        $signature = [ordered]@{}
+
+        foreach ($property in @(
+            $record.PSObject.Properties |
+                Sort-Object -Property Name -CaseSensitive
+        )) {
+            if ($property.Name -ceq "time") {
+                continue
+            }
+
+            $signature[$property.Name] = $property.Value
+        }
+
+        $signature | ConvertTo-Json -Compress -Depth 30
+    }
+}
+
+function Assert-MatchingHostEvidence {
+    param(
+        [object[]]$ConsoleRecords,
+        [object[]]$FileRecords
+    )
+
+    Assert-EvidenceCondition (
+        $ConsoleRecords.Count -gt 0 -and
+        $FileRecords.Count -gt 0
+    ) "missing_logging_sink_evidence"
+
+    Assert-EvidenceCondition (
+        $ConsoleRecords[0].'service.instance.id' -ceq
+            $FileRecords[0].'service.instance.id'
+    ) "logging_sink_instance_mismatch"
+
+    $console = @(
+        Get-CriticalEvidenceSignatures -Records $ConsoleRecords
+    )
+
+    $file = @(
+        Get-CriticalEvidenceSignatures -Records $FileRecords
+    )
+
+    Assert-EvidenceCondition (
+        $console.Count -gt 0 -and
+        $console.Count -eq $file.Count
+    ) "logging_sink_event_count_mismatch"
+
+    $comparison = @(
+        Compare-Object `
+            -ReferenceObject $console `
+            -DifferenceObject $file `
+            -CaseSensitive
+    )
+
+    Assert-EvidenceCondition (
+        $comparison.Count -eq 0
+    ) "logging_sink_event_content_mismatch"
+}
+
+function Assert-HostExitEvidence {
+    param(
+        [string]$Path,
+        [string]$ConsoleLog
+    )
+
+    Assert-EvidenceCondition (
+        Test-Path -LiteralPath $Path -PathType Leaf
+    ) "missing_host_exit_report"
+
+    try {
+        $report = Get-Content `
+            -LiteralPath $Path `
+            -Raw | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        throw "invalid_host_exit_report"
+    }
+
+    Assert-EvidenceCondition (
+        $report -is [PSCustomObject] -and
+        (Test-EvidenceInteger $report.schemaVersion) -and
+        $report.schemaVersion -eq 1 -and
+        (Test-EvidenceInteger $report.exitCode) -and
+        $report.consoleSHA256 -is [string] -and
+        $report.consoleSHA256 -match '^[0-9a-fA-F]{64}$'
+    ) "invalid_host_exit_report"
+
+    Assert-EvidenceCondition (
+        $report.exitCode -eq 0
+    ) "unsuccessful_host_exit"
+
+    $actualHash = (
+        Get-FileHash `
+            -LiteralPath $ConsoleLog `
+            -Algorithm SHA256
+    ).Hash
+
+    Assert-EvidenceCondition (
+        $actualHash -eq $report.consoleSHA256
+    ) "host_exit_evidence_hash_mismatch"
+}

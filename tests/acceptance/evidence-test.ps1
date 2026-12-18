@@ -89,6 +89,34 @@ function Assert-EvidenceRejected {
     $script:Passed++
 }
 
+function New-MetricFixture {
+    param(
+        [string]$Metric,
+        [string]$Protocol,
+        [long]$Value,
+        [string]$Dimension = "",
+        [string]$DimensionValue = "",
+        [bool]$Monotonic = $true
+    )
+
+    $attributes = @{
+        protocol = $Protocol
+    }
+
+    if ($Dimension -ne "") {
+        $attributes[$Dimension] = $DimensionValue
+    }
+
+    return @{
+        name = "hyperv_connect.$Metric"
+        type = "sum"
+        temporality = "cumulative"
+        monotonic = $Monotonic
+        attributes = $attributes
+        value = $Value
+    }
+}
+
 function New-RuntimeLifecycleFixture {
     param(
         [int]$RuntimeID,
@@ -134,9 +162,139 @@ function New-RuntimeLifecycleFixture {
         -Message "runtime.transport.established" `
         -Fields $identity
 
-    if ($FinalRuntime) {
-        New-EventJSON -Message "host.shutdown.requested"
+    $forwarder = $identity + @{
+        component = "forwarder"
     }
+
+    for ($i = 0; $i -lt 2; $i++) {
+        New-EventJSON `
+            -Message "flow.closed" `
+            -Fields (
+                $forwarder + @{
+                    protocol = "tcp"
+                    mode = "authorized external test"
+                    outcome = "success"
+                    sent_bytes = 0
+                    received_bytes = 0
+                }
+            )
+    }
+
+    $datagrams = 3
+    $udpOutcome = "idle_timeout"
+
+    if ($FinalRuntime) {
+        $datagrams = 1
+        $udpOutcome = "cancelled"
+
+        New-EventJSON `
+            -Message "metrics.snapshot" `
+            -Fields (
+                $identity + @{
+                    component = "observability"
+                    trigger = "periodic"
+                    snapshot = @{
+                        schemaVersion = 1
+                        service = "hyperv-connect"
+                        metrics = @(
+                            New-MetricFixture `
+                                -Metric "flow.active" `
+                                -Protocol "udp" `
+                                -Value 1 `
+                                -Monotonic $false
+                        )
+                    }
+                }
+            )
+
+        New-EventJSON -Message "host.shutdown.requested"
+    } else {
+        foreach ($protocol in @("tcp", "udp")) {
+            New-EventJSON `
+                -Message "flow.rejected" `
+                -Fields (
+                    $forwarder + @{
+                        protocol = $protocol
+                        reason = "policy"
+                    }
+                )
+        }
+    }
+
+    New-EventJSON `
+        -Message "flow.closed" `
+        -Fields (
+            $forwarder + @{
+                protocol = "udp"
+                mode = "authorized external test"
+                outcome = $udpOutcome
+                sent_datagrams = $datagrams
+                received_datagrams = $datagrams
+                sent_bytes = 29 * $datagrams
+                received_bytes = 120 * $datagrams
+            }
+        )
+
+    $metrics = @(
+        New-MetricFixture `
+            -Metric "flow.active" `
+            -Protocol "tcp" `
+            -Value 0 `
+            -Monotonic $false
+
+        New-MetricFixture `
+            -Metric "flow.active" `
+            -Protocol "udp" `
+            -Value 0 `
+            -Monotonic $false
+
+        New-MetricFixture `
+            -Metric "flow.completed" `
+            -Protocol "tcp" `
+            -Value 2 `
+            -Dimension "outcome" `
+            -DimensionValue "success"
+
+        New-MetricFixture `
+            -Metric "flow.completed" `
+            -Protocol "udp" `
+            -Value 1 `
+            -Dimension "outcome" `
+            -DimensionValue $udpOutcome
+
+        foreach ($direction in @("outbound", "inbound")) {
+            New-MetricFixture `
+                -Metric "flow.datagrams" `
+                -Protocol "udp" `
+                -Value $datagrams `
+                -Dimension "direction" `
+                -DimensionValue $direction
+
+            $bytes = 29 * $datagrams
+
+            if ($direction -eq "inbound") {
+                $bytes = 120 * $datagrams
+            }
+
+            New-MetricFixture `
+                -Metric "flow.bytes" `
+                -Protocol "udp" `
+                -Value $bytes `
+                -Dimension "direction" `
+                -DimensionValue $direction
+        }
+
+        if (-not $FinalRuntime) {
+            foreach ($protocol in @("tcp", "udp")) {
+                New-MetricFixture `
+                    -Metric "flow.rejections" `
+                    -Protocol $protocol `
+                    -Value 1 `
+                    -Dimension "reason" `
+                    -DimensionValue "policy"
+            }
+        }
+    )
 
     New-EventJSON `
         -Message "runtime.transport.ended" `
@@ -190,7 +348,7 @@ function New-RuntimeLifecycleFixture {
                 snapshot = @{
                     schemaVersion = 1
                     service = "hyperv-connect"
-                    metrics = @()
+                    metrics = $metrics
                 }
             }
         )
@@ -251,6 +409,32 @@ function Assert-LifecycleRejected {
         -not $failure.StartsWith($ExpectedFailure)
     ) {
         throw "Lifecycle rejection failed: $Name"
+    }
+
+    Write-Host "[PASS] $Name"
+    $script:Passed++
+}
+
+function Assert-ValidationRejected {
+    param(
+        [string]$Name,
+        [scriptblock]$Action,
+        [string]$ExpectedFailure
+    )
+
+    $failure = $null
+
+    try {
+        & $Action
+    } catch {
+        $failure = $_.Exception.Message
+    }
+
+    if (
+        $null -eq $failure -or
+        -not $failure.StartsWith($ExpectedFailure)
+    ) {
+        throw "Evidence validation regression failed: $Name"
     }
 
     Write-Host "[PASS] $Name"
@@ -532,9 +716,290 @@ try {
         -Records $runtimeFailure `
         -ExpectedFailure "unexpected_lifecycle_failure"
 
+    $completeRecords = @(Read-HostEvidence -Path $path)
+
+    Assert-HostLifecycleEvidence `
+        -Records $completeRecords `
+        -RequireRecovery
+
+    Assert-HostFlowEvidence -Records $completeRecords
+
+    Write-Host "[PASS] Complete native flow and metric evidence"
+    $script:Passed++
+
+    $missingTCP = @(
+        $completeRecords | Where-Object {
+            -not (
+                $_.msg -ceq "flow.closed" -and
+                $_.protocol -ceq "tcp" -and
+                $_."runtime.id" -eq 1
+            )
+        }
+    )
+
+    Assert-ValidationRejected `
+        -Name "Missing successful TCP flows" `
+        -ExpectedFailure "insufficient_successful_tcp_flows" `
+        -Action {
+            Assert-HostFlowEvidence -Records $missingTCP
+        }
+
+    $missingPolicy = @(
+        $completeRecords | Where-Object {
+            -not (
+                $_.msg -ceq "flow.rejected" -and
+                $_.protocol -ceq "udp"
+            )
+        }
+    )
+
+    Assert-ValidationRejected `
+        -Name "Missing UDP policy rejection" `
+        -ExpectedFailure "missing_policy_rejection" `
+        -Action {
+            Assert-HostFlowEvidence -Records $missingPolicy
+        }
+
+    $missingTransfer = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $missingTransfer) {
+        if (
+            $event.msg -ceq "flow.closed" -and
+            $event.protocol -ceq "udp" -and
+            $event."runtime.id" -eq 1
+        ) {
+            $event.received_datagrams = 0
+        }
+    }
+
+    Assert-ValidationRejected `
+        -Name "Missing bidirectional UDP transfer" `
+        -ExpectedFailure "missing_bidirectional_udp_transfer" `
+        -Action {
+            Assert-HostFlowEvidence -Records $missingTransfer
+        }
+
+    $activeFlows = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $activeFlows) {
+        if (
+            $event.msg -ceq "metrics.snapshot" -and
+            $event.trigger -ceq "shutdown"
+        ) {
+            foreach ($point in $event.snapshot.metrics) {
+                if (
+                    $point.name -ceq "hyperv_connect.flow.active" -and
+                    $point.attributes.protocol -ceq "udp"
+                ) {
+                    $point.value = 1
+                }
+            }
+        }
+    }
+
+    Assert-ValidationRejected `
+        -Name "Remaining active UDP flow metrics" `
+        -ExpectedFailure "remaining_active_flows" `
+        -Action {
+            Assert-HostFlowEvidence -Records $activeFlows
+        }
+
+    $missingMetric = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $missingMetric) {
+        if (
+            $event.msg -ceq "metrics.snapshot" -and
+            $event.trigger -ceq "shutdown"
+        ) {
+            $event.snapshot.metrics = @(
+                $event.snapshot.metrics | Where-Object {
+                    $_.name -cne "hyperv_connect.flow.active"
+                }
+            )
+        }
+    }
+
+    Assert-ValidationRejected `
+        -Name "Missing final active flow metrics" `
+        -ExpectedFailure "missing_unique_metric_point" `
+        -Action {
+            Assert-HostFlowEvidence -Records $missingMetric
+        }
+
+    $inconsistentTransfer = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $inconsistentTransfer) {
+        if (
+            $event.msg -ceq "metrics.snapshot" -and
+            $event.trigger -ceq "shutdown" -and
+            $event."runtime.id" -eq 1
+        ) {
+            foreach ($point in $event.snapshot.metrics) {
+                if (
+                    $point.name -ceq "hyperv_connect.flow.datagrams" -and
+                    $point.attributes.direction -ceq "inbound"
+                ) {
+                    $point.value = 1
+                }
+            }
+        }
+    }
+
+    Assert-ValidationRejected `
+        -Name "UDP audit and metric counter mismatch" `
+        -ExpectedFailure "inconsistent_udp_transfer_evidence" `
+        -Action {
+            Assert-HostFlowEvidence -Records $inconsistentTransfer
+        }
+
+    $missingPeriodic = @(
+        $completeRecords | Where-Object {
+            -not (
+                $_.msg -ceq "metrics.snapshot" -and
+                $_.trigger -ceq "periodic"
+            )
+        }
+    )
+
+    Assert-ValidationRejected `
+        -Name "Missing active UDP snapshot" `
+        -ExpectedFailure "missing_active_udp_snapshot" `
+        -Action {
+            Assert-HostFlowEvidence -Records $missingPeriodic
+        }
+
+    $missingIdle = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $missingIdle) {
+        if (
+            $event.msg -ceq "flow.closed" -and
+            $event.protocol -ceq "udp" -and
+            $event."runtime.id" -eq 1
+        ) {
+            $event.outcome = "cancelled"
+        }
+    }
+
+    Assert-ValidationRejected `
+        -Name "Missing UDP idle timeout" `
+        -ExpectedFailure "missing_udp_idle_timeout" `
+        -Action {
+            Assert-HostFlowEvidence -Records $missingIdle
+        }
+
+    $missingCancellation = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $missingCancellation) {
+        if (
+            $event.msg -ceq "flow.closed" -and
+            $event.protocol -ceq "udp" -and
+            $event."runtime.id" -eq 2
+        ) {
+            $event.outcome = "idle_timeout"
+        }
+    }
+
+    Assert-ValidationRejected `
+        -Name "Missing UDP shutdown cancellation" `
+        -ExpectedFailure "missing_udp_shutdown_cancellation" `
+        -Action {
+            Assert-HostFlowEvidence -Records $missingCancellation
+        }
+
+    $fileRecords = @(Read-HostEvidence -Path $path)
+
+    Assert-MatchingHostEvidence `
+        -ConsoleRecords $completeRecords `
+        -FileRecords $fileRecords
+
+    Write-Host "[PASS] Matching console and file evidence"
+    $script:Passed++
+
+    $missingFileEvent = @(
+        $fileRecords | Where-Object {
+            $_.msg -cne "host.stopped"
+        }
+    )
+
+    Assert-ValidationRejected `
+        -Name "Logging sink lost a critical event" `
+        -ExpectedFailure "logging_sink_event_count_mismatch" `
+        -Action {
+            Assert-MatchingHostEvidence `
+                -ConsoleRecords $completeRecords `
+                -FileRecords $missingFileEvent
+        }
+
+    foreach ($event in $fileRecords) {
+        if ($event.msg -ceq "flow.closed") {
+            $event.sent_bytes = 123456
+            break
+        }
+    }
+
+    Assert-ValidationRejected `
+        -Name "Logging sink contains different event attributes" `
+        -ExpectedFailure "logging_sink_event_content_mismatch" `
+        -Action {
+            Assert-MatchingHostEvidence `
+                -ConsoleRecords $completeRecords `
+                -FileRecords $fileRecords
+        }
+
+    $exitPath = Join-Path $directory "host.exit.json"
+
+    $hash = (
+        Get-FileHash -LiteralPath $path -Algorithm SHA256
+    ).Hash
+
+    $exitFixture = @{
+        schemaVersion = 1
+        exitCode = 0
+        consoleSHA256 = $hash
+    }
+
+    $exitFixture | ConvertTo-Json -Compress |
+        Set-Content -LiteralPath $exitPath -Encoding ASCII
+
+    Assert-HostExitEvidence `
+        -Path $exitPath `
+        -ConsoleLog $path
+
+    Write-Host "[PASS] Valid host exit evidence"
+    $script:Passed++
+
+    $exitFixture.exitCode = 1
+
+    $exitFixture | ConvertTo-Json -Compress |
+        Set-Content -LiteralPath $exitPath -Encoding ASCII
+
+    Assert-ValidationRejected `
+        -Name "Unsuccessful host process exit" `
+        -ExpectedFailure "unsuccessful_host_exit" `
+        -Action {
+            Assert-HostExitEvidence `
+                -Path $exitPath `
+                -ConsoleLog $path
+        }
+
+    $exitFixture.exitCode = 0
+    $exitFixture.consoleSHA256 = "0" * 64
+
+    $exitFixture | ConvertTo-Json -Compress |
+        Set-Content -LiteralPath $exitPath -Encoding ASCII
+
+    Assert-ValidationRejected `
+        -Name "Exit report bound to different console evidence" `
+        -ExpectedFailure "host_exit_evidence_hash_mismatch" `
+        -Action {
+            Assert-HostExitEvidence `
+                -Path $exitPath `
+                -ConsoleLog $path
+        }
+
     Write-Host ""
     Write-Host "$script:Passed evidence checks passed."
-    Write-Host "PASS: Structured evidence parser regression."
+    Write-Host "PASS: Complete structured evidence regression."
 } finally {
     Remove-Item -LiteralPath $directory -Recurse -Force
 }

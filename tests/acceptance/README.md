@@ -55,6 +55,9 @@ See the [Project README](../../README.md).
 | `hyperv-connect-host.exe` | Windows host runtime |
 | `hyperv-connect-host.test.exe` | Windows host configuration tests |
 | `hyperv-connect-gateway.test.exe` | Windows gateway integration tests |
+| `hyperv-connect-dependencylog.test.exe` | Windows dependency diagnostic tests |
+| `evidence.ps1` | Structured host evidence validation |
+| `evidence-test.ps1` | Synthetic evidence regression tests |
 | `start-host.ps1` | Controlled host startup |
 | `start-guest.sh` | Manual guest startup |
 | `host.ps1` | Host acceptance and runtime evidence |
@@ -101,9 +104,9 @@ The resulting archive is stored under dist/:
 
 Replace REVISION with the recorded short source revision.
 
-The archive contains the host executable, both Windows
-test executables, acceptance scripts, build metadata,
-and the checksum manifest.
+The archive contains the host executable, three Windows
+test executables, acceptance scripts, structured evidence
+tooling, build metadata, and the checksum manifest.
 
 Record the archive SHA256 and transfer the archive
 to the Windows host through an approved mechanism.
@@ -144,23 +147,34 @@ The checksum manifest verifies transfer integrity.
 It does not establish the authenticity of an untrusted
 artifact source.
 
-Validate PowerShell syntax before executing the script:
+Validate all PowerShell acceptance scripts before execution:
 
 ```powershell
-$tokens = $null
-$parseErrors = $null
+Get-ChildItem -Filter "*.ps1" | ForEach-Object {
+    $tokens = $null
+    $parseErrors = $null
 
-$null = [System.Management.Automation.Language.Parser]::ParseFile(
-    (Resolve-Path .\host.ps1).Path,
-    [ref]$tokens,
-    [ref]$parseErrors
-)
+    $null = [System.Management.Automation.Language.Parser]::ParseFile(
+        $_.FullName,
+        [ref]$tokens,
+        [ref]$parseErrors
+    )
 
-if ($parseErrors.Count -ne 0) {
-    $parseErrors | Format-List
-    throw "Invalid acceptance script syntax"
+    if ($parseErrors.Count -ne 0) {
+        $parseErrors | Format-List
+        throw "Invalid acceptance script syntax."
+    }
 }
 ```
+
+Execute the synthetic evidence regression suite:
+
+```powershell
+.\evidence-test.ps1
+```
+
+All synthetic evidence checks must pass before starting
+native runtime acceptance.
 
 ## 5. Windows Regression
 
@@ -169,7 +183,8 @@ manifest from the build environment.
 
 The regression parameters require the expected SHA256
 values for the host executable, host test executable,
-and gateway test executable.
+gateway test executable, and dependency diagnostic
+test executable.
 
 Obtain these values from the verified build manifest
 before invoking the host acceptance script.
@@ -179,23 +194,55 @@ before invoking the host acceptance script.
     -ExpectedHostSHA256 $expectedHostHash `
     -ExpectedTestSHA256 $expectedTestHash `
     -ExpectedGatewayTestSHA256 $expectedGatewayTestHash `
+    -ExpectedDependencyTestSHA256 $expectedDependencyTestHash `
     -ReportPath ".\host-regression.tap"
 ```
 
 Runtime evidence and lifecycle checks are intentionally
 skipped during this phase.
 
-Both Windows regression suites must pass before continuing.
+All three Windows regression suites must pass before continuing.
 
 ## 6. Start the Host Runtime
 
 Prepare a local declarative configuration with the intended
 VM identity, network profile, and authorized test scope.
 
-Start the host with direct file redirection:
+The structured native acceptance profile requires one
+authorized VM and both external forwarding protocols.
+
+Add the following telemetry configuration to the existing
+local configuration:
+
+```yaml
+telemetry:
+  logging:
+    console:
+      enabled: true
+      level: info
+    file:
+      path: host-managed.jsonl
+      level: info
+  metrics:
+    output: local
+    interval: 10s
+    onShutdown: true
+```
+
+Do not replace the existing connections and policy sections.
+
+Both logging sinks must use INFO severity for this
+acceptance profile.
+
+Use a fresh dedicated acceptance directory and verify
+that the selected managed log file does not exist.
+
+Start the runtime using the packaged startup script:
 
 ```powershell
-cmd.exe /c '.\hyperv-connect-host.exe -config config.yaml -enable-external-tcp-test > host-acceptance.log 2>&1'
+.\start-host.ps1 `
+    -ConfigPath config.yaml `
+    -LogPath host-acceptance.log
 ```
 
 In a separate PowerShell session, observe the runtime log:
@@ -204,12 +251,17 @@ In a separate PowerShell session, observe the runtime log:
 Get-Content .\host-acceptance.log -Tail 20 -Wait
 ```
 
-Direct file redirection preserves shutdown evidence.
+The startup script preserves direct stdout and stderr
+redirection and records a hash-bound exit report after
+the native process returns.
 
-Windows PowerShell pipelines using `Tee-Object` may stop
-recording before controlled process shutdown completes.
+Do not use PowerShell output pipelines for the host
+process. Pipelines may lose final shutdown evidence.
 
-Use a fresh log for each acceptance run.
+Use fresh console and managed file outputs for each run.
+
+Do not allow file rotation to split the evidence during
+this controlled acceptance scenario.
 
 ## 7. Prepare the Guest
 
@@ -366,28 +418,49 @@ and probe timing. It is not a performance benchmark.
 
 ## 10. Controlled Host Shutdown
 
-Keep the guest forwarder connected.
+Keep the guest forwarder connected after successful
+transport recovery.
 
-Interrupt the host process using Ctrl+C.
+Repeat both authorized TCP connectivity probes and
+the authorized external UDP probe on the recovered runtime.
 
-The host log must contain the complete shutdown sequence:
+Establish an additional bidirectional UDP flow shortly
+before host shutdown.
 
-1. Host process shutdown requested.
-2. Transport closure completed.
-3. Internal service shutdown completed.
-4. Admitted handlers drained.
-5. Service workers drained.
-6. Network stack destruction completed.
-7. Zero remaining active handlers.
-8. Runtime cleanup completed.
-9. Host process stopped.
+Wait for a periodic metrics.snapshot event reporting
+at least one active UDP flow.
 
-An expected transport closure error during controlled shutdown
-does not independently establish a shutdown failure.
+Request controlled shutdown before the flow expires
+using Ctrl+C in the host startup terminal.
 
-Verify the subsequent cleanup and termination evidence.
+The runtime must terminate admitted flows and release
+network resources before final telemetry collection.
 
-If possible, also record the host process exit status.
+Required shutdown evidence includes:
+
+- Ordered runtime shutdown steps.
+- UDP cancellation evidence for a transferred flow.
+- Final runtime metric snapshots.
+- Zero active TCP and UDP flows.
+- Zero remaining active runtime handlers.
+- Runtime cleanup completion.
+- Final host.stopped event.
+- Successful native process exit.
+
+Expected transport interruption during controlled
+shutdown is not independently a lifecycle failure.
+
+The console log must be finalized before calculating
+its checksum.
+
+The startup script records the exit code and console
+SHA256 in host-acceptance.log.exit.json.
+
+If the startup script is interrupted before recording
+the exit report, successful process exit has not been
+automatically established.
+
+Do not manufacture a replacement exit report.
 
 ## 11. Final Host Evidence
 
@@ -396,39 +469,59 @@ After the host has stopped:
 ```powershell
 .\host.ps1 `
     -HostLog ".\host-acceptance.log" `
+    -HostFileLog ".\host-managed.jsonl" `
+    -HostExitReport ".\host-acceptance.log.exit.json" `
     -ExpectedHostSHA256 $expectedHostHash `
     -ExpectedTestSHA256 $expectedTestHash `
     -ExpectedGatewayTestSHA256 $expectedGatewayTestHash `
+    -ExpectedDependencyTestSHA256 $expectedDependencyTestHash `
     -RequireRecovery `
     -RequireShutdown `
     -SkipRegression `
     -ReportPath ".\host-acceptance.tap"
 ```
 
-The host script verifies environment, binary integrity,
-runtime startup, recovery, and controlled shutdown evidence.
+The structured acceptance validator establishes:
 
-Protocol policy and transfer acceptance require separate
-controlled test phases and matching structured flow evidence.
+- Consistent host process and opaque VM identities.
+- Distinct and ordered runtime identities.
+- Cleanup of the original runtime before recovery.
+- Complete internal service lifecycles.
+- Ordered runtime shutdown.
+- TCP and UDP flow and policy evidence.
+- Final flow metrics and transfer accounting.
+- Matching critical console and managed file events.
+- Successful process exit bound to the console evidence.
 
-A successful host acceptance report does not independently
-establish TCP or UDP forwarding acceptance.
+Both runtime connections must contain at least two
+successful TCP flows and bidirectional UDP transfer.
 
-Review the report:
+The original runtime must contain TCP and UDP policy
+rejections and an expired UDP flow with at least three
+sent and received datagrams.
+
+The recovered runtime must contain an active UDP
+snapshot and cancellation evidence with bidirectional
+transfer during controlled shutdown.
+
+The validator requires the complete controlled recovery
+and shutdown profile when runtime evidence is supplied.
+
+Guest probes and policy configuration remain necessary
+to associate forwarding evidence with specific approved
+or denied test destinations.
+
+Review the final report:
 
 ```powershell
 Get-Content .\host-acceptance.tap
 ```
 
-Regression is skipped here because it was executed separately
-before runtime acceptance.
+Regression is skipped here because it was executed
+separately before runtime acceptance.
 
-If recovery and controlled shutdown were recorded in separate
-runs, evaluate their logs separately with the applicable
-parameters.
-
-Do not combine unrelated runtime logs to manufacture a
-successful lifecycle sequence.
+Do not combine unrelated runtime logs or exit reports
+to manufacture a successful acceptance sequence.
 
 ## External Forwarding Acceptance
 
@@ -524,13 +617,15 @@ The applicable acceptance run is successful when:
 
 - Required Go regression tests pass.
 - Windows integration tests pass.
+- Synthetic PowerShell evidence regression tests pass.
 - Artifact integrity verification passes.
 - All required guest connectivity checks pass.
 - Expected policy authorization and rejection are observed.
 - Transport recovery succeeds.
 - Runtime cleanup completes.
-- No active handlers remain after shutdown.
-- The host process terminates cleanly.
+- No active handlers or flows remain after shutdown.
+- Console and managed file evidence is consistent.
+- The host process terminates cleanly with exit code zero.
 - No required acceptance checks are skipped.
 
 Optional checks may be skipped only when outside the
@@ -550,8 +645,9 @@ The acceptance scripts generate TAP version 13 reports.
 | `recovery-acceptance.tap` | Interruption and recovery |
 | `host-acceptance.tap` | Final runtime and lifecycle evidence |
 
-Separate shutdown-only reports may be generated when
-necessary.
+Console evidence, managed file evidence, and the
+hash-bound process exit report belong to the same
+controlled native acceptance run.
 
 A complete report includes a TAP plan and the recorded
 test results.
@@ -679,6 +775,7 @@ The script performs the following operations:
 3. Record the executable SHA256.
 4. Select a timestamped runtime log.
 5. Start the host connector in the foreground.
+6. Record the process exit code and console evidence hash.
 
 The script explicitly enables external TCP and UDP forwarding.
 
