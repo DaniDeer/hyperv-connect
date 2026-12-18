@@ -3,10 +3,12 @@ param(
     [string]$HostBinary = ".\hyperv-connect-host.exe",
     [string]$TestBinary = ".\hyperv-connect-host.test.exe",
     [string]$GatewayTestBinary = ".\hyperv-connect-gateway.test.exe",
+    [string]$DependencyTestBinary = ".\hyperv-connect-dependencylog.test.exe",
     [string]$HostLog = "",
     [string]$ExpectedHostSHA256 = "",
     [string]$ExpectedTestSHA256 = "",
     [string]$ExpectedGatewayTestSHA256 = "",
+    [string]$ExpectedDependencyTestSHA256 = "",
     [switch]$RequireRecovery,
     [switch]$RequireShutdown,
     [switch]$SkipRegression
@@ -155,6 +157,11 @@ Test-BinaryIntegrity `
     -Path $GatewayTestBinary `
     -ExpectedHash $ExpectedGatewayTestSHA256
 
+Test-BinaryIntegrity `
+    -Name "Dependency diagnostic test" `
+    -Path $DependencyTestBinary `
+    -ExpectedHash $ExpectedDependencyTestSHA256
+
 Write-Section "Windows Regression"
 
 if ($SkipRegression) {
@@ -198,6 +205,31 @@ if ($SkipRegression) {
         Write-Pass "Windows gateway regression suite"
     } else {
         Write-Fail "Windows gateway regression suite"
+    }
+}
+
+Write-Section "Windows Dependency Diagnostic Regression"
+
+if ($SkipRegression) {
+    Write-Skip "Windows dependency regression explicitly skipped"
+} elseif (-not (
+    Test-Path -LiteralPath $DependencyTestBinary -PathType Leaf
+)) {
+    Write-Fail "Windows dependency regression: test binary missing"
+} else {
+    $dependencyTestPath = (
+        Resolve-Path -LiteralPath $DependencyTestBinary
+    ).Path
+
+    & $dependencyTestPath `
+        "-test.v" `
+        "-test.count=1" `
+        "-test.timeout=120s"
+
+    if ($LASTEXITCODE -eq 0) {
+        Write-Pass "Windows dependency diagnostic regression suite"
+    } else {
+        Write-Fail "Windows dependency diagnostic regression suite"
     }
 }
 

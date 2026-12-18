@@ -57,9 +57,18 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
     -o "$package/hyperv-connect-gateway.test.exe" \
     ./internal/gateway
 
+echo "=== Build Windows dependency diagnostic tests ==="
+
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+    go test -mod=readonly -trimpath -c \
+    -o "$package/hyperv-connect-dependencylog.test.exe" \
+    ./internal/dependencylog
+
 echo "=== Copy acceptance tooling ==="
 
 cp tests/acceptance/host.ps1 \
+    tests/acceptance/evidence.ps1 \
+    tests/acceptance/evidence-test.ps1 \
     tests/acceptance/start-host.ps1 \
     tests/acceptance/guest.sh \
     tests/acceptance/recovery.sh \
@@ -100,7 +109,10 @@ echo "=== Generate and verify checksums ==="
         hyperv-connect-host.exe \
         hyperv-connect-host.test.exe \
         hyperv-connect-gateway.test.exe \
+        hyperv-connect-dependencylog.test.exe \
         host.ps1 \
+        evidence.ps1 \
+        evidence-test.ps1 \
         start-host.ps1 \
         guest.sh \
         recovery.sh \
