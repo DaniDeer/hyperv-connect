@@ -58,6 +58,9 @@ func hostFailureReason(err error) string {
 	case errors.Is(err, errHostLoggingReport):
 		return "logging_diagnostic_report_failed"
 
+	case errors.Is(err, errHostCommandLine):
+		return "invalid_command_line"
+
 	case errors.Is(err, errHostConfiguration):
 		return "configuration_failed"
 

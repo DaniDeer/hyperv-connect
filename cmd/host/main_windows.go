@@ -45,6 +45,10 @@ func main() {
 			)
 		}
 
+		if errors.Is(err, errHostCommandLine) {
+			os.Exit(2)
+		}
+
 		os.Exit(1)
 	}
 }
@@ -62,58 +66,33 @@ func runWithSignals() error {
 }
 
 func run(ctx context.Context) error {
-	configPath := flag.String(
-		"config",
-		"",
-		"Path to declarative YAML configuration",
+	arguments, err := parseHostArguments(
+		os.Args[1:],
+		os.Stdout,
 	)
 
-	vmID := flag.String(
-		"vm-id",
-		"",
-		"Authorized Hyper-V VM ID",
-	)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
 
-	allowedDestination := flag.String(
-		"allow-tcp",
-		"",
-		"Allowed TCP destination (IPv4:port)",
-	)
-
-	enableLocalTest := flag.Bool(
-		"enable-local-test-forwarding",
-		false,
-		"Enable isolated TCP echo test; no external forwarding",
-	)
-
-	enableLocalRelay := flag.Bool(
-		"enable-local-relay-test",
-		false,
-		"Enable isolated TCP streaming relay test",
-	)
-
-	enableExternalTest := flag.Bool(
-		"enable-external-tcp-test",
-		false,
-		"Enable authorized external TCP connectivity test",
-	)
-
-	flag.Parse()
+	if err != nil {
+		return err
+	}
 
 	mode := gateway.ForwardingAuditOnly
 	enabledModes := 0
 
-	if *enableLocalTest {
+	if arguments.enableLocalTest {
 		mode = gateway.ForwardingLocalEcho
 		enabledModes++
 	}
 
-	if *enableLocalRelay {
+	if arguments.enableLocalRelay {
 		mode = gateway.ForwardingLocalRelay
 		enabledModes++
 	}
 
-	if *enableExternalTest {
+	if arguments.enableExternalTest {
 		mode = gateway.ForwardingExternalTest
 		enabledModes++
 	}
@@ -125,17 +104,17 @@ func run(ctx context.Context) error {
 	}
 
 	if mode == gateway.ForwardingExternalTest &&
-		*configPath == "" &&
-		*allowedDestination == "" {
+		arguments.configPath == "" &&
+		arguments.allowedDestination == "" {
 		return fmt.Errorf(
 			"external TCP test requires an explicit destination",
 		)
 	}
 
 	configuration, err := loadHostConfiguration(
-		*configPath,
-		*vmID,
-		*allowedDestination,
+		arguments.configPath,
+		arguments.vmID,
+		arguments.allowedDestination,
 	)
 	if err != nil {
 		return fmt.Errorf(
