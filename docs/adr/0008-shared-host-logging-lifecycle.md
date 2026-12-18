@@ -13,8 +13,8 @@ The qualified networking implementation uses a combination
 of standard Go diagnostic logging, structured slog logging,
 rate-limited audit events, and OpenTelemetry instrumentation.
 
-Each gateway runtime currently creates its own structured
-logging handler.
+At the time of this decision, each gateway runtime
+created its own structured logging handler.
 
 The host requires shared logging resources, declarative
 configuration, consistent structured events, optional file
@@ -93,8 +93,25 @@ Do not include application payloads, sensitive destination
 details, or unfiltered third-party diagnostic messages.
 
 Third-party logging adaptation belongs to the host
-composition boundary. Do not silently discard unexpected
-diagnostic failures.
+composition boundary.
+
+External diagnostic APIs are isolated in
+internal/dependencylog.
+
+Logrus, gVisor, and OpenTelemetry process diagnostics use
+controlled adapters installed by the host composition root.
+
+HTTP servers receive explicit per-server error loggers.
+
+Dependency diagnostics preserve bounded severity and
+source categories while excluding arbitrary messages,
+untrusted fields, and raw error details.
+
+Rate-limited suppression is accounted for independently
+of network audit event suppression.
+
+CLI bootstrap diagnostics use bounded failure categories
+without serializing raw parser errors or argument values.
 
 ### Lifecycle
 
@@ -104,6 +121,20 @@ releasing the host-owned logger resources.
 Emit the final host lifecycle event before logger cleanup.
 
 Handle logger cleanup errors explicitly.
+
+Incomplete network runtime shutdown is fatal and does
+not establish that logging producers have stopped.
+Normal logger cleanup is not attempted on this path.
+
+Telemetry cleanup failure after successful network
+shutdown is classified separately.
+
+After normal network shutdown, external process
+diagnostic delivery stops before logger cleanup.
+
+Final historical logging diagnostics can be reported
+through an independent stderr output. This report does
+not depend on the managed logging resources.
 
 Delivery diagnostics are historical evidence rather than
 exact lost-record counts or current sink health indicators.
@@ -121,6 +152,12 @@ or new network policy behavior.
 
 Trace and span correlation in log records remains a
 separate development decision.
+
+Production tracing and network telemetry export remain
+disabled.
+
+The implementation does not introduce additional network
+exporters, listeners, or implicit external communication.
 
 ## Consequences
 

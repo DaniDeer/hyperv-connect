@@ -409,7 +409,8 @@ and its internal implementation packages.
 | internal/dnsproxy | DNS address resolution |
 | internal/echo | Controlled connectivity test services |
 | internal/audit | Rate-limited structured audit events |
-| internal/observability | Metrics, tracing instrumentation, and diagnostics |
+| internal/observability | Managed logging, diagnostic identity, metrics, and tracing |
+| internal/dependencylog | Controlled external dependency diagnostic adapters |
 | internal/testutil | Shared test fixtures and helpers |
 
 The host composition root owns application-level
@@ -673,21 +674,262 @@ native acceptance.
 
 ### Observability Architecture
 
-The runtime combines structured audit events,
-OpenTelemetry-based metrics, and tracing instrumentation.
+Observability is a cross-cutting architectural concern.
+The implementation combines shared structured logging,
+rate-limited network audit events, OpenTelemetry metrics,
+and optional tracing instrumentation.
 
-Telemetry dependencies are supplied explicitly rather
-than through application-owned global provider state.
+The host composition root owns the process-wide logging
+resources. Each authorized VM runtime owns its network
+resources and local telemetry lifecycle.
 
-The observability package does not independently
-create exporters or network listeners.
+Application components consume the standard Go slog API
+through explicitly supplied dependencies.
 
-The local telemetry implementation owns a metric
-provider and manual metric reader.
+The logging lifecycle decision is documented in
+[ADR-0008](adr/0008-shared-host-logging-lifecycle.md).
 
-Production runtime tracing remains disabled.
-Injected tracing providers support instrumentation
-and isolated qualification.
+#### Component Architecture
+
+```mermaid
+flowchart TD
+    C["Declarative YAML configuration"] --> H["Host composition root"]
+    H --> L["Process-owned go-logx logger"]
+    H --> D["Dependency diagnostic adapters"]
+    H --> R["Authorized VM runtime"]
+
+    subgraph Gateway["Runtime-owned components"]
+        R --> S["Network services"]
+        R --> F["TCP / UDP forwarding"]
+        F --> A["Rate-limited audit"]
+        F --> O["Flow instrumentation"]
+        O --> M["Local metric provider"]
+        M --> P["Metric snapshots"]
+        O --> T["Trace instrumentation"]
+    end
+
+    S --> L
+    R --> L
+    A --> L
+    P --> L
+    D --> L
+
+    L --> CON["JSON console"]
+    L --> FILE["go-filesink"]
+    FILE --> DISK["Managed log files"]
+
+    H --> ERR["Independent stderr diagnostics"]
+```
+
+The arrows represent component relationships and diagnostic
+information flow rather than independent sink ownership.
+
+The host integrates go-logx v0.1.0 through the managed
+logging adapter in internal/observability.
+
+File handling is provided transitively by go-filesink
+v0.3.0. The application does not implement its own file
+rotation, buffering, compression, or retention backend.
+
+Runtime loggers derive their attributes from the host
+logger without independently creating logging sinks.
+
+The observability package does not independently create
+network listeners or configure network exporters.
+
+#### Declarative Logging Configuration
+
+Logging configuration belongs to the telemetry section of
+the declarative host configuration.
+
+The following example enables both logging outputs and
+local metric snapshots:
+
+```yaml
+telemetry:
+  logging:
+    console:
+      enabled: true
+      level: info
+    file:
+      path: hyperv-connect.jsonl
+      level: info
+  metrics:
+    output: local
+    interval: 10s
+    onShutdown: true
+```
+
+The supported configuration contracts are:
+
+| Setting | Default | Contract |
+| --- | --- | --- |
+| logging.console.enabled | true | Enable JSON console output on stderr |
+| logging.console.level | info | Independent console severity threshold |
+| logging.file | omitted | Optional managed file output |
+| logging.file.path | none | Non-empty path with an existing parent directory |
+| logging.file.level | info | Independent file severity threshold |
+| metrics.output | none | none or local |
+| metrics.interval | omitted | Zero or between five seconds and one hour |
+| metrics.onShutdown | false | Enable final local metric collection |
+
+Supported logging levels are debug, info, warn, and error.
+
+At least one logging output must remain enabled.
+Local metric output requires an INFO-enabled output and
+either periodic collection or final shutdown collection.
+
+The default console-only configuration does not acquire
+file logging resources.
+
+Configured file acquisition failures prevent host startup.
+
+The qualified default go-logx file policy is used without
+application-specific policy overrides.
+
+Logging thresholds control diagnostic visibility, not
+network authorization, policy enforcement, or metric
+instrumentation.
+
+#### Diagnostic Identity
+
+Structured host and runtime events carry identity attributes
+according to their ownership scope.
+
+| Attribute | Scope | Meaning |
+| --- | --- | --- |
+| service.name | Process | Constant service name hyperv-connect |
+| service.instance.id | Process | Random 128-bit process instance identity |
+| vm.id | Authorized VM | Opaque process-scoped VM reference |
+| runtime.id | Runtime | Increasing runtime identifier within the process |
+| component | Component | Diagnostic component category |
+| protocol | Protocol | Bounded protocol category where applicable |
+
+The VM diagnostic reference is generated using a
+process-owned random HMAC key and a truncated
+128-bit HMAC result.
+
+The original Hyper-V VM identifier is not used as a
+diagnostic attribute.
+
+A reconnect within one host process preserves the VM
+reference but receives a new runtime identifier.
+
+Diagnostic identities are not authorization credentials.
+The original VM identifier remains necessary for internal
+network policy selection.
+
+VM references are not intended to provide stable identity
+correlation between host process restarts.
+
+#### Structured Event Contracts
+
+Application events use stable names and typed attributes.
+
+| Event family | Responsibility |
+| --- | --- |
+| host.* | Process operation and final outcome |
+| vm.* | VM connection and admission |
+| runtime.* | Runtime operation, cleanup, and shutdown |
+| network.* | Gateway initialization |
+| service.* | Internal network service lifecycle |
+| flow.* | Forwarding admission and completion |
+| metrics.snapshot | Configured local metric collection |
+| dependency.diagnostic | Controlled dependency diagnostics |
+| logging.diagnostics | Independent historical delivery diagnostics |
+
+Expected interruptions, cancellation, and idle expiration
+are distinguished from unexpected lifecycle failures.
+
+Ordinary lifecycle and audit evidence requires a logging
+output that accepts the corresponding event severity.
+
+Service request diagnostics use DEBUG-level events.
+Network payloads are not required for these diagnostics.
+
+The same forwarding mode representation is used by TCP
+and UDP completion events.
+
+#### Dependency Diagnostic Boundary
+
+External logging integrations are isolated in the
+internal/dependencylog package.
+
+| Dependency | Adaptation |
+| --- | --- |
+| net/http | Explicit per-server error logger |
+| Logrus | Controlled diagnostic delivery adapter |
+| gVisor | Controlled diagnostic emitter |
+| OpenTelemetry | Controlled internal logger and error handler |
+
+Logrus remains an upstream networking dependency rather
+than becoming the first-party application logging API.
+
+Process-global diagnostic adapters are installed at the
+host composition boundary before starting network runtimes.
+
+The installation is process-owned and is not intended
+to support repeated global reconfiguration or restoration.
+
+HTTP servers receive explicit diagnostic loggers through
+their server configuration.
+
+Dependency adapters preserve bounded diagnostic categories
+and severity information rather than forwarding arbitrary
+dependency messages or structured fields.
+
+Rate limiting applies independently to the controlled
+dependency diagnostic reporters. Suppression accounting
+is included in subsequently admitted diagnostic events.
+
+Dependency diagnostic suppression is separate from network
+audit suppression. A rate-limited diagnostic stream is
+not a complete record of all dependency logging calls.
+
+#### Diagnostic Privacy
+
+```mermaid
+flowchart LR
+    subgraph Inputs["Diagnostic sources"]
+        APP["First-party components"]
+        DEP["Third-party libraries"]
+        VM["VM identity"]
+        CLI["CLI and configuration"]
+    end
+
+    APP --> A["Typed, bounded attributes"]
+    DEP --> B["Controlled diagnostic adapters"]
+    VM --> C["Process-scoped opaque reference"]
+    CLI --> D["Bounded failure categories"]
+
+    A --> L["Shared structured logging"]
+    B --> L
+    C --> L
+    D --> L
+
+    L --> OUT["Console and file outputs"]
+```
+
+Normal operational diagnostics must not serialize:
+
+- Packet and application payloads.
+- Internal destination addresses and enterprise hostnames.
+- Raw Hyper-V VM identifiers.
+- Credentials or configuration contents.
+- Arbitrary dependency logging messages and fields.
+- Unfiltered errors containing sensitive values.
+
+CLI argument parsing suppresses raw parser error output.
+Invalid arguments produce a bounded process failure
+category and exit code 2.
+
+Explicit help requests return the static usage description.
+
+These boundaries apply to controlled application and
+dependency diagnostic paths. They do not establish a
+general-purpose redaction mechanism for arbitrary future
+logging calls, runtime panic output, or operating system
+diagnostics.
 
 #### Metrics
 
@@ -705,28 +947,21 @@ Forwarding instrumentation records:
 Metric attributes use bounded protocol, direction,
 outcome, and rejection categories.
 
-The local metric provider applies a cardinality limit.
+VM identities, runtime identifiers, destination addresses,
+and target hostnames are not metric dimensions.
 
-Local snapshots are emitted through structured logging
-when explicitly configured.
+The local OpenTelemetry metric provider applies a
+cardinality limit of 128.
 
-Periodic collection is owned by the runtime rather
-than by the local telemetry provider.
+The runtime owns periodic collection and configured
+final collection through its local metric reader.
 
-#### Structured Logging
+Local snapshots are emitted as metrics.snapshot events.
+The snapshot data contract remains independent of the
+logging backend.
 
-Protocol-specific audit loggers provide structured
-forwarding decisions and flow outcomes.
-
-Audit rate limiting bounds event generation and
-accounts for suppressed events.
-
-The current implementation uses the Go standard
-library structured logging facilities alongside
-existing runtime diagnostic logging.
-
-Integration of go-logx remains a subsequent
-development milestone.
+Protocol-specific audit loggers independently limit
+forwarding diagnostic events and account for suppression.
 
 #### Tracing
 
@@ -739,18 +974,100 @@ flow lifecycle outcomes.
 Connection and relay failures can be represented
 as trace errors.
 
-Network trace export is not currently configured.
+Production runtime tracing remains disabled.
+Injected tracing providers support isolated qualification.
 
-#### Telemetry Lifecycle
+Network trace export and trace correlation in log records
+are not enabled by this integration.
 
-Telemetry remains available while network resources
-are being released.
+External telemetry export requires a separate design
+decision covering configuration, privacy, resource limits,
+and lifecycle ownership.
 
-After successful network cleanup, configured final
-metric collection precedes provider shutdown.
+#### Telemetry and Logging Lifecycle
 
-Telemetry errors do not establish network policy
-decisions or change forwarding authorization.
+The following sequence represents successful controlled
+shutdown of a host process with one authorized runtime.
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant L as Shared logger
+    participant D as Dependency adapters
+    participant R as VM runtime
+    participant T as Local telemetry
+
+    H->>L: Acquire logging resources
+    H->>D: Install diagnostic adapters
+    H->>R: Initialize runtime
+    R->>T: Initialize runtime telemetry
+
+    loop Runtime operation
+        R->>L: Structured events
+        R->>T: Record flow metrics
+        T-->>L: Configured snapshots
+    end
+
+    H->>R: Request controlled shutdown
+    R->>R: Stop admission and network services
+    R->>R: Drain handlers and workers
+    R->>R: Destroy network stack
+    R->>T: Final collection and shutdown
+    T-->>L: Configured final metric snapshot
+    R-->>H: Runtime cleanup completed
+
+    H->>D: Stop diagnostic delivery
+    H->>L: Emit final host event
+    H->>L: Cleanup logging resources
+    L-->>H: Cleanup result and diagnostics
+    H->>H: Report failures independently
+```
+
+Normal runtime disconnection releases the runtime-owned
+network and telemetry resources without closing the
+process-owned logging sinks.
+
+A failed telemetry cleanup after successful network
+shutdown is distinguished from incomplete network cleanup.
+
+Incomplete network runtime shutdown remains fatal.
+It does not establish that all logging producers have
+stopped. The host therefore does not attempt normal
+logging sink cleanup on this failure path.
+
+After normal logging cleanup, historical delivery and
+maintenance diagnostics remain available.
+
+The host can emit an independent structured
+logging.diagnostics report through stderr without
+depending on a failed or already closed logging sink.
+
+Diagnostic histories describe independent failure
+domains. They must not be interpreted as exact
+lost-record counts or current sink health indicators.
+
+A final host.stopped event does not by itself establish
+successful logging cleanup or successful process exit.
+
+Logging cleanup does not establish unconditional shutdown
+deadlines or power-loss durability.
+
+Telemetry and logging failures do not modify network
+policy authorization decisions.
+
+#### Qualification Scope
+
+The observability integration includes component tests,
+race-enabled regression tests, Windows build validation,
+privacy regression tests, and controlled dependency
+diagnostic integration tests.
+
+Native Windows and Hyper-V qualification remains separate
+from local implementation validation.
+
+Concurrent multi-VM scaling, external telemetry export,
+and additional production operation requirements remain
+outside the current integration scope.
 
 ### Security Boundaries
 

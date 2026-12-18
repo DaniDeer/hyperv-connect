@@ -88,22 +88,52 @@ implementation, qualification, or explicit disposition.
 
 ### Observability Integration
 
-- [ ] Integrate the released go-logx logging library.
-- [ ] Establish a shared host logging configuration.
-- [ ] Establish host, VM, and runtime identity contracts.
-- [ ] Migrate remaining runtime diagnostic logging.
-- [ ] Distinguish expected lifecycle events from failures.
-- [ ] Qualify logger ownership and resource cleanup.
-- [ ] Qualify file logging and delivery diagnostics.
-- [ ] Preserve bounded audit and metric attributes.
-- [ ] Define optional trace correlation and export boundaries.
-- [ ] Validate observability overhead and security properties.
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| OBS-01 | Architecture decision and logging configuration | Completed |
+| OBS-02 | Shared logging and resource lifecycle | Locally qualified |
+| OBS-03 | Structured application logging | Locally qualified |
+| OBS-04 | Dependency adapters and diagnostic privacy | Locally qualified |
+| OBS-05 | Documentation and acceptance infrastructure | In progress |
+| OBS-06 | Native Windows and Hyper-V acceptance | Pending |
+| OBS-07 | Pull request review and final integration | Pending |
+
+#### Implementation and Qualification
+
+- [x] Integrate the released go-logx logging library.
+- [x] Establish a shared host logging configuration.
+- [x] Establish host, VM, and runtime identity contracts.
+- [x] Migrate first-party runtime diagnostic logging.
+- [x] Distinguish expected lifecycle events from failures.
+- [x] Qualify logger ownership and resource cleanup locally.
+- [x] Qualify file logging and delivery diagnostics locally.
+- [x] Establish controlled dependency diagnostic adapters.
+- [x] Establish controlled CLI bootstrap diagnostics.
+- [x] Preserve bounded audit and metric attributes.
+- [x] Define trace correlation and export boundaries.
+- [x] Document the implemented observability architecture.
+- [ ] Update native structured JSON acceptance tooling.
+- [ ] Qualify observability resource and performance overhead.
+- [ ] Complete all canonical local quality gates.
+- [ ] Complete native Windows regression qualification.
+- [ ] Complete native Hyper-V connectivity regression.
+- [ ] Validate console and managed file logging on Windows.
+- [ ] Validate final metrics, runtime recovery, and shutdown.
+- [ ] Record sanitized native acceptance evidence.
+- [ ] Complete hosted CI and pull request review.
+- [ ] Establish the qualified observability baseline on main.
 
 The application owns logging and telemetry configuration.
 
 The implementation must not expose credentials, packet
 payloads, or sensitive enterprise configuration through
 operational diagnostics.
+
+External telemetry exporters and production trace
+correlation remain separate development decisions.
+
+Concurrent multi-VM scaling remains outside the current
+milestone.
 
 ### Enterprise DNS Integration
 
