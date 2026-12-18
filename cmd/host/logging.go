@@ -2,10 +2,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 
 	"github.com/DaniDeer/go-logx/logx"
+	"github.com/DaniDeer/hyperv-connect/internal/gateway"
 )
 
 var (
@@ -24,6 +26,9 @@ var (
 	errHostLoggingReport = errors.New(
 		"independent logging diagnostic report failed",
 	)
+	errHostRuntimeTelemetryShutdown = errors.New(
+		"host runtime telemetry shutdown failed",
+	)
 	errHostRuntimeShutdown = errors.New(
 		"host runtime shutdown incomplete",
 	)
@@ -37,6 +42,9 @@ func hostFailureReason(err error) string {
 	switch {
 	case errors.Is(err, errHostRuntimeShutdown):
 		return "runtime_shutdown_incomplete"
+
+	case errors.Is(err, errHostRuntimeTelemetryShutdown):
+		return "runtime_telemetry_shutdown_failed"
 
 	case errors.Is(err, errHostLoggingAcquisition):
 		return "logging_acquisition_failed"
@@ -56,6 +64,28 @@ func hostFailureReason(err error) string {
 	default:
 		return "host_operation_failed"
 	}
+}
+
+// classifyRuntimeShutdownError distinguishes incomplete network
+// shutdown from telemetry cleanup failure after network shutdown.
+func classifyRuntimeShutdownError(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	if errors.Is(err, gateway.ErrRuntimeTelemetryShutdown) {
+		return fmt.Errorf(
+			"%w: %w",
+			errHostRuntimeTelemetryShutdown,
+			err,
+		)
+	}
+
+	return fmt.Errorf(
+		"%w: %w",
+		errHostRuntimeShutdown,
+		err,
+	)
 }
 
 // finishHostLogging finalizes the host-owned logger after

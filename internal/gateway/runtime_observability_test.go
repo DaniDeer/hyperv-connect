@@ -322,6 +322,10 @@ func TestRuntimeObservabilityPreservedOnShutdownFailure(t *testing.T) {
 
 	err := r.shutdown(nil, 25*time.Millisecond)
 
+	if errors.Is(err, ErrRuntimeTelemetryShutdown) {
+		t.Fatal("incomplete network shutdown misclassified")
+	}
+
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unexpected network shutdown result: %v", err)
 	}
@@ -348,5 +352,52 @@ func TestRuntimeObservabilityPreservedOnShutdownFailure(t *testing.T) {
 
 	if values["tcp"] != 0 || values["udp"] != 0 {
 		t.Fatalf("unexpected retained audit counters: %v", values)
+	}
+}
+
+func TestRuntimeShutdownPropagatesTelemetryFailure(t *testing.T) {
+	r := newTestRuntimeObservability(t)
+
+	r.lifecycle = lifecycle.New(t.Context())
+
+	injectedErr := errors.New("injected telemetry cleanup failure")
+
+	provider := r.telemetry
+
+	registration := &trackedMetricRegistration{
+		Registration: r.auditRegistrations[0],
+		err:          injectedErr,
+	}
+
+	r.auditRegistrations[0] = registration
+
+	err := r.Shutdown(nil)
+
+	if !errors.Is(err, ErrRuntimeTelemetryShutdown) {
+		t.Fatal("telemetry shutdown failure not classified")
+	}
+
+	if !errors.Is(err, injectedErr) {
+		t.Fatal("underlying telemetry failure not preserved")
+	}
+
+	if registration.calls != 1 {
+		t.Error("telemetry registration cleanup not attempted")
+	}
+
+	if r.lifecycle.Active() != 0 {
+		t.Error("remaining active runtime handlers")
+	}
+
+	if r.telemetry != nil ||
+		r.flowObserver != nil ||
+		r.tcpAudit != nil ||
+		r.udpAudit != nil ||
+		len(r.auditRegistrations) != 0 {
+		t.Error("runtime retained telemetry ownership")
+	}
+
+	if _, err := provider.Collect(t.Context()); err == nil {
+		t.Error("telemetry provider remained available after shutdown")
 	}
 }

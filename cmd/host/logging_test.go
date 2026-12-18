@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/DaniDeer/go-logx/logx"
+	"github.com/DaniDeer/hyperv-connect/internal/gateway"
 )
 
 func TestFinishHostLogging(t *testing.T) {
@@ -42,6 +43,15 @@ func TestFinishHostLogging(t *testing.T) {
 			name:        "combined failures",
 			runErr:      operationErr,
 			cleanupErr:  cleanupErr,
+			wantEvent:   "host.failed",
+			wantCleanup: true,
+		},
+		{
+			name: "telemetry cleanup failure",
+			runErr: errors.Join(
+				errHostRuntimeTelemetryShutdown,
+				operationErr,
+			),
 			wantEvent:   "host.failed",
 			wantCleanup: true,
 		},
@@ -182,5 +192,47 @@ func TestFinishHostLoggingReportFailure(t *testing.T) {
 		if !errors.Is(err, expected) {
 			t.Errorf("missing failure evidence: %v", expected)
 		}
+	}
+}
+
+func TestClassifyRuntimeShutdownError(t *testing.T) {
+	if err := classifyRuntimeShutdownError(nil); err != nil {
+		t.Fatal("successful shutdown misclassified")
+	}
+
+	cause := errors.New("runtime cleanup failure")
+
+	networkErr := classifyRuntimeShutdownError(cause)
+
+	if !errors.Is(networkErr, errHostRuntimeShutdown) {
+		t.Error("network shutdown failure not classified")
+	}
+
+	if !errors.Is(networkErr, cause) {
+		t.Error("network shutdown cause not preserved")
+	}
+
+	telemetryErr := classifyRuntimeShutdownError(
+		errors.Join(
+			gateway.ErrRuntimeTelemetryShutdown,
+			cause,
+		),
+	)
+
+	if !errors.Is(telemetryErr, errHostRuntimeTelemetryShutdown) {
+		t.Error("telemetry shutdown failure not classified")
+	}
+
+	if errors.Is(telemetryErr, errHostRuntimeShutdown) {
+		t.Error("telemetry failure misclassified as incomplete network shutdown")
+	}
+
+	if !errors.Is(telemetryErr, cause) {
+		t.Error("telemetry shutdown cause not preserved")
+	}
+
+	if hostFailureReason(telemetryErr) !=
+		"runtime_telemetry_shutdown_failed" {
+		t.Error("incorrect bounded diagnostic category")
 	}
 }

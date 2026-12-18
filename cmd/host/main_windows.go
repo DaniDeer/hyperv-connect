@@ -333,11 +333,7 @@ func serveHost(
 			)
 
 			if shutdownErr := runtime.Shutdown(conn); shutdownErr != nil { //nolint:contextcheck // Partial runtime cleanup requires an independent shutdown budget.
-				return fmt.Errorf(
-					"%w: %w",
-					errHostRuntimeShutdown,
-					shutdownErr,
-				)
+				return classifyRuntimeShutdownError(shutdownErr)
 			}
 
 			continue
@@ -358,11 +354,7 @@ func serveHost(
 		}
 
 		if err := runtime.Shutdown(conn); err != nil { //nolint:contextcheck // Shutdown must remain possible after host cancellation.
-			return fmt.Errorf(
-				"%w: %w",
-				errHostRuntimeShutdown,
-				err,
-			)
+			return classifyRuntimeShutdownError(err)
 		}
 
 		runtimeLogger.Info("runtime.cleanup.completed")

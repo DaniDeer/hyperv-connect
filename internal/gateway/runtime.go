@@ -3,6 +3,7 @@ package gateway
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -174,9 +175,20 @@ func (r *Runtime) Serve(conn net.Conn) error {
 	)
 }
 
+// ErrRuntimeTelemetryShutdown indicates that network shutdown
+// completed but final runtime telemetry cleanup failed.
+//
+// Network handlers and service workers have stopped before
+// this error can be returned. Logger ownership remains with
+// the application composition root.
+var ErrRuntimeTelemetryShutdown = errors.New(
+	"runtime telemetry shutdown failed",
+)
+
 // Shutdown stops admission, cancels sessions and services,
 // and destroys the network stack within a shared time budget.
 //
+// Telemetry cleanup follows successful network shutdown.
 // A failed shutdown must be treated as fatal by the caller.
 // The runtime must not be reused.
 func (r *Runtime) Shutdown(conn net.Conn) error {
@@ -300,7 +312,11 @@ func (r *Runtime) shutdown(
 	// Network handlers and service workers have drained,
 	// and the network stack has been destroyed.
 	if err := r.shutdownObservability(); err != nil {
-		log.Printf("Telemetry shutdown failed: %v", err)
+		return fmt.Errorf(
+			"%w: %w",
+			ErrRuntimeTelemetryShutdown,
+			err,
+		)
 	}
 
 	log.Printf(
