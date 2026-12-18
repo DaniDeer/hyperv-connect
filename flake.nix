@@ -82,6 +82,7 @@
           jq
 
           # Quality assurance
+          python3
           markdownlint-cli2
           lychee
           actionlint

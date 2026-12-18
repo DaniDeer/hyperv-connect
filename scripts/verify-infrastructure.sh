@@ -61,6 +61,10 @@ if ((${#shell_files[@]} > 0)); then
     shfmt -i 4 -ci -d "${shell_files[@]}"
 fi
 
+echo "=== Acceptance network probe regression ==="
+
+python3 -B tests/acceptance/network-probes-test.py
+
 echo "=== GitHub Actions validation ==="
 
 if [[ -d .github/workflows ]] &&
