@@ -2142,6 +2142,75 @@ review without performance-driven production changes.
 Further optimization should be justified by representative
 developer workloads and explicit performance requirements.
 
+## Security Dependency Requalification
+
+The DHCP dependency was updated before final observability
+integration to remediate GO-2026-6237 (GHSA-jp3c-6v3g-mpxv).
+
+| Property | Qualified value |
+| --- | --- |
+| Source revision | `8080470354690be571ac7f6f7e2fc1612cfbd5f8` |
+| Previous DHCP version | `v0.0.0-20240710054256-ddd8a41251c9` |
+| Corrected DHCP version | `v0.0.0-20260719225207-c76316d4aa82` |
+| Dependency integrity | Passed |
+| Canonical local quality gates | All six passed |
+
+The affected DHCP client package was absent from the Windows
+host package dependency graph before the update.
+
+The host uses DHCP server functionality through the existing
+gvisor-tap-vsock integration.
+
+The dependency update changed only go.mod and go.sum.
+No additional module versions or production source files
+were changed.
+
+See the [Go vulnerability advisory](https://pkg.go.dev/vuln/GO-2026-6237)
+for the affected package and corrected version.
+
+### Native Security Regression
+
+The checksum-verified acceptance archive contained the
+corrected dependency version.
+
+Archive SHA256:
+
+`8d2baccdbf9cb92caa083c5e0588553df6792c0380f504f84e4fd3b95cf0aafa`
+
+Native regression completed successfully on 2026-12-18.
+
+| Acceptance area | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Windows regression | 9 | 0 | 1 |
+| Guest network regression | 7 | 0 | 3 |
+| Local UDP echo | 1 | 0 | 0 |
+
+The targeted native regression confirmed:
+
+- Successful DHCP address assignment.
+- DHCP-provided default routing.
+- Local HTTP gateway connectivity.
+- Local DNS over UDP and TCP.
+- Default guest system resolver operation.
+- Bidirectional UDP echo payload verification.
+- Controlled host shutdown.
+- Independent exit code zero and closed log integrity.
+- Valid console and managed file runtime lifecycle evidence.
+- Successful guest forwarder service shutdown.
+
+The previously qualified guest network test script was
+unchanged between the functional acceptance revision and
+the security requalification revision.
+
+External network probes, transport recovery, and performance
+benchmarks were not repeated during this targeted regression.
+
+Earlier functional and performance results remain associated
+with their original qualified source revisions.
+
+Final hosted CI and pull request review remain separate
+integration acceptance requirements.
+
 ## Decision
 
 Pending evaluation.
