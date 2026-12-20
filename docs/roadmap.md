@@ -2,13 +2,10 @@
 
 ## Current Development Status
 
-The initial networking research has established the
-implementation foundation for hyperv-connect.
-
-The project is transitioning to a maintained repository
-with reproducible builds, canonical quality gates,
-native acceptance procedures, and a reviewed development
-workflow.
+The project transition and observability integration are
+complete and merged on `main`. The repository has reproducible
+builds, canonical quality gates, native acceptance procedures,
+and a reviewed development workflow.
 
 The initial development scope prioritizes secure and
 reliable single-VM connectivity.
@@ -96,7 +93,7 @@ implementation, qualification, or explicit disposition.
 | OBS-04 | Dependency adapters and diagnostic privacy | Locally qualified |
 | OBS-05 | Documentation and acceptance infrastructure | Completed |
 | OBS-06 | Native Windows, Hyper-V, and performance acceptance | Completed |
-| OBS-07 | Pull request review and final integration | In progress |
+| OBS-07 | Pull request review and final integration | Completed |
 
 #### Implementation and Qualification
 
@@ -122,14 +119,19 @@ implementation, qualification, or explicit disposition.
 - [x] Validate final metrics, runtime recovery, and shutdown.
 - [x] Record sanitized native acceptance evidence.
 - [x] Complete hosted CI and pull request review.
-- [ ] Establish the qualified observability baseline on main.
+- [x] Establish the qualified observability baseline on main.
 
 The automated native acceptance sequence was originally
 qualified at revision `dfb23c0`.
 
 Following pull request review corrections, the complete
 native acceptance sequence passed again at revision
-`c42c3ed` on 2026-12-20.
+`c42c3edc0faf447943ab0bbb5146a286b60b7885` on 2026-12-20
+(tree `cc4802d7527fe02c30c690420457b97c41d1e605`). The PR #6
+head was then integrated at `5bbd98edb68cf267122ee09462c7d85f754188f3`
+(tree `363108d509fd52ae2be09c92c0ae95ec172589fc`). Merged-main
+workflow `50671966306` passed all CI jobs and published the
+validated documentation artifact to Pages.
 
 See the [Final Observability Review Requalification](evaluation.md)
 for the final sanitized acceptance record.
