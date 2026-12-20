@@ -675,7 +675,7 @@ tuple recovery in the native Hyper-V environment.
 Native acceptance for the transitioned implementation is
 recorded at source revision `c42c3edc0faf447943ab0bbb5146a286b60b7885`
 and tree `cc4802d7527fe02c30c690420457b97c41d1e605`. See the
-[final requalification record](evaluation.md#final-observability-review-requalification)
+[final requalification record](/evaluation/#final-observability-review-requalification)
 for the exact environment and scope.
 
 ### Observability Architecture
