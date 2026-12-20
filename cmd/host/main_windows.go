@@ -219,22 +219,6 @@ func serveHost(
 		_ = listener.Close()
 	}()
 
-	listenerCleanupDone := make(chan struct{})
-
-	stopListenerCleanup := context.AfterFunc(ctx, func() {
-		defer close(listenerCleanupDone)
-
-		logger.Info("host.shutdown.requested")
-
-		_ = listener.Close()
-	})
-
-	defer func() {
-		if !stopListenerCleanup() {
-			<-listenerCleanupDone
-		}
-	}()
-
 	configMode := "legacy"
 
 	if configuration.declarative {
@@ -249,6 +233,15 @@ func serveHost(
 		slog.Bool("external_tcp.enabled", externalForwardingEnabled),
 		slog.Bool("external_udp.enabled", externalForwardingEnabled),
 	)
+
+	runtimeContext, releaseShutdownContext := newHostShutdownContext(
+		ctx,
+		logger,
+		func() {
+			_ = listener.Close()
+		},
+	)
+	defer releaseShutdownContext()
 
 	var runtimeID uint64
 
@@ -311,7 +304,7 @@ func serveHost(
 		runtimeLogger.Info("vm.connected")
 
 		runtime, err := gateway.NewRuntime(
-			ctx,
+			runtimeContext,
 			accessPolicy,
 			mode,
 			t,
@@ -336,7 +329,7 @@ func serveHost(
 
 		logRuntimeTransportEnd(
 			runtimeLogger,
-			gateway.TransportEndReason(serveErr, ctx.Err() != nil),
+			gateway.TransportEndReason(serveErr, runtimeContext.Err() != nil),
 		)
 
 		if err := runtime.Shutdown(conn); err != nil { //nolint:contextcheck // Shutdown must remain possible after host cancellation.
