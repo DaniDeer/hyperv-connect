@@ -251,8 +251,13 @@ restart the managed service during the procedure.
 The original automated sequence was successfully qualified
 on 2026-12-18 at revision `dfb23c0`.
 
-Subsequent validation and synchronization changes require
-a new native acceptance run.
+The strengthened validation and synchronization sequence
+was successfully requalified on 2026-12-20 at revision
+`c42c3ed`.
+
+Both host and guest orchestration completed successfully,
+including correlated UDP shutdown evidence in both
+structured logging sinks.
 
 Enter YES only after the corresponding host confirmation.
 A guest prompt alone does not establish host readiness.

@@ -2211,6 +2211,129 @@ with their original qualified source revisions.
 Final hosted CI and pull request review remain separate
 integration acceptance requirements.
 
+## Final Observability Review Requalification
+
+The complete observability integration was requalified
+on 2026-12-20 after implementation of the pull request
+review corrections.
+
+### Qualification Record
+
+| Property | Qualified value |
+| --- | --- |
+| Source revision | `c42c3edc0faf447943ab0bbb5146a286b60b7885` |
+| Source tree state | Clean |
+| Target | Windows amd64 |
+| Go toolchain | Go 1.26.12 |
+| Canonical local quality gates | All six passed |
+| Local qualification duration | 475 seconds |
+| Hosted CI | Passed |
+| Review threads | 15 resolved, 0 remaining |
+
+Hosted CI evidence:
+
+- [Final implementation CI run](https://github.com/DaniDeer/hyperv-connect/actions/runs/50649950179)
+- [Observability integration pull request](https://github.com/DaniDeer/hyperv-connect/pull/6)
+
+Acceptance archive SHA256:
+
+`56f0efaf91f6a76dc5fad11840e3881bc571380a21bc3df39a48acc6fdca77cd`
+
+### Native Acceptance Environment
+
+- Windows 11 Enterprise, build 26200, amd64.
+- Windows PowerShell 5.1.26100.10248.
+- Native Hyper-V host and managed NixOS guest.
+- NixOS 26.05, Linux kernel 6.18.64, x86_64.
+- Existing authorized host and guest acceptance profiles.
+- Automated host and managed guest orchestration.
+
+### Final Native Acceptance Results
+
+| Acceptance area | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Windows regression | 9 | 0 | 1 |
+| Final structured host evidence | 13 | 0 | 3 |
+| Initial guest connectivity | 10 | 0 | 2 |
+| Managed transport recovery | 3 | 0 | 0 |
+| Recovered guest connectivity | 10 | 0 | 2 |
+| Total | 45 | 0 | 8 |
+
+The explicit skips match the acceptance contract.
+
+Native Windows regression suites were executed before
+runtime acceptance. External TCP authorization and policy
+checks were exercised through the dedicated network probes.
+
+The successful orchestration additionally confirmed:
+
+- Complete initial TCP and UDP policy evidence.
+- Bidirectional UDP transfer and observed idle expiration.
+- UDP transfer after expiration using the same guest socket.
+- Managed transport interruption and recovery.
+- Successful recovered TCP and UDP forwarding.
+- A fresh inactive UDP baseline before shutdown authorization.
+- Correlation of the guest shutdown receipt with host metrics
+  and the cancelled UDP flow in both logging sinks.
+- Matching critical console and managed file lifecycle evidence.
+- Successful independently observed host process exit.
+- Final guest service state inactive, dead, and successful.
+
+### UDP Transfer Observations
+
+| Probe phase | Sent datagrams | Received datagrams | Sent bytes | Received bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Initial | 4 | 4 | 132 | 492 |
+| Recovered | 1 | 1 | 33 | 123 |
+| Controlled shutdown | 1 | 1 | 33 | 123 |
+
+The managed recovery observation was one second.
+
+These values represent the controlled acceptance workload.
+They are not sustained throughput or recovery latency
+guarantees.
+
+### Automation Execution History
+
+An earlier execution of the same acceptance archive was
+invalidated by premature operator checkpoint confirmation.
+
+The initial UDP flow was cancelled before the required
+idle expiration evidence was established.
+
+The host was subsequently shut down with exit code zero.
+The incomplete acceptance evidence was preserved.
+
+A second run used fresh acceptance directories and the
+same verified archive. All host-authorized synchronization
+checkpoints and final evidence validations passed.
+
+No implementation or configuration correction was required
+between these executions.
+
+### Qualification Boundaries
+
+The final implementation revision passed all six canonical
+local quality gates, hosted CI, and native functional
+acceptance.
+
+Blocked logging and watchdog failure paths were exercised
+by dedicated regression tests. Native acceptance exercised
+successful controlled shutdown, not an intentionally
+forced watchdog process termination.
+
+Earlier performance measurements remain associated with
+their original source revisions. The complete performance
+campaign was not repeated for the final review corrections.
+
+Long-duration resource qualification, complete native
+telemetry overhead comparison, concurrent multi-VM scaling,
+and production workload capacity remain outside this
+qualification.
+
+Integration into the main branch remains a separate
+repository operation.
+
 ## Decision
 
 Pending evaluation.

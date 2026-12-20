@@ -121,11 +121,18 @@ implementation, qualification, or explicit disposition.
 - [x] Validate console and managed file logging on Windows.
 - [x] Validate final metrics, runtime recovery, and shutdown.
 - [x] Record sanitized native acceptance evidence.
-- [ ] Complete hosted CI and pull request review.
+- [x] Complete hosted CI and pull request review.
 - [ ] Establish the qualified observability baseline on main.
 
-The automated native acceptance sequence is qualified
-at revision `dfb23c0`.
+The automated native acceptance sequence was originally
+qualified at revision `dfb23c0`.
+
+Following pull request review corrections, the complete
+native acceptance sequence passed again at revision
+`c42c3ed` on 2026-12-20.
+
+See the [Final Observability Review Requalification](evaluation.md)
+for the final sanitized acceptance record.
 
 See the [Observability Integration Qualification](evaluation.md)
 for the sanitized acceptance record, automation qualification
