@@ -1690,6 +1690,650 @@ readiness.
 Further practical validation and comparison with alternative
 approaches are required before selecting the final architecture.
 
+## Observability Integration Qualification
+
+### Qualification Record
+
+The automated native acceptance sequence completed
+successfully on 2026-12-18.
+
+| Property | Qualified value |
+| --- | --- |
+| Source revision | `dfb23c05ef13d4c371e3085d44db330cb5a781cc` |
+| Source tree | `41b9255ca543227bd7157c57b8b096f847140c8a` |
+| Source state | Clean |
+| Build target | Windows amd64, CGO disabled |
+| Go toolchain | 1.26.12 |
+| Windows environment | Windows 11 Enterprise, build 26200 |
+| PowerShell | 5.1 |
+| Guest environment | NixOS 26.05, x86_64 |
+| Guest kernel | 6.18.64 |
+| Native acceptance | Passed |
+
+The [qualified source revision](https://github.com/DaniDeer/hyperv-connect/commit/dfb23c05ef13d4c371e3085d44db330cb5a781cc)
+was built from a clean committed source tree.
+
+Acceptance archive SHA256:
+
+`1c455e8a30ef15c8f01e8d1901ba4e034a137053284d3ef783aa8d37d3ffebba`
+
+Archive integrity was verified on both operating systems.
+All 25 manifest-protected artifacts passed verification.
+
+### Local Regression Qualification
+
+| Acceptance regression suite | Passed |
+| --- | ---: |
+| Network probes | 22 |
+| Managed recovery | 11 |
+| Guest orchestrator | 46 |
+| Host orchestrator | 64 |
+| Total | 143 |
+
+The infrastructure quality gate passed at the qualified
+revision. The final complete canonical quality gate and
+hosted CI qualification remain separate integration steps.
+
+### Native Acceptance Results
+
+| Acceptance area | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Initial Windows regression | 9 | 0 | 1 |
+| Initial guest connectivity | 10 | 0 | 2 |
+| Managed transport recovery | 3 | 0 | 0 |
+| Recovered guest connectivity | 10 | 0 | 2 |
+| Final Windows acceptance | 13 | 0 | 3 |
+
+The skips matched the defined acceptance profiles.
+Dedicated network probes covered the external TCP checks
+omitted from the guest connectivity reports.
+
+The final Windows report omitted regression suites already
+executed during the initial host preflight.
+
+The native acceptance sequence established:
+
+- Successful host startup and independent exit observation.
+- Managed guest startup and gateway readiness.
+- Local HTTP, UDP echo, and DNS connectivity.
+- Authorized internal enterprise DNS resolution.
+- Authorized external TCP and UDP connectivity.
+- TCP and UDP destination policy rejection.
+- UDP flow expiration and subsequent guest socket reuse.
+- Managed transport interruption and recovery.
+- Recovered guest connectivity and host flow evidence.
+- A fresh active UDP metric snapshot before host shutdown.
+- Controlled host shutdown with an active UDP flow.
+- Structured console and managed file logging.
+- Matching critical evidence across both logging sinks.
+- Final runtime lifecycle and metric validation.
+- Successful independent host exit evidence.
+- Successful managed guest service cleanup.
+
+Both orchestrators reported successful completion.
+
+The independent host exit evidence passed validation,
+including exit code zero and closed console log integrity.
+
+The guest service ended in the inactive and dead states
+with a successful service result.
+
+### UDP and Recovery Observations
+
+| Measurement | Initial probes | Recovered probes |
+| --- | ---: | ---: |
+| Successful TCP connections | 2 | 2 |
+| Sent UDP datagrams | 4 | 1 |
+| Received UDP datagrams | 4 | 1 |
+| Sent UDP bytes | 132 | 33 |
+| Received UDP bytes | 492 | 123 |
+
+The initial UDP probe retained its guest socket across
+the host flow idle timeout and completed another transfer
+after host evidence confirmation.
+
+The managed transport recovery observation was one second.
+This is a functional observation from one acceptance run,
+not a statistically qualified recovery latency measurement.
+
+The authorized upstream UDP DNS probe received the expected
+NXDOMAIN response. It established bidirectional transport,
+not successful public DNS resolution.
+
+### Automation Qualification History
+
+| Revision | Result | Observation |
+| --- | --- | --- |
+| `835c85e` | Passed | Manual native observability acceptance |
+| `009899e` | Failed | Interactive sudo foreground terminal access |
+| `5648262` | Failed | UDP checkpoint input normalization |
+| `dfb23c0` | Passed | Complete automated native acceptance |
+
+The first automated run exposed an interactive sudo
+authorization failure. Foreground terminal access was
+restored and covered by guest orchestration regression tests.
+
+The second automated run confirmed the sudo correction
+but exposed incorrect newline normalization in the UDP
+checkpoint confirmation.
+
+The input normalization defect was reproduced independently
+of the native environment. Regression tests demonstrated
+the expected failures before correction and passed afterward.
+
+The final native run confirmed both corrections without
+changing the production networking components.
+
+An earlier diagnostic run also observed an unexpected
+transport failure that did not recur in the successful
+manual or final automated acceptance runs.
+
+Its underlying cause remains unresolved.
+
+Failed-run evidence remains separate from successful-run
+evidence and must not be overwritten.
+
+### Qualification Boundaries
+
+The successful run establishes functional native acceptance
+for the tested single-VM configuration.
+
+The following remain outside this qualification:
+
+- Representative observability CPU and memory overhead.
+- Logging throughput and sustained resource consumption.
+- Performance distributions and sustained load behavior.
+- Complete enterprise DNS and resolver fallback behavior.
+- Public DNS resolution in the evaluated enterprise environment.
+- Recovery across operating system and VPN changes.
+- Concurrent multi-VM operation.
+- External telemetry exporters and production trace correlation.
+- Final hosted CI, pull request review, and integration.
+- Production readiness and versioned release authorization.
+
+The acceptance results do not establish authorization
+for additional network destinations.
+
+Raw runtime evidence, local configuration profiles,
+enterprise endpoints, and environment-specific identifiers
+remain outside the repository.
+
+This record preserves sanitized qualification results.
+The original native reports and logs remain locally retained.
+
+## Observability Performance Qualification
+
+### Qualification Record
+
+The representative performance qualification was completed
+on 2026-12-18.
+
+| Property | Qualified value |
+| --- | --- |
+| Integrated benchmark revision | `58214bf` |
+| Native performance revision | `8b834396ef89fbbe3848818bbb48da858bf66279` |
+| Native source tree | `efe324ff3b29ce6ccc30a74f7a214d41e797c49f` |
+| Go toolchain | 1.26.12 |
+| Linux benchmark CPU | Intel Xeon Platinum 8370C |
+| Linux logical processors available | 2 |
+| Windows benchmark CPU | Intel Core i7-13850HX |
+| Windows physical cores | 20 |
+| Windows logical processors | 28 |
+| Guest environment | NixOS 26.05, x86_64 |
+| Guest kernel | 6.18.64 |
+| Hosted CI at native performance revision | Passed |
+| Native performance shutdown | Passed |
+
+The checksum-verified native acceptance archive was built
+from a clean source tree.
+
+Archive SHA256:
+
+`2b00f7119fca316d16a02bf400ed9386c6b2b800bb0a635063d4e49e1fb53624`
+
+### Integrated Forwarding Benchmarks
+
+The integrated benchmarks exercise the networking stack,
+virtual Ethernet transport, native loopback endpoints,
+TCP and UDP forwarding, and payload verification.
+
+They do not require a physical network or an external server.
+
+Measurements were repeated five times with a 500 ms benchmark
+duration and GOMAXPROCS values of one and two.
+
+The performance runs did not enable the race detector.
+Separate race-enabled smoke tests passed.
+
+The following values represent median bidirectional
+application payload goodput in decimal MB/s.
+
+| Workload | Linux, CPU 1 | Linux, CPU 2 | Windows, CPU 1 | Windows, CPU 2 |
+| --- | ---: | ---: | ---: | ---: |
+| TCP 64 B | 2.23 | 1.69 | 1.06 | 0.62 |
+| TCP 1 KiB | 31.16 | 24.81 | 17.83 | 10.06 |
+| TCP 16 KiB | 76.29 | 67.16 | 58.62 | 49.51 |
+| TCP 64 KiB | 82.66 | 75.59 | 63.26 | 59.80 |
+| UDP 64 B | 3.98 | 3.36 | 1.82 | 1.12 |
+| UDP 512 B | 30.20 | 21.90 | 15.82 | 8.10 |
+| UDP 1200 B | 62.26 | 48.31 | 30.48 | 13.71 |
+
+Parallel forwarding was measured with one, two, four,
+and eight workers across the configured processor counts.
+
+| Protocol | GOMAXPROCS | Workers | Linux MB/s | Windows MB/s |
+| --- | ---: | ---: | ---: | ---: |
+| TCP | 1 | 1 | 76.47 | 78.48 |
+| TCP | 1 | 2 | 79.35 | 58.45 |
+| TCP | 1 | 4 | 75.73 | 68.50 |
+| TCP | 2 | 2 | 69.53 | 75.03 |
+| TCP | 2 | 4 | 74.30 | 55.27 |
+| TCP | 2 | 8 | 77.38 | 85.02 |
+| UDP | 1 | 1 | 65.48 | 34.97 |
+| UDP | 1 | 2 | 68.67 | 24.54 |
+| UDP | 1 | 4 | 68.30 | 32.83 |
+| UDP | 2 | 2 | 68.48 | 36.36 |
+| UDP | 2 | 4 | 73.56 | 38.74 |
+| UDP | 2 | 8 | 72.75 | 46.32 |
+
+All 150 native Windows forwarding benchmark samples passed.
+
+TCP session benchmarks additionally include connection
+establishment, payload transfer, connection termination,
+and observed resource cleanup.
+
+Session timing showed substantial scheduling variability
+at GOMAXPROCS one. These results must not be interpreted
+as isolated TCP connection establishment latency.
+
+Differences between the Linux and Windows environments
+are not controlled operating system comparisons.
+
+### Observability Component Overhead
+
+The hyperv-connect observability benchmarks compare
+no-op and local telemetry configurations.
+
+The following values are median microseconds per operation
+at GOMAXPROCS one.
+
+| Operation | No-op | Local |
+| --- | ---: | ---: |
+| TCP flow metrics | 2.896 | 4.632 |
+| UDP flow metrics | 2.943 | 4.759 |
+| TCP flow observer | 3.682 | 5.179 |
+| UDP flow observer | 3.756 | 5.772 |
+| TCP rejection | 0.704 | 1.062 |
+| UDP rejection | 0.701 | 1.053 |
+
+The corresponding local telemetry cases introduced no
+additional median allocations per operation.
+
+| Additional operation | Median duration |
+| --- | ---: |
+| Metric snapshot collection | 24.842 microseconds |
+| Metric snapshot emission | 86.983 microseconds |
+| Disabled snapshot emission | 8.796 nanoseconds |
+| Local telemetry lifecycle | 20.880 microseconds |
+
+Snapshot emission includes JSON encoding into a discard
+destination rather than physical file I/O.
+
+These measurements characterize application instrumentation.
+They do not repeat standalone logging library qualification
+or establish total native host telemetry overhead.
+
+### Native Hyper-V Performance
+
+The native measurement used the actual Hyper-V transport,
+an isolated TCP streaming relay, and the internal UDP echo
+service.
+
+Local flow instrumentation and console logging were active.
+Managed file logging and periodic metric output were not
+configured in this isolated legacy test mode.
+
+External UDP forwarding was exercised separately by the
+integrated forwarding benchmarks.
+
+No enterprise network destinations were required.
+
+All 30 native guest workload phases completed successfully.
+
+| Measurement | Result |
+| --- | ---: |
+| Requests | 337756 |
+| Verified responses | 337756 |
+| Timeouts | 0 |
+| Late responses | 0 |
+
+The following throughput and RTT values are medians of
+the individual workload phase results.
+
+Throughput counts successfully echoed application payload
+bytes in both directions. RTT percentiles are medians of
+per-phase percentiles, not pooled request percentiles.
+
+| Workload | Workers | MB/s | P50 ms | P95 ms | P99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TCP 64 B | 1 | 0.225 | 0.521 | 0.790 | 1.256 |
+| TCP 16 KiB | 1 | 38.696 | 0.757 | 1.238 | 3.175 |
+| TCP 16 KiB | 4 | 49.236 | 2.346 | 5.112 | 8.034 |
+| UDP 64 B | 1 | 0.374 | 0.282 | 0.596 | 1.166 |
+| UDP 1200 B | 1 | 7.830 | 0.259 | 0.459 | 0.681 |
+| UDP 1200 B | 4 | 21.798 | 0.390 | 0.673 | 1.263 |
+| Repeated TCP 16 KiB | 4 | 46.823 | 2.506 | 5.273 | 7.088 |
+| Repeated UDP 1200 B | 4 | 17.583 | 0.470 | 0.873 | 2.859 |
+
+Repeated workloads alternated TCP and UDP load phases.
+The active measurement period was approximately 90 seconds.
+
+### Native Host Resource Consumption
+
+The independent Windows process observer collected
+315 resource samples over approximately 319 seconds.
+
+Sampling intervals ranged from approximately 1.00 to
+1.05 seconds.
+
+CPU utilization was derived from cumulative process CPU
+time and elapsed observation time.
+
+Protocol-specific values include only sample intervals
+fully contained within the corresponding guest workload
+phases, assuming synchronized host and guest clocks.
+
+| Operating state | Logical CPU equivalents | Total CPU capacity |
+| --- | ---: | ---: |
+| Initial idle | 0.00 | 0.00% |
+| TCP workload | 2.39 | 8.55% |
+| UDP workload | 0.71 | 2.55% |
+| Combined workload window | 1.56 | 5.58% |
+| Final idle | 0.00 | 0.00% |
+
+Resource measurements describe the host connector process,
+not the complete Windows host or guest virtual machine.
+
+| Resource | Initial idle median | Maximum | Final idle median |
+| --- | ---: | ---: | ---: |
+| Working set, MiB | 67.84 | 85.94 | 82.84 |
+| Private bytes, MiB | 56.07 | 76.18 | 73.08 |
+| Threads | 8 | 28 | 28 |
+| Handles | 168 | 320 | 312 |
+
+Process resources stabilized above the initial idle baseline
+during the final observation window.
+
+No measurable CPU consumption was observed in the sampled
+final idle intervals.
+
+The elevated resource baseline does not establish a resource
+leak or prove that retained resources are intentionally pooled.
+Long-duration resource stability remains unqualified.
+
+The independent process exit code was zero.
+Closed console log hash verification and native lifecycle
+validation passed.
+
+The guest forwarder was stopped after measurement.
+
+### Acceptance Tooling Corrections
+
+The native measurement exposed two test infrastructure
+limitations:
+
+- Local gateway readiness depended on the guest proxy
+  environment.
+- Relative .NET file paths could resolve outside the current
+  PowerShell working directory.
+
+Direct local gateway connectivity was verified.
+
+All 315 resource samples were recovered from the original
+output file without repeating performance measurements.
+
+The readiness procedure now explicitly excludes proxy use
+for the isolated gateway check.
+
+Resource evidence paths are resolved through the PowerShell
+provider before opening the native file stream.
+
+A regression test covers different PowerShell and process
+working directories.
+
+These corrections do not change production networking
+behavior.
+
+### Evidence Integrity
+
+The original native reports remain locally retained.
+
+| Native report | SHA256 |
+| --- | --- |
+| Windows forwarding log | `9c73b4a1a14d1d7db94aae8433d822f26850b3c434c2f8d94ca02021b4b0a46c` |
+| Guest performance JSONL | `f4ee9df7da1065d79aed15f2e7ed92c0ed47db25f00608b05c989cf2ed31c82f` |
+| Host resource JSONL | `0629087fae82bc72e35a6ae8e15e2f5bc91c4c1cebfc4c843c14957df1d4f1d2` |
+
+Only sanitized aggregate results and evidence identities
+belong in the public repository.
+
+### Qualification Boundaries
+
+This qualification establishes a representative performance
+and resource baseline for the evaluated single-VM configuration.
+
+The earlier functional qualification record remains unchanged.
+
+The measurements do not establish:
+
+- Maximum one-way transport throughput.
+- Sustained production workload capacity.
+- Long-term absence of resource leaks.
+- Complete native telemetry on/off resource overhead.
+- Managed file logging throughput under native network load.
+- Worst-case latency or guaranteed recovery time.
+- Concurrent multi-VM scalability.
+- General enterprise application compatibility.
+- Production readiness or release authorization.
+
+The existing architecture can proceed to final integration
+review without performance-driven production changes.
+
+Further optimization should be justified by representative
+developer workloads and explicit performance requirements.
+
+## Security Dependency Requalification
+
+The DHCP dependency was updated before final observability
+integration to remediate GO-2026-6237 (GHSA-jp3c-6v3g-mpxv).
+
+| Property | Qualified value |
+| --- | --- |
+| Source revision | `8080470354690be571ac7f6f7e2fc1612cfbd5f8` |
+| Previous DHCP version | `v0.0.0-20240710054256-ddd8a41251c9` |
+| Corrected DHCP version | `v0.0.0-20260719225207-c76316d4aa82` |
+| Dependency integrity | Passed |
+| Canonical local quality gates | All six passed |
+
+The affected DHCP client package was absent from the Windows
+host package dependency graph before the update.
+
+The host uses DHCP server functionality through the existing
+gvisor-tap-vsock integration.
+
+The dependency update changed only go.mod and go.sum.
+No additional module versions or production source files
+were changed.
+
+See the [Go vulnerability advisory](https://pkg.go.dev/vuln/GO-2026-6237)
+for the affected package and corrected version.
+
+### Native Security Regression
+
+The checksum-verified acceptance archive contained the
+corrected dependency version.
+
+Archive SHA256:
+
+`8d2baccdbf9cb92caa083c5e0588553df6792c0380f504f84e4fd3b95cf0aafa`
+
+Native regression completed successfully on 2026-12-18.
+
+| Acceptance area | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Windows regression | 9 | 0 | 1 |
+| Guest network regression | 7 | 0 | 3 |
+| Local UDP echo | 1 | 0 | 0 |
+
+The targeted native regression confirmed:
+
+- Successful DHCP address assignment.
+- DHCP-provided default routing.
+- Local HTTP gateway connectivity.
+- Local DNS over UDP and TCP.
+- Default guest system resolver operation.
+- Bidirectional UDP echo payload verification.
+- Controlled host shutdown.
+- Independent exit code zero and closed log integrity.
+- Valid console and managed file runtime lifecycle evidence.
+- Successful guest forwarder service shutdown.
+
+The previously qualified guest network test script was
+unchanged between the functional acceptance revision and
+the security requalification revision.
+
+External network probes, transport recovery, and performance
+benchmarks were not repeated during this targeted regression.
+
+Earlier functional and performance results remain associated
+with their original qualified source revisions.
+
+Final hosted CI and pull request review remain separate
+integration acceptance requirements.
+
+## Final Observability Review Requalification
+
+The complete observability integration was requalified
+on 2026-12-20 after implementation of the pull request
+review corrections.
+
+### Qualification Record
+
+| Property | Qualified value |
+| --- | --- |
+| Source revision | `c42c3edc0faf447943ab0bbb5146a286b60b7885` |
+| Source tree state | Clean |
+| Target | Windows amd64 |
+| Go toolchain | Go 1.26.12 |
+| Canonical local quality gates | All six passed |
+| Local qualification duration | 475 seconds |
+| Hosted CI | Passed |
+| Review threads | 15 resolved, 0 remaining |
+
+Hosted CI evidence:
+
+- [Final implementation CI run](https://github.com/DaniDeer/hyperv-connect/actions/runs/50649950179)
+- [Observability integration pull request](https://github.com/DaniDeer/hyperv-connect/pull/6)
+
+Acceptance archive SHA256:
+
+`56f0efaf91f6a76dc5fad11840e3881bc571380a21bc3df39a48acc6fdca77cd`
+
+### Native Acceptance Environment
+
+- Windows 11 Enterprise, build 26200, amd64.
+- Windows PowerShell 5.1.26100.10248.
+- Native Hyper-V host and managed NixOS guest.
+- NixOS 26.05, Linux kernel 6.18.64, x86_64.
+- Existing authorized host and guest acceptance profiles.
+- Automated host and managed guest orchestration.
+
+### Final Native Acceptance Results
+
+| Acceptance area | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Windows regression | 9 | 0 | 1 |
+| Final structured host evidence | 13 | 0 | 3 |
+| Initial guest connectivity | 10 | 0 | 2 |
+| Managed transport recovery | 3 | 0 | 0 |
+| Recovered guest connectivity | 10 | 0 | 2 |
+| Total | 45 | 0 | 8 |
+
+The explicit skips match the acceptance contract.
+
+Native Windows regression suites were executed before
+runtime acceptance. External TCP authorization and policy
+checks were exercised through the dedicated network probes.
+
+The successful orchestration additionally confirmed:
+
+- Complete initial TCP and UDP policy evidence.
+- Bidirectional UDP transfer and observed idle expiration.
+- UDP transfer after expiration using the same guest socket.
+- Managed transport interruption and recovery.
+- Successful recovered TCP and UDP forwarding.
+- A fresh inactive UDP baseline before shutdown authorization.
+- Correlation of the guest shutdown receipt with host metrics
+  and the cancelled UDP flow in both logging sinks.
+- Matching critical console and managed file lifecycle evidence.
+- Successful independently observed host process exit.
+- Final guest service state inactive, dead, and successful.
+
+### UDP Transfer Observations
+
+| Probe phase | Sent datagrams | Received datagrams | Sent bytes | Received bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Initial | 4 | 4 | 132 | 492 |
+| Recovered | 1 | 1 | 33 | 123 |
+| Controlled shutdown | 1 | 1 | 33 | 123 |
+
+The managed recovery observation was one second.
+
+These values represent the controlled acceptance workload.
+They are not sustained throughput or recovery latency
+guarantees.
+
+### Automation Execution History
+
+An earlier execution of the same acceptance archive was
+invalidated by premature operator checkpoint confirmation.
+
+The initial UDP flow was cancelled before the required
+idle expiration evidence was established.
+
+The host was subsequently shut down with exit code zero.
+The incomplete acceptance evidence was preserved.
+
+A second run used fresh acceptance directories and the
+same verified archive. All host-authorized synchronization
+checkpoints and final evidence validations passed.
+
+No implementation or configuration correction was required
+between these executions.
+
+### Qualification Boundaries
+
+The final implementation revision passed all six canonical
+local quality gates, hosted CI, and native functional
+acceptance.
+
+Blocked logging and watchdog failure paths were exercised
+by dedicated regression tests. Native acceptance exercised
+successful controlled shutdown, not an intentionally
+forced watchdog process termination.
+
+Earlier performance measurements remain associated with
+their original source revisions. The complete performance
+campaign was not repeated for the final review corrections.
+
+Long-duration resource qualification, complete native
+telemetry overhead comparison, concurrent multi-VM scaling,
+and production workload capacity remain outside this
+qualification.
+
+Integration into the main branch remains a separate
+repository operation.
+
 ## Decision
 
 Pending evaluation.

@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -217,16 +218,32 @@ func TestRuntimeFinalSnapshotFailureStillCleansUp(t *testing.T) {
 
 	err = r.shutdownObservability()
 
-	if err == nil {
-		t.Fatal("invalid final snapshot was accepted")
+	if err != nil {
+		t.Fatalf("snapshot failure prevented cleanup: %v", err)
 	}
 
-	if bytes.Contains([]byte(err.Error()), []byte(marker)) {
-		t.Fatal("shutdown error disclosed diagnostic input")
+	raw := bytes.TrimSpace(sink.snapshot())
+
+	if bytes.Contains(raw, []byte(marker)) {
+		t.Fatal("shutdown diagnostics disclosed sensitive input")
 	}
 
-	if len(sink.snapshot()) != 0 {
-		t.Fatal("invalid final snapshot produced output")
+	var record struct {
+		Level     string `json:"level"`
+		Message   string `json:"msg"`
+		Component string `json:"component"`
+		Trigger   string `json:"trigger"`
+	}
+
+	if err := json.Unmarshal(raw, &record); err != nil {
+		t.Fatalf("expected one structured failure event: %v", err)
+	}
+
+	if record.Level != "ERROR" ||
+		record.Message != "metrics.collection.failed" ||
+		record.Component != "observability" ||
+		record.Trigger != "shutdown" {
+		t.Fatalf("unexpected collection failure evidence: %+v", record)
 	}
 
 	if r.telemetry != nil ||

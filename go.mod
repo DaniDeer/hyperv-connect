@@ -3,10 +3,13 @@ module github.com/DaniDeer/hyperv-connect
 go 1.26.12
 
 require (
+	github.com/DaniDeer/go-logx v0.1.0
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/containers/gvisor-tap-vsock v0.9.1
-	github.com/insomniacslk/dhcp v0.0.0-20240710054256-ddd8a41251c9
+	github.com/go-logr/logr v1.4.4
+	github.com/insomniacslk/dhcp v0.0.0-20260719225207-c76316d4aa82
 	github.com/miekg/dns v1.1.73
+	github.com/sirupsen/logrus v1.10.2
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/metric v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
@@ -18,14 +21,13 @@ require (
 )
 
 require (
+	github.com/DaniDeer/go-filesink v0.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/btree v1.1.2 // indirect
 	github.com/google/gopacket v1.1.19 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.14 // indirect
-	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/u-root/uio v0.0.0-20240224005618-d2acac8f3701 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect

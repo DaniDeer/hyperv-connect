@@ -52,7 +52,7 @@ remains preserved in Git history.
 Incomplete research tasks remain subject to subsequent
 implementation, qualification, or explicit disposition.
 
-## Active Milestone: Project Transition
+## Completed Milestone: Project Transition
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
@@ -61,8 +61,8 @@ implementation, qualification, or explicit disposition.
 | PT-03 | Build and quality gate infrastructure | Qualified |
 | PT-04 | Project documentation | Completed |
 | PT-05 | Native Windows and Hyper-V acceptance | Completed |
-| PT-06 | Pull request review and hosted CI | In progress |
-| PT-07 | Establish qualified baseline on main | Pending |
+| PT-06 | Pull request review and hosted CI | Completed |
+| PT-07 | Establish qualified baseline on main | Completed |
 
 ### Project Transition Acceptance
 
@@ -81,29 +81,87 @@ implementation, qualification, or explicit disposition.
 - [x] Validate runtime shutdown and recovery.
 - [x] Record sanitized acceptance evidence.
 - [x] Complete hosted CI qualification.
-- [ ] Complete pull request review.
-- [ ] Establish the qualified baseline on main.
+- [x] Complete owner review and automated review disposition.
+- [x] Establish the qualified baseline on main.
 
 ## Subsequent Development Milestones
 
 ### Observability Integration
 
-- [ ] Integrate the released go-logx logging library.
-- [ ] Establish a shared host logging configuration.
-- [ ] Establish host, VM, and runtime identity contracts.
-- [ ] Migrate remaining runtime diagnostic logging.
-- [ ] Distinguish expected lifecycle events from failures.
-- [ ] Qualify logger ownership and resource cleanup.
-- [ ] Qualify file logging and delivery diagnostics.
-- [ ] Preserve bounded audit and metric attributes.
-- [ ] Define optional trace correlation and export boundaries.
-- [ ] Validate observability overhead and security properties.
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| OBS-01 | Architecture decision and logging configuration | Completed |
+| OBS-02 | Shared logging and resource lifecycle | Locally qualified |
+| OBS-03 | Structured application logging | Locally qualified |
+| OBS-04 | Dependency adapters and diagnostic privacy | Locally qualified |
+| OBS-05 | Documentation and acceptance infrastructure | Completed |
+| OBS-06 | Native Windows, Hyper-V, and performance acceptance | Completed |
+| OBS-07 | Pull request review and final integration | In progress |
+
+#### Implementation and Qualification
+
+- [x] Integrate the released go-logx logging library.
+- [x] Establish a shared host logging configuration.
+- [x] Establish host, VM, and runtime identity contracts.
+- [x] Migrate first-party runtime diagnostic logging.
+- [x] Distinguish expected lifecycle events from failures.
+- [x] Qualify logger ownership and resource cleanup locally.
+- [x] Qualify file logging and delivery diagnostics locally.
+- [x] Establish controlled dependency diagnostic adapters.
+- [x] Establish controlled CLI bootstrap diagnostics.
+- [x] Preserve bounded audit and metric attributes.
+- [x] Define trace correlation and export boundaries.
+- [x] Document the implemented observability architecture.
+- [x] Update native structured JSON acceptance tooling.
+- [x] Qualify representative performance and resource consumption.
+- [x] Measure application observability component overhead.
+- [x] Complete all canonical local quality gates.
+- [x] Complete native Windows regression qualification.
+- [x] Complete native Hyper-V connectivity regression.
+- [x] Validate console and managed file logging on Windows.
+- [x] Validate final metrics, runtime recovery, and shutdown.
+- [x] Record sanitized native acceptance evidence.
+- [x] Complete hosted CI and pull request review.
+- [ ] Establish the qualified observability baseline on main.
+
+The automated native acceptance sequence was originally
+qualified at revision `dfb23c0`.
+
+Following pull request review corrections, the complete
+native acceptance sequence passed again at revision
+`c42c3ed` on 2026-12-20.
+
+See the [Final Observability Review Requalification](evaluation.md)
+for the final sanitized acceptance record.
+
+See the [Observability Integration Qualification](evaluation.md)
+for the sanitized acceptance record, automation qualification
+history, and remaining limitations.
+
+Native performance qualification is recorded at revision
+`8b83439`.
+
+See the [Observability Performance Qualification](evaluation.md)
+for the measured throughput, latency, instrumentation overhead,
+host resource consumption, and qualification limitations.
+
+OBS-07 covers the final canonical local quality gates,
+hosted CI, security review, pull request review, and integration.
+
+Long-duration resource qualification and complete native
+telemetry overhead comparison remain future evaluation tasks.
 
 The application owns logging and telemetry configuration.
 
 The implementation must not expose credentials, packet
 payloads, or sensitive enterprise configuration through
 operational diagnostics.
+
+External telemetry exporters and production trace
+correlation remain separate development decisions.
+
+Concurrent multi-VM scaling remains outside the current
+milestone.
 
 ### Enterprise DNS Integration
 

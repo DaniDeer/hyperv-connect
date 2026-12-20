@@ -22,6 +22,7 @@ const (
 // TelemetryConfig defines declarative telemetry settings.
 type TelemetryConfig struct {
 	Metrics MetricsConfig `yaml:"metrics"`
+	Logging LoggingConfig `yaml:"logging"`
 }
 
 // MetricsConfig controls local metric snapshot output.
@@ -33,11 +34,13 @@ type MetricsConfig struct {
 
 // TelemetrySettings contains validated runtime settings.
 //
-// Its zero value disables diagnostic output.
+// Its zero value disables metric snapshot output and
+// enables INFO-level console logging.
 type TelemetrySettings struct {
 	output     MetricOutput
 	interval   time.Duration
 	onShutdown bool
+	logging    LoggingSettings
 }
 
 func (s TelemetrySettings) Output() MetricOutput {
@@ -54,6 +57,11 @@ func (s TelemetrySettings) Interval() time.Duration {
 
 func (s TelemetrySettings) OnShutdown() bool {
 	return s.onShutdown
+}
+
+// Logging returns the validated host logging settings.
+func (s TelemetrySettings) Logging() LoggingSettings {
+	return s.logging
 }
 
 // Compile validates telemetry configuration without starting
@@ -116,9 +124,24 @@ func (c TelemetryConfig) Compile() (TelemetrySettings, error) {
 		}
 	}
 
+	logging, err := c.Logging.Compile()
+	if err != nil {
+		return TelemetrySettings{}, fmt.Errorf(
+			"logging configuration: %w",
+			err,
+		)
+	}
+
+	if output == MetricOutputLocal && !logging.allowsInfo() {
+		return TelemetrySettings{}, fmt.Errorf(
+			"local metric output requires an INFO-enabled logging sink",
+		)
+	}
+
 	return TelemetrySettings{
 		output:     output,
 		interval:   interval,
 		onShutdown: c.Metrics.OnShutdown,
+		logging:    logging,
 	}, nil
 }

@@ -1,0 +1,359 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+export LC_ALL=C
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+service="hyperv-connect.service"
+service_owned=0
+
+die() {
+    printf '[FAIL] %s\n' "$*" >&2
+    exit 1
+}
+
+section() {
+    printf '\n=== %s ===\n' "$1"
+}
+
+authorize_service_control() {
+    # Interactive sudo must retain foreground terminal access.
+    timeout --foreground --kill-after=5s 120s sudo -v
+}
+
+service_control() {
+    timeout --kill-after=5s 30s sudo -n systemctl "$1" "$service"
+}
+
+guest_service_stopped() {
+    local state
+
+    state="$(timeout --kill-after=5s 10s systemctl show "$service" \
+        -p LoadState \
+        -p ActiveState \
+        -p SubState \
+        -p Result)" || return 1
+
+    grep -Fxq 'LoadState=loaded' <<<"$state" &&
+        grep -Fxq 'ActiveState=inactive' <<<"$state" &&
+        grep -Fxq 'SubState=dead' <<<"$state" &&
+        grep -Fxq 'Result=success' <<<"$state"
+}
+
+# Invoked indirectly by the EXIT trap.
+# shellcheck disable=SC2329
+cleanup() {
+    local status=$?
+
+    if ((service_owned == 1)); then
+        if ! service_control stop || ! guest_service_stopped; then
+            printf '[FAIL] Guest service cleanup failed\n' >&2
+            status=1
+        fi
+    fi
+
+    exit "$status"
+}
+
+confirm() {
+    local response
+
+    printf '\n%s\n' "$1"
+    printf 'Enter YES to continue: '
+
+    if ! read -r -t 300 response; then
+        die "Synchronization timeout or input unavailable"
+    fi
+
+    [[ "$response" == "YES" ]] ||
+        die "Synchronization not confirmed"
+}
+
+wait_for_gateway() {
+    local deadline=$((SECONDS + 120))
+    local response
+
+    while ((SECONDS < deadline)); do
+        if systemctl is-active --quiet "$service" &&
+            response="$(curl \
+                --noproxy '*' \
+                --fail \
+                --silent \
+                --connect-timeout 1 \
+                --max-time 2 \
+                "http://${GATEWAY_IP}:8080/")" &&
+            [[ "$response" == "PASS: native TCP networking" ]]; then
+
+            printf '[PASS] Gateway connectivity ready\n'
+            return 0
+        fi
+
+        sleep 1
+    done
+
+    die "Gateway readiness timeout"
+}
+
+invoke_network_probes() {
+    local phase="$1"
+    shift
+
+    python3 -B "$ROOT/network-probes.py" "$phase" \
+        --source "${GUEST_ADDRESS%/*}" \
+        --tcp-allowed "$TCP_ALLOWED_1" \
+        --tcp-allowed "$TCP_ALLOWED_2" \
+        --tcp-denied "$TCP_DENIED" \
+        --udp-echo "$UDP_ECHO" \
+        --udp-allowed "$UDP_ALLOWED" \
+        --udp-denied "$UDP_DENIED" \
+        --dns-rcode "$DNS_RCODE" "$@"
+}
+
+network_probes() {
+    local phase="$1"
+
+    PYTHONUNBUFFERED=1 invoke_network_probes "$phase" 2>&1 |
+        tee "$report_dir/network-${phase}.log"
+}
+
+validate_guest_report() {
+    local report="$1"
+
+    if ! diff -q -- "$report" - >/dev/null <<'EXPECTED_GUEST_REPORT'; then
+TAP version 13
+ok 1 - Guest interface exists
+ok 2 - Expected guest IPv4 address
+ok 3 - Default route through gateway
+ok 4 - Local HTTP service
+ok 5 - Local DNS over UDP
+ok 6 - Local DNS over TCP
+ok 7 - Default system resolver
+ok 8 - Host DNS over UDP
+ok 9 - Host DNS over TCP
+ok 10 - Host DNS through system resolver
+ok 11 - External TCP: no authorized endpoint configured # SKIP
+ok 12 - Negative TCP policy: no test endpoint configured # SKIP
+1..12
+EXPECTED_GUEST_REPORT
+        die "Invalid or incomplete guest acceptance evidence"
+    fi
+
+    printf '[PASS] Guest TAP evidence validated\n'
+}
+
+validate_recovery_report() {
+    python3 -B - "$1" <<'PYTHON'
+import re
+import sys
+from pathlib import Path
+
+lines = Path(sys.argv[1]).read_text().splitlines()
+
+expected = [
+    "TAP version 13",
+    "1..3",
+    "ok 1 - Initial gateway connectivity",
+    "ok 2 - Transport interruption",
+    "ok 3 - Gateway recovery",
+]
+
+if (
+    len(lines) != 6
+    or lines[:5] != expected
+    or not re.fullmatch(
+        r"# Recovery observation: [0-9]+ seconds", lines[5]
+    )
+):
+    sys.exit("[FAIL] Invalid recovery acceptance evidence")
+
+print("[PASS] Recovery TAP evidence validated")
+PYTHON
+}
+
+validate_guest_profile() {
+    python3 -B - <<'PYTHON'
+import ipaddress
+import os
+import re
+import sys
+
+try:
+    interface = os.environ["GUEST_INTERFACE"]
+
+    if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}", interface):
+        raise ValueError("Invalid guest interface name")
+
+    guest = ipaddress.IPv4Interface(os.environ["GUEST_ADDRESS"])
+
+    if str(guest) != os.environ["GUEST_ADDRESS"]:
+        raise ValueError("Guest address must use canonical IPv4 CIDR notation")
+    gateway = ipaddress.IPv4Address(os.environ["GATEWAY_IP"])
+    expected = ipaddress.IPv4Address(os.environ["EXPECTED_IPV4"])
+
+    if gateway not in guest.network or gateway == guest.ip:
+        raise ValueError("Invalid gateway for guest network")
+
+    for address in (guest.ip, gateway, expected):
+        if address.is_unspecified or address.is_multicast:
+            raise ValueError("Invalid acceptance IPv4 address")
+
+    for key in ("GATEWAY_NAME", "TEST_FQDN"):
+        name = os.environ[key].rstrip(".")
+
+        if len(name) > 253 or not all(
+            re.fullmatch(
+                r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?",
+                label,
+            )
+            for label in name.split(".")
+        ):
+            raise ValueError("Invalid acceptance DNS name")
+
+except (KeyError, ValueError) as error:
+    sys.exit(f"[FAIL] Invalid guest profile: {error}")
+
+print("[PASS] Guest profile validated")
+PYTHON
+}
+
+run_guest_checks() {
+    local report="$1"
+
+    ACCEPTANCE_REPORT="$report" bash "$ROOT/guest.sh"
+    validate_guest_report "$report"
+}
+
+run_acceptance() {
+    section "Initial guest startup"
+
+    service_owned=1
+    service_control start
+    wait_for_gateway
+
+    section "Guest connectivity"
+
+    run_guest_checks "$report_dir/guest.tap"
+
+    section "Initial network probes"
+
+    network_probes initial
+
+    section "Managed transport recovery"
+
+    authorize_service_control
+
+    RECOVERY_MANAGED=1 \
+        RECOVERY_TIMEOUT=120 \
+        ACCEPTANCE_REPORT="$report_dir/recovery.tap" \
+        bash "$ROOT/recovery.sh"
+
+    validate_recovery_report "$report_dir/recovery.tap"
+
+    section "Recovered guest connectivity"
+
+    run_guest_checks "$report_dir/guest-recovered.tap"
+
+    network_probes recovered
+
+    confirm "Confirm recovered host flow evidence and shutdown probe authorization."
+
+    section "Host shutdown preparation"
+
+    network_probes shutdown
+
+    confirm "Confirm active UDP evidence and completed graceful host shutdown."
+
+    section "Guest shutdown"
+
+    authorize_service_control
+    service_control stop
+    guest_service_stopped || die "Guest service did not stop cleanly"
+    service_owned=0
+    printf '[PASS] Guest service inactive, dead and successful\n'
+
+    printf '\nPASS: Guest acceptance sequence completed.\n'
+    printf 'Evidence directory: %s\n' "$report_dir"
+}
+
+main() {
+    section "Preflight"
+
+    if (($# != 2)); then
+        printf 'Usage: %s PROFILE REPORT_DIRECTORY\n' "$0" >&2
+        exit 2
+    fi
+
+    profile="$1"
+    report_dir="$2"
+
+    [[ -f "$profile" && -r "$profile" ]] ||
+        die "Acceptance profile unavailable"
+
+    [[ -t 0 ]] ||
+        die "Interactive synchronization requires a terminal"
+
+    for command in bash python3 ip curl host grep awk \
+        systemctl sudo timeout tee mkdir diff; do
+
+        command -v "$command" >/dev/null ||
+            die "Missing command: $command"
+    done
+
+    if [[ "$profile" != */* ]]; then
+        profile="./$profile"
+    fi
+
+    # The local profile is trusted shell configuration.
+    # shellcheck disable=SC1090
+    source "$profile"
+
+    : "${GUEST_INTERFACE:?Missing guest interface}"
+    : "${GUEST_ADDRESS:?Missing guest address}"
+    : "${GATEWAY_IP:?Missing gateway address}"
+    : "${GATEWAY_NAME:?Missing gateway name}"
+    : "${TEST_FQDN:?Missing host DNS test name}"
+    : "${EXPECTED_IPV4:?Missing expected host DNS address}"
+    : "${TCP_ALLOWED_1:?Missing first authorized TCP endpoint}"
+    : "${TCP_ALLOWED_2:?Missing second authorized TCP endpoint}"
+    : "${TCP_DENIED:?Missing denied TCP endpoint}"
+    : "${UDP_ECHO:?Missing UDP echo endpoint}"
+    : "${UDP_ALLOWED:?Missing authorized UDP endpoint}"
+    : "${UDP_DENIED:?Missing denied UDP endpoint}"
+
+    DNS_RCODE="${DNS_RCODE:-3}"
+
+    export GUEST_INTERFACE GUEST_ADDRESS GATEWAY_IP GATEWAY_NAME
+    export TEST_FQDN EXPECTED_IPV4
+
+    unset TEST_ALLOWED_URL TEST_DENIED_URL
+
+    for script in guest.sh recovery.sh network-probes.py; do
+        [[ -r "$ROOT/$script" ]] ||
+            die "Missing acceptance component: $script"
+    done
+
+    [[ ! -e "$report_dir" ]] ||
+        die "Report directory already exists"
+
+    if ! guest_service_stopped; then
+        die "Guest service must be loaded, inactive and clean before acceptance"
+    fi
+
+    validate_guest_profile
+    invoke_network_probes initial --validate-only
+
+    authorize_service_control
+
+    mkdir -m 700 -- "$report_dir"
+
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    run_acceptance
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

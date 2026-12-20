@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"sync"
@@ -373,6 +374,7 @@ func TestGatewayRuntimeInitialization(t *testing.T) {
 		ForwardingExternalTest,
 		provider,
 		config.TelemetrySettings{},
+		slog.New(slog.DiscardHandler),
 	)
 
 	left, right := net.Pipe()

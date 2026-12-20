@@ -205,7 +205,7 @@ func registerTCPHandler(
 
 				attrs := []slog.Attr{
 					slog.String("outcome", outcome.String()),
-					slog.String("mode", string(mode)),
+					slog.String("mode", mode.String()),
 				}
 
 				attrs = append(

@@ -45,3 +45,5 @@ Thumbs.db
 
 # Retained local research workspace
 /experiments/controlled-connectivity/
+/*.jsonl
+/*.exit.json

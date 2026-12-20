@@ -38,8 +38,11 @@ component updates.
 - Validated or reproducibly built guest forwarder.
 - Configured VM identity and network policy.
 - Appropriate authorized test endpoints.
-- Bash, curl, host, ip, awk, and grep on the guest.
-- Windows PowerShell or PowerShell on the host.
+- Bash, Python 3, curl, host, ip, awk, grep, and coreutils
+  on the guest.
+- Windows PowerShell 5.1 for automated native host acceptance.
+- A configured managed guest service for automated acceptance.
+- Authorized sudo access for guest service lifecycle operations.
 
 The acceptance scripts do not configure firewall rules,
 VPN settings, TAP interfaces, or organizational proxies.
@@ -55,13 +58,408 @@ See the [Project README](../../README.md).
 | `hyperv-connect-host.exe` | Windows host runtime |
 | `hyperv-connect-host.test.exe` | Windows host configuration tests |
 | `hyperv-connect-gateway.test.exe` | Windows gateway integration tests |
+| `hyperv-connect-dependencylog.test.exe` | Windows dependency diagnostic tests |
+| `evidence.ps1` | Structured host evidence validation |
+| `evidence-test.ps1` | Synthetic evidence regression tests |
+| `exit-evidence.ps1` | Process observation and exit report generation |
+| `exit-evidence-test.ps1` | Native process exit evidence regression |
+| `watch-host-exit.ps1` | Independent host process observer |
 | `start-host.ps1` | Controlled host startup |
 | `start-guest.sh` | Manual guest startup |
 | `host.ps1` | Host acceptance and runtime evidence |
 | `guest.sh` | Guest connectivity acceptance |
 | `recovery.sh` | Transport interruption and recovery |
+| `run-host.ps1` | Automated native host acceptance |
+| `run-host-test.ps1` | Host orchestration regression tests |
+| `run-guest.sh` | Automated managed guest acceptance |
+| `run-guest-test.py` | Guest orchestration regression tests |
+| `network-probes.py` | Native TCP and UDP acceptance probes |
+| `network-probes-test.py` | Network probe regression tests |
+| `recovery-test.py` | Managed recovery regression tests |
+| `guest-profile.example.env` | Guest acceptance profile template |
+| `host-telemetry.example.yaml` | Host telemetry configuration fragment |
+| `README.md` | Acceptance runbook |
 | `build-info.txt` | Build and dependency metadata |
 | `SHA256SUMS` | Artifact integrity manifest |
+
+## Automated Native Acceptance
+
+The automated procedure is the preferred entry point for
+repeated native observability acceptance.
+
+It coordinates the existing host and guest acceptance
+components without introducing a separate management
+service or additional network listeners.
+
+The procedure requires a managed NixOS guest with an
+existing hyperv-connect.service configuration.
+
+The manual procedures below remain available for
+diagnosis, compatibility testing, and reference.
+
+### Prepare the Acceptance Package
+
+Execute the canonical quality gates from the repository
+root before building the acceptance package.
+
+```sh
+nix develop --no-update-lock-file --command ./scripts/verify-all.sh
+
+nix develop --no-update-lock-file --command ./scripts/build-acceptance.sh
+```
+
+The source tree must be clean and committed.
+
+Record the full source revision and archive SHA256.
+
+Transfer the archive to the Windows host and the guest
+using an approved transfer mechanism.
+
+Use a fresh dedicated acceptance directory for every run.
+
+Verify the archive SHA256 against the recorded value
+before extraction. Verify the extracted artifacts against
+SHA256SUMS before execution.
+
+On the Linux guest, verify the extracted package using:
+
+```sh
+sha256sum -c SHA256SUMS
+```
+
+The Windows host orchestrator verifies the required
+artifacts and source revision during preflight.
+
+The expected source revision must be obtained from the
+qualified source tree, not solely from the archive itself.
+
+### Prepare Local Profiles
+
+On Windows, copy the existing authorized host
+configuration into the acceptance directory as
+config.local.yaml.
+
+Merge the telemetry configuration from
+host-telemetry.example.yaml into the local configuration.
+
+Preserve the existing VM identity, connections, network
+configuration, and explicit forwarding policies.
+
+The managed file log must be host-managed.jsonl.
+
+The telemetry fragment is not a standalone host
+configuration.
+
+On the guest, prepare a local acceptance profile:
+
+```sh
+cp guest-profile.example.env guest-profile.local.env
+chmod 600 guest-profile.local.env
+```
+
+Replace all environment-specific example values with
+the actual authorized acceptance parameters.
+
+The example documentation addresses are placeholders
+and must not be used as real acceptance destinations.
+
+The profile is trusted Bash configuration and is sourced
+by the guest orchestrator. Review it before execution.
+
+Use canonical IPv4 CIDR notation for GUEST_ADDRESS.
+The interface name must satisfy the managed guest
+interface naming contract.
+
+Keep the local profiles outside version control.
+
+Before running acceptance, perform the native host
+reference checks described under External Forwarding
+Acceptance.
+
+Verify that the authorized destinations are reachable
+from the Windows host and that negative policy tests
+use appropriate reference destinations.
+
+Do not change organizational network policies, firewall
+rules, VPN settings, or proxy configuration to make
+acceptance pass.
+
+### Start the Windows Host Orchestrator
+
+Open Windows PowerShell 5.1 in the extracted acceptance
+directory.
+
+Replace FULL_SOURCE_REVISION with the recorded full
+40-character Git revision.
+
+```powershell
+.\run-host.ps1 `
+    -ConfigPath "config.local.yaml" `
+    -ExpectedRevision "FULL_SOURCE_REVISION" `
+    -HostLog "host-acceptance.log" `
+    -HostFileLog "host-managed.jsonl"
+```
+
+The host orchestrator performs package integrity checks,
+source revision verification, native regression tests,
+host startup, and independent process observation.
+
+It starts the host launcher and exit observer in
+separate PowerShell processes.
+
+Wait until the orchestrator reports that the guest
+acceptance orchestrator may be started.
+
+Do not start a second host runtime or exit observer.
+
+### Start the Managed Guest Orchestrator
+
+Open a terminal in the extracted acceptance directory
+on the NixOS guest.
+
+The managed hyperv-connect.service must be loaded,
+inactive, dead, and have a successful service result
+before starting acceptance.
+
+An active, transitional, missing, or failed service
+does not satisfy the acceptance preflight.
+
+The orchestrator owns the service lifecycle for the
+duration of the acceptance run.
+
+```sh
+bash ./run-guest.sh \
+    ./guest-profile.local.env \
+    ./native-acceptance
+```
+
+The report directory must not already exist.
+
+The guest orchestrator validates its profile, requests
+sudo authorization, starts the managed service, and
+waits for gateway connectivity.
+
+It performs the initial network checks, UDP idle
+recovery, managed transport recovery, recovered
+network checks, and shutdown preparation.
+
+Do not start a separate guest forwarder or manually
+restart the managed service during the procedure.
+
+### Synchronization Checkpoints
+
+The original automated sequence was successfully qualified
+on 2026-12-18 at revision `dfb23c0`.
+
+The strengthened validation and synchronization sequence
+was successfully requalified on 2026-12-20 at revision
+`c42c3ed`.
+
+Both host and guest orchestration completed successfully,
+including correlated UDP shutdown evidence in both
+structured logging sinks.
+
+Enter YES only after the corresponding host confirmation.
+A guest prompt alone does not establish host readiness.
+
+The UDP idle timeout is observed through host evidence,
+not through a fixed operator delay.
+
+The host and guest orchestrators use explicit operator
+confirmation to coordinate acceptance phases.
+
+| Checkpoint | Operator action |
+| --- | --- |
+| Host startup | Start the guest when the host reports readiness |
+| Initial flow evidence | Enter YES in the guest after host confirmation |
+| Recovered flow evidence and inactive UDP baseline | Enter YES in the guest after host authorization |
+| Guest shutdown receipt | Paste the complete SHUTDOWN-READY line into the host orchestrator |
+| Correlated active shutdown flow | Press Ctrl+C in the host launcher window |
+| Final host evidence | Enter YES in the guest after final host PASS |
+
+The initial UDP checkpoint keeps the same guest UDP
+socket open while the host observes the idle timeout.
+
+After confirmation, the guest sends another request
+through that socket before transport recovery.
+
+The recovered flow checkpoint waits for completed
+recovered UDP evidence and a fresh metric snapshot
+with zero active UDP flows before authorizing a new
+shutdown probe.
+
+The guest performs one bidirectional UDP DNS transfer
+and reports a shutdown receipt in the following format:
+
+```text
+SHUTDOWN-READY 1 1 33 123
+```
+
+The four values represent sent datagrams, received
+datagrams, sent bytes, and received bytes.
+
+The byte counts are measured transfer values.
+The example is illustrative; do not enter it manually.
+
+Copy the actual complete receipt line from the guest
+terminal into the waiting Windows host orchestrator
+and press Enter promptly.
+
+The host orchestrator requires exactly one new UDP
+forwarding request and exactly one active UDP flow
+relative to the captured baseline.
+
+Request host shutdown promptly when the orchestrator
+reports correlated active UDP shutdown flow readiness,
+before the configured UDP idle timeout expires.
+
+After shutdown, both structured logging sinks must
+contain the matching cancelled UDP flow, the transfer
+counts from the guest receipt, zero active UDP flows,
+and no additional UDP requests during the controlled
+shutdown observation window.
+
+This correlation applies to the isolated acceptance
+workload. It does not establish a general-purpose
+per-flow identity mechanism.
+
+Press Ctrl+C only in the host launcher window.
+
+Do not interrupt the host orchestrator or the
+independent exit observer.
+
+The final guest confirmation must only be entered
+after the host orchestrator reports successful
+completion of final structured evidence validation.
+
+### Successful Completion
+
+Both orchestrators must report successful completion.
+
+The independent host exit report must record exit
+code zero and the SHA256 of the closed console log.
+
+The guest orchestrator verifies the final service state
+before reporting successful completion.
+
+The state can also be inspected independently:
+
+```sh
+systemctl show hyperv-connect.service \
+    -p LoadState -p ActiveState -p SubState -p Result
+```
+
+The expected state is loaded, inactive, dead, and successful.
+
+The final host report permits only the three explicit
+Windows regression skips because those suites have
+already passed in the same orchestration run.
+
+The guest connectivity reports permit only the two
+explicit external TCP skips because those checks are
+performed by the dedicated network probes.
+
+All other required acceptance checks must pass.
+
+The upstream UDP DNS probe demonstrates authorized
+bidirectional DNS transport using an expected
+NXDOMAIN response.
+
+The probe validates the response transaction identity,
+flags, question name, question type and class, and
+structural completeness of the DNS message.
+
+It does not implement a general-purpose DNS resolver
+or establish successful public DNS resolution.
+
+### Failure Handling
+
+Do not confirm a synchronization checkpoint when its
+required evidence is missing or a preceding check fails.
+
+A timeout, unexpected process exit, failed probe,
+invalid report, or failed integrity check invalidates
+the acceptance run.
+
+Preserve all generated evidence.
+
+If the host is still running, stop any optional live
+console log monitor and request graceful shutdown
+using Ctrl+C in the host launcher window.
+
+Leave the independent exit observer running until host
+termination or its bounded observation timeout.
+
+Do not use forced process termination as a substitute
+for successful graceful shutdown acceptance.
+
+The guest orchestrator attempts to stop the service
+it owns when acceptance fails.
+
+If sudo authorization has expired or cleanup fails,
+verify the service state and perform authorized manual
+cleanup:
+
+```sh
+sudo systemctl stop hyperv-connect.service
+systemctl is-active hyperv-connect.service
+```
+
+The expected final service state is inactive.
+
+The orchestrator refreshes sudo authorization before
+recovery and regular guest shutdown. Unexpected failure
+cleanup may still require manual authorization.
+
+Managed recovery includes service startup within the
+configured gateway recovery time budget. Connectivity
+observed after that deadline is not a successful recovery.
+
+Bounded failure cleanup and service restoration may
+continue beyond the observation deadline.
+
+Use a fresh acceptance directory for a subsequent run.
+Do not overwrite or reuse failed-run evidence.
+
+### Automated Acceptance Evidence
+
+Preserve the following Windows artifacts:
+
+- build-info.txt
+- SHA256SUMS
+- host-regression.tap
+- host-acceptance.tap
+- host-acceptance.log
+- host-managed.jsonl
+- host-acceptance.log.exit.json
+- host-acceptance.log.observer.ready
+
+Preserve the following guest report artifacts:
+
+- guest.tap
+- network-initial.log
+- recovery.tap
+- guest-recovered.tap
+- network-recovered.log
+- network-shutdown.log, including the actual shutdown receipt
+
+Record the source revision, archive SHA256, relevant
+Windows and Linux versions, and overall acceptance
+result together with the evidence.
+
+Local profiles and raw evidence may contain sensitive
+environment-specific information.
+
+Follow the Evidence Handling requirements below.
+
+## Manual Acceptance Reference
+
+The following procedures document the individual
+acceptance components and their manual execution.
+
+Use them for targeted diagnosis and compatibility
+testing rather than repeating them after every
+successful automated acceptance run.
 
 ## 1. Build and Internal Regression
 
@@ -101,9 +499,9 @@ The resulting archive is stored under dist/:
 
 Replace REVISION with the recorded short source revision.
 
-The archive contains the host executable, both Windows
-test executables, acceptance scripts, build metadata,
-and the checksum manifest.
+The archive contains the host executable, three Windows
+test executables, acceptance scripts, structured evidence
+tooling, build metadata, and the checksum manifest.
 
 Record the archive SHA256 and transfer the archive
 to the Windows host through an approved mechanism.
@@ -144,23 +542,38 @@ The checksum manifest verifies transfer integrity.
 It does not establish the authenticity of an untrusted
 artifact source.
 
-Validate PowerShell syntax before executing the script:
+Validate all PowerShell acceptance scripts before execution:
 
 ```powershell
-$tokens = $null
-$parseErrors = $null
+Get-ChildItem -Filter "*.ps1" | ForEach-Object {
+    $tokens = $null
+    $parseErrors = $null
 
-$null = [System.Management.Automation.Language.Parser]::ParseFile(
-    (Resolve-Path .\host.ps1).Path,
-    [ref]$tokens,
-    [ref]$parseErrors
-)
+    $null = [System.Management.Automation.Language.Parser]::ParseFile(
+        $_.FullName,
+        [ref]$tokens,
+        [ref]$parseErrors
+    )
 
-if ($parseErrors.Count -ne 0) {
-    $parseErrors | Format-List
-    throw "Invalid acceptance script syntax"
+    if ($parseErrors.Count -ne 0) {
+        $parseErrors | Format-List
+        throw "Invalid acceptance script syntax."
+    }
 }
 ```
+
+Execute both PowerShell evidence regression suites:
+
+```powershell
+.\evidence-test.ps1
+.\exit-evidence-test.ps1
+```
+
+All evidence regression checks must pass before starting
+native runtime acceptance.
+
+The exit evidence regression observes real Windows child
+processes without requiring a Hyper-V guest.
 
 ## 5. Windows Regression
 
@@ -169,7 +582,8 @@ manifest from the build environment.
 
 The regression parameters require the expected SHA256
 values for the host executable, host test executable,
-and gateway test executable.
+gateway test executable, and dependency diagnostic
+test executable.
 
 Obtain these values from the verified build manifest
 before invoking the host acceptance script.
@@ -179,23 +593,55 @@ before invoking the host acceptance script.
     -ExpectedHostSHA256 $expectedHostHash `
     -ExpectedTestSHA256 $expectedTestHash `
     -ExpectedGatewayTestSHA256 $expectedGatewayTestHash `
+    -ExpectedDependencyTestSHA256 $expectedDependencyTestHash `
     -ReportPath ".\host-regression.tap"
 ```
 
 Runtime evidence and lifecycle checks are intentionally
 skipped during this phase.
 
-Both Windows regression suites must pass before continuing.
+All three Windows regression suites must pass before continuing.
 
 ## 6. Start the Host Runtime
 
 Prepare a local declarative configuration with the intended
 VM identity, network profile, and authorized test scope.
 
-Start the host with direct file redirection:
+The structured native acceptance profile requires one
+authorized VM and both external forwarding protocols.
+
+Add the following telemetry configuration to the existing
+local configuration:
+
+```yaml
+telemetry:
+  logging:
+    console:
+      enabled: true
+      level: info
+    file:
+      path: host-managed.jsonl
+      level: info
+  metrics:
+    output: local
+    interval: 10s
+    onShutdown: true
+```
+
+Do not replace the existing connections and policy sections.
+
+Both logging sinks must use INFO severity for this
+acceptance profile.
+
+Use a fresh dedicated acceptance directory and verify
+that the selected managed log file does not exist.
+
+Start the runtime using the packaged startup script:
 
 ```powershell
-cmd.exe /c '.\hyperv-connect-host.exe -config config.yaml -enable-external-tcp-test > host-acceptance.log 2>&1'
+.\start-host.ps1 `
+    -ConfigPath config.yaml `
+    -LogPath host-acceptance.log
 ```
 
 In a separate PowerShell session, observe the runtime log:
@@ -204,12 +650,26 @@ In a separate PowerShell session, observe the runtime log:
 Get-Content .\host-acceptance.log -Tail 20 -Wait
 ```
 
-Direct file redirection preserves shutdown evidence.
+This optional log monitor must be stopped before
+requesting host shutdown so that it does not retain
+an open handle to the console evidence file.
 
-Windows PowerShell pipelines using `Tee-Object` may stop
-recording before controlled process shutdown completes.
+Do not stop the independent exit observer.
 
-Use a fresh log for each acceptance run.
+The startup script preserves direct stdout and stderr
+redirection.
+
+An independent process observer records native process
+termination and generates the hash-bound exit report.
+Start the observer before requesting controlled shutdown.
+
+Do not use PowerShell output pipelines for the host
+process. Pipelines may lose final shutdown evidence.
+
+Use fresh console and managed file outputs for each run.
+
+Do not allow file rotation to split the evidence during
+this controlled acceptance scenario.
 
 ## 7. Prepare the Guest
 
@@ -366,28 +826,75 @@ and probe timing. It is not a performance benchmark.
 
 ## 10. Controlled Host Shutdown
 
-Keep the guest forwarder connected.
+Keep the guest forwarder connected after successful
+transport recovery.
 
-Interrupt the host process using Ctrl+C.
+Repeat both authorized TCP connectivity probes and
+the authorized external UDP probe on the recovered runtime.
 
-The host log must contain the complete shutdown sequence:
+Start the independent process observer in a separate
+PowerShell session before establishing the final UDP flow:
 
-1. Host process shutdown requested.
-2. Transport closure completed.
-3. Internal service shutdown completed.
-4. Admitted handlers drained.
-5. Service workers drained.
-6. Network stack destruction completed.
-7. Zero remaining active handlers.
-8. Runtime cleanup completed.
-9. Host process stopped.
+```powershell
+.\watch-host-exit.ps1 `
+    -ConfigPath config.yaml `
+    -LogPath host-acceptance.log
+```
 
-An expected transport closure error during controlled shutdown
-does not independently establish a shutdown failure.
+Use the same configuration, executable, and console log
+filenames as the host startup script.
 
-Verify the subsequent cleanup and termination evidence.
+The observer verifies the executable and launcher identity
+and acquires a process handle before reporting readiness.
+The default observation timeout is five minutes.
 
-If possible, also record the host process exit status.
+Wait for the observer to report READY before proceeding.
+
+Establish an additional bidirectional UDP flow shortly
+before host shutdown.
+
+Wait for a periodic metrics.snapshot event reporting
+at least one active UDP flow.
+
+Stop any optional Get-Content -Wait log monitor first.
+
+Request controlled shutdown before the flow expires
+using Ctrl+C in the host startup terminal.
+
+Do not interrupt the independent process observer.
+
+The runtime must terminate admitted flows and release
+network resources before final telemetry collection.
+
+Required shutdown evidence includes:
+
+- Ordered runtime shutdown steps.
+- UDP cancellation evidence for a transferred flow.
+- Final runtime metric snapshots.
+- Zero active TCP and UDP flows.
+- Zero remaining active runtime handlers.
+- Runtime cleanup completion.
+- Final host.stopped event.
+- Successful native process exit.
+
+Expected transport interruption during controlled
+shutdown is not independently a lifecycle failure.
+
+The console log must be finalized before calculating
+its checksum.
+
+The independent observer records the actual process exit
+code and console SHA256 in host-acceptance.log.exit.json.
+
+It waits for the console log to become exclusively readable
+before calculating the checksum and does not overwrite an
+existing report.
+
+If the observer fails, times out, or does not generate
+the report, successful process exit has not been
+automatically established.
+
+Do not manufacture a replacement exit report.
 
 ## 11. Final Host Evidence
 
@@ -396,39 +903,59 @@ After the host has stopped:
 ```powershell
 .\host.ps1 `
     -HostLog ".\host-acceptance.log" `
+    -HostFileLog ".\host-managed.jsonl" `
+    -HostExitReport ".\host-acceptance.log.exit.json" `
     -ExpectedHostSHA256 $expectedHostHash `
     -ExpectedTestSHA256 $expectedTestHash `
     -ExpectedGatewayTestSHA256 $expectedGatewayTestHash `
+    -ExpectedDependencyTestSHA256 $expectedDependencyTestHash `
     -RequireRecovery `
     -RequireShutdown `
     -SkipRegression `
     -ReportPath ".\host-acceptance.tap"
 ```
 
-The host script verifies environment, binary integrity,
-runtime startup, recovery, and controlled shutdown evidence.
+The structured acceptance validator establishes:
 
-Protocol policy and transfer acceptance require separate
-controlled test phases and matching structured flow evidence.
+- Consistent host process and opaque VM identities.
+- Distinct and ordered runtime identities.
+- Cleanup of the original runtime before recovery.
+- Complete internal service lifecycles.
+- Ordered runtime shutdown.
+- TCP and UDP flow and policy evidence.
+- Final flow metrics and transfer accounting.
+- Matching critical console and managed file events.
+- Successful process exit bound to the console evidence.
 
-A successful host acceptance report does not independently
-establish TCP or UDP forwarding acceptance.
+Both runtime connections must contain at least two
+successful TCP flows and bidirectional UDP transfer.
 
-Review the report:
+The original runtime must contain TCP and UDP policy
+rejections and an expired UDP flow with at least three
+sent and received datagrams.
+
+The recovered runtime must contain an active UDP
+snapshot and cancellation evidence with bidirectional
+transfer during controlled shutdown.
+
+The validator requires the complete controlled recovery
+and shutdown profile when runtime evidence is supplied.
+
+Guest probes and policy configuration remain necessary
+to associate forwarding evidence with specific approved
+or denied test destinations.
+
+Review the final report:
 
 ```powershell
 Get-Content .\host-acceptance.tap
 ```
 
-Regression is skipped here because it was executed separately
-before runtime acceptance.
+Regression is skipped here because it was executed
+separately before runtime acceptance.
 
-If recovery and controlled shutdown were recorded in separate
-runs, evaluate their logs separately with the applicable
-parameters.
-
-Do not combine unrelated runtime logs to manufacture a
-successful lifecycle sequence.
+Do not combine unrelated runtime logs or exit reports
+to manufacture a successful acceptance sequence.
 
 ## External Forwarding Acceptance
 
@@ -524,13 +1051,15 @@ The applicable acceptance run is successful when:
 
 - Required Go regression tests pass.
 - Windows integration tests pass.
+- Both PowerShell evidence regression suites pass.
 - Artifact integrity verification passes.
 - All required guest connectivity checks pass.
 - Expected policy authorization and rejection are observed.
 - Transport recovery succeeds.
 - Runtime cleanup completes.
-- No active handlers remain after shutdown.
-- The host process terminates cleanly.
+- No active handlers or flows remain after shutdown.
+- Console and managed file evidence is consistent.
+- The host process terminates cleanly with exit code zero.
 - No required acceptance checks are skipped.
 
 Optional checks may be skipped only when outside the
@@ -538,6 +1067,298 @@ explicitly defined acceptance scope.
 
 Record skipped and failed checks rather than silently
 excluding them.
+
+## Native Performance Qualification
+
+### Purpose and Scope
+
+The performance qualification complements functional acceptance.
+It does not replace the structured observability acceptance.
+
+The native qualification consists of two complementary measurements:
+
+- Integrated forwarding benchmarks on Windows, using isolated
+  native loopback endpoints and simulated guest transport.
+- Actual Hyper-V transport performance using the isolated TCP
+  streaming relay and the internal UDP echo service.
+
+The latter uses the existing legacy local relay mode. Local flow
+instrumentation and console logging remain active, but managed file
+logging and periodic metric output are not configured in this mode.
+
+The UDP echo service does not exercise external UDP forwarding.
+The integrated Windows benchmarks cover that forwarding path
+independently of the real Hyper-V transport.
+
+No external network destinations, enterprise servers, additional
+network listeners on physical adapters, or policy exceptions are
+required.
+
+### Preparation
+
+Build and deploy a clean, checksum-verified acceptance package
+using the preceding deployment procedures.
+
+Use the same published revision on the Windows host and Linux guest.
+
+Ensure that:
+
+- The guest forwarder service is initially inactive.
+- No host connector process is running.
+- Previous acceptance evidence is preserved.
+- The guest has Python 3 available.
+- Host and guest clocks are synchronized.
+- Unrelated intensive workloads are stopped where practical.
+
+### Native Windows Forwarding Benchmarks
+
+Run the following command on Windows before starting the host
+connector, from the extracted acceptance directory:
+
+```powershell
+& .\hyperv-connect-gateway.test.exe `
+    '-test.run=^$' `
+    '-test.bench=^BenchmarkForwarding' `
+    '-test.benchmem' `
+    '-test.benchtime=500ms' `
+    '-test.count=5' `
+    '-test.cpu=1,2' `
+    '-test.timeout=15m' 2>&1 |
+    Tee-Object -FilePath windows-forwarding.log
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Native Windows forwarding benchmarks failed."
+}
+```
+
+Do not run the race detector during performance measurements.
+
+### Isolated Hyper-V Measurement
+
+Use three terminals in the following order.
+
+#### PowerShell A: Start the Host
+
+Run from the extracted acceptance directory.
+
+```powershell
+& {
+    $ErrorActionPreference = "Stop"
+
+    if (
+        Get-Process -Name "hyperv-connect-host" `
+            -ErrorAction SilentlyContinue
+    ) {
+        throw "Host connector is already running."
+    }
+
+    foreach ($path in @(
+        "host-performance.log",
+        "host-performance.log.exit.json",
+        "host-resources.jsonl"
+    )) {
+        if (Test-Path -LiteralPath $path) {
+            throw "Performance evidence already exists."
+        }
+    }
+
+    $vmName = Read-Host "Authorized Hyper-V VM name"
+    $vm = Get-VM -Name $vmName
+
+    if (@($vm).Count -ne 1 -or $vm.State -ne "Running") {
+        throw "Expected one running authorized virtual machine."
+    }
+
+    $vmId = ([Guid]$vm.Id).ToString("D")
+
+    $command = ".\hyperv-connect-host.exe -vm-id $vmId " +
+        "-allow-tcp 192.168.127.1:9443 " +
+        "-enable-local-relay-test > host-performance.log 2>&1"
+
+    Write-Host "Starting isolated TCP relay host."
+
+    & cmd.exe /d /c $command
+}
+```
+
+Leave this terminal running.
+
+#### PowerShell B: Start Resource Observation
+
+Run from the same extracted acceptance directory.
+
+```powershell
+& .\watch-host-performance.ps1
+```
+
+Wait for the observer to report readiness.
+
+The observer verifies the executable and isolated launch, retains
+the native process handle, and records resource measurements
+approximately once per second.
+
+Do not interrupt the observer.
+
+#### Linux Guest: Run Performance Measurements
+
+Run from the extracted acceptance directory.
+
+```bash
+(
+    set -euo pipefail
+
+    if [[ -e guest-performance.jsonl ]]; then
+        printf 'Performance evidence already exists.\n' >&2
+        exit 1
+    fi
+
+    sudo systemctl start hyperv-connect.service
+
+    if ! timeout 60s bash -c '
+        until curl --noproxy "*" --fail --silent --max-time 2 \
+            http://192.168.127.1:8080/ >/dev/null; do
+            sleep 1
+        done
+    '; then
+        printf 'Local gateway readiness timeout.\n' >&2
+        exit 1
+    fi
+
+    python3 -B network-performance.py \
+        --output guest-performance.jsonl
+)
+```
+
+The script performs:
+
+- An initial 15-second idle observation.
+- Three repetitions of six TCP and UDP workloads.
+- Twelve additional repeated load measurements.
+- A final 15-second idle observation.
+
+TCP sessions are deliberately short to remain within the existing
+local relay session lifetime.
+
+The workload uses one or four concurrent connections.
+It verifies echoed payloads and records throughput, echo-operation
+latency percentiles, UDP timeouts, and late responses.
+
+Throughput is aggregate bidirectional successfully echoed application
+payload goodput, not one-way transport line rate.
+
+UDP timeout counts represent missing timely echo responses, not an
+isolated measurement of transport packet loss.
+
+### Controlled Shutdown and Evidence
+
+After the guest performance script completes successfully:
+
+1. Stop any optional live console log monitor.
+2. Request controlled shutdown with Ctrl+C in PowerShell A.
+3. Wait for PowerShell B to report the actual successful host exit.
+4. Stop the guest forwarder service.
+
+```bash
+sudo systemctl stop hyperv-connect.service
+systemctl is-active hyperv-connect.service || true
+```
+
+The expected guest service state is inactive.
+
+Validate the closed Windows console log and independent exit report:
+
+```powershell
+& {
+    $ErrorActionPreference = "Stop"
+
+    . .\evidence.ps1
+
+    Assert-HostExitEvidence `
+        -Path ".\host-performance.log.exit.json" `
+        -ConsoleLog ".\host-performance.log"
+
+    $records = @(Read-HostEvidence -Path ".\host-performance.log")
+
+    Assert-NoLifecycleFailures -Records $records
+
+    $previous = -1
+    $runtimeID = $null
+
+    foreach ($message in @(
+        "host.started"
+        "vm.connected"
+        "runtime.started"
+        "runtime.transport.established"
+        "host.shutdown.requested"
+        "runtime.transport.ended"
+        "runtime.stopping"
+        "runtime.stopped"
+        "runtime.cleanup.completed"
+        "host.stopped"
+    )) {
+        $index = Get-EvidenceEventIndex `
+            -Records $records `
+            -Message $message
+
+        if ($index -le $previous) {
+            throw "Unexpected performance lifecycle order."
+        }
+
+        $record = $records[$index]
+
+        if ($message -ceq "vm.connected") {
+            $runtimeID = $record.'runtime.id'
+
+            if ($null -eq $runtimeID) {
+                throw "Missing performance runtime identity."
+            }
+        }
+
+        if ($message -clike "runtime.*") {
+            if ($record.'runtime.id' -ne $runtimeID) {
+                throw "Unexpected performance runtime identity."
+            }
+        }
+
+        if ($message -ceq "runtime.stopped") {
+            if (
+                -not (Test-EvidenceInteger $record.active_handlers) -or
+                $record.active_handlers -ne 0
+            ) {
+                throw "Performance runtime retained active handlers."
+            }
+        }
+
+        $previous = $index
+    }
+
+    if ($previous -ne ($records.Count - 1)) {
+        throw "Unexpected events after host shutdown."
+    }
+
+    Write-Host "PASS: Native performance shutdown evidence"
+}
+```
+
+Preserve the following local evidence:
+
+- Windows forwarding benchmark output.
+- Guest performance JSONL report.
+- Host resource JSONL report.
+- Host console log and hash-bound process exit report.
+- Build provenance and relevant environment information.
+
+The guest report contains workload timestamps for correlation with
+the host resource samples. CPU utilization can be derived from
+successive cumulative CPU-time and elapsed-time measurements.
+
+Do not treat the short resource observation as proof of the absence
+of long-term memory leaks. Report measurements and their limitations,
+rather than inferring production performance guarantees.
+
+If a measurement fails, preserve the partial evidence, request
+controlled host shutdown, and stop the guest service. Use a fresh
+evidence directory for a subsequent run.
 
 ## Test Reports
 
@@ -550,8 +1371,9 @@ The acceptance scripts generate TAP version 13 reports.
 | `recovery-acceptance.tap` | Interruption and recovery |
 | `host-acceptance.tap` | Final runtime and lifecycle evidence |
 
-Separate shutdown-only reports may be generated when
-necessary.
+Console evidence, managed file evidence, and the
+hash-bound process exit report belong to the same
+controlled native acceptance run.
 
 A complete report includes a TAP plan and the recorded
 test results.
@@ -658,6 +1480,8 @@ Place the following files in a dedicated local directory:
 
 - `hyperv-connect-host.exe`
 - `start-host.ps1`
+- `watch-host-exit.ps1`
+- `exit-evidence.ps1`
 - `config.yaml`
 
 Start the host connector:
@@ -679,16 +1503,25 @@ The script performs the following operations:
 3. Record the executable SHA256.
 4. Select a timestamped runtime log.
 5. Start the host connector in the foreground.
+6. Display the command for the independent exit observer.
+
+Before controlled shutdown, execute the displayed observer
+command in a separate PowerShell session and wait for READY.
+
+The observer, rather than the startup script, records the
+actual process exit code and console evidence hash.
 
 The script explicitly enables external TCP and UDP forwarding.
 
 Actual connectivity remains subject to the selected
 network policy and underlying host network controls.
 
-Monitor the generated runtime log in a second PowerShell
-using the command printed by the startup script.
+Optionally monitor the generated runtime log in a
+separate PowerShell using the printed command.
 
-Keep the startup terminal open.
+Stop this optional monitor before host shutdown.
+Keep the startup terminal and independent exit
+observer available.
 
 ### Linux Guest Startup
 
@@ -786,11 +1619,14 @@ or establish external application compatibility.
 Stop the Windows host connector first when collecting
 host runtime shutdown evidence.
 
-1. Press Ctrl+C in the host startup terminal.
-2. Verify the runtime log contains all shutdown steps.
-3. Verify the runtime reports zero active handlers.
-4. Verify the host process has stopped.
-5. Stop the guest startup script using Ctrl+C.
+1. Start the independent exit observer.
+2. Wait for the observer to report READY.
+3. Stop any optional live log monitor.
+4. Press Ctrl+C in the host startup terminal.
+5. Wait for successful exit evidence from the observer.
+6. Verify the closed runtime log contains all shutdown steps.
+7. Verify the runtime reports zero active handlers.
+8. Stop the guest startup script using Ctrl+C.
 
 The guest startup script attempts to terminate its
 forwarder process gracefully.

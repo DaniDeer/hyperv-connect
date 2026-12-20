@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
+	"time"
 
+	"github.com/DaniDeer/hyperv-connect/internal/dependencylog"
 	"github.com/DaniDeer/hyperv-connect/internal/gateway"
+	"github.com/DaniDeer/hyperv-connect/internal/observability"
 
 	"github.com/DaniDeer/hyperv-connect/internal/transport"
 
@@ -18,79 +22,55 @@ import (
 
 const serviceID = "00000400-FACB-11E6-BD58-64006A7986D3"
 
+const (
+	hostShutdownRequestTimeout = time.Second
+	hostShutdownDeadline       = 30 * time.Second
+)
+
 func main() {
-	if err := runWithSignals(); err != nil {
-		log.Fatal("Host process failed: ", err)
-	}
-
-	log.Println("Host process stopped")
-}
-
-// runWithSignals owns the process signal context and releases
-// it before main handles the final process outcome.
-func runWithSignals() error {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
 	)
 	defer stop()
 
-	return run(ctx)
+	runHostProcess(
+		ctx,
+		hostShutdownDeadline,
+		run,
+		os.Stderr,
+		os.Exit,
+	)
 }
 
 func run(ctx context.Context) error {
-	configPath := flag.String(
-		"config",
-		"",
-		"Path to declarative YAML configuration",
+	arguments, err := parseHostArguments(
+		os.Args[1:],
+		os.Stdout,
 	)
 
-	vmID := flag.String(
-		"vm-id",
-		"",
-		"Authorized Hyper-V VM ID",
-	)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
 
-	allowedDestination := flag.String(
-		"allow-tcp",
-		"",
-		"Allowed TCP destination (IPv4:port)",
-	)
-
-	enableLocalTest := flag.Bool(
-		"enable-local-test-forwarding",
-		false,
-		"Enable isolated TCP echo test; no external forwarding",
-	)
-
-	enableLocalRelay := flag.Bool(
-		"enable-local-relay-test",
-		false,
-		"Enable isolated TCP streaming relay test",
-	)
-
-	enableExternalTest := flag.Bool(
-		"enable-external-tcp-test",
-		false,
-		"Enable authorized external TCP connectivity test",
-	)
-
-	flag.Parse()
+	if err != nil {
+		return err
+	}
 
 	mode := gateway.ForwardingAuditOnly
 	enabledModes := 0
 
-	if *enableLocalTest {
+	if arguments.enableLocalTest {
 		mode = gateway.ForwardingLocalEcho
 		enabledModes++
 	}
 
-	if *enableLocalRelay {
+	if arguments.enableLocalRelay {
 		mode = gateway.ForwardingLocalRelay
 		enabledModes++
 	}
 
-	if *enableExternalTest {
+	if arguments.enableExternalTest {
 		mode = gateway.ForwardingExternalTest
 		enabledModes++
 	}
@@ -102,21 +82,22 @@ func run(ctx context.Context) error {
 	}
 
 	if mode == gateway.ForwardingExternalTest &&
-		*configPath == "" &&
-		*allowedDestination == "" {
+		arguments.configPath == "" &&
+		arguments.allowedDestination == "" {
 		return fmt.Errorf(
 			"external TCP test requires an explicit destination",
 		)
 	}
 
 	configuration, err := loadHostConfiguration(
-		*configPath,
-		*vmID,
-		*allowedDestination,
+		arguments.configPath,
+		arguments.vmID,
+		arguments.allowedDestination,
 	)
 	if err != nil {
 		return fmt.Errorf(
-			"host configuration: %w",
+			"%w: %w",
+			errHostConfiguration,
 			err,
 		)
 	}
@@ -129,18 +110,70 @@ func run(ctx context.Context) error {
 		)
 	}
 
-	var t transport.Transport
-	var externalForwardingEnabled bool
+	if ctx.Err() != nil {
+		return nil
+	}
 
-	if mode == gateway.ForwardingExternalTest {
+	logging, err := observability.NewManagedHostLogger(
+		configuration.Telemetry().Logging(),
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"%w: %w",
+			errHostLoggingAcquisition,
+			err,
+		)
+	}
+
+	stopProcessDiagnostics := dependencylog.InstallProcessDiagnostics(
+		logging.Logger,
+	)
+
+	runErr := serveHost(
+		ctx,
+		configuration,
+		mode,
+		logging.Logger,
+	)
+
+	// External diagnostic delivery must stop before releasing
+	// the borrowed logging sink. Incomplete runtime shutdown
+	// remains a fatal process-owned failure path.
+	if !errors.Is(runErr, errHostRuntimeShutdown) {
+		stopProcessDiagnostics()
+	}
+
+	return finishHostLogging(logging, runErr, os.Stderr)
+}
+
+// serveHost owns the host networking resources and borrows
+// the process-owned logger.
+//
+// All normal returns occur after deferred host cleanup.
+// Incomplete runtime shutdown is reported explicitly.
+func serveHost(
+	ctx context.Context,
+	configuration hostConfiguration,
+	mode gateway.ForwardingMode,
+	logger *slog.Logger,
+) (runErr error) {
+	vmReference, err := observability.NewVMReferenceGenerator()
+	if err != nil {
+		return err
+	}
+
+	var t transport.Transport
+
+	externalForwardingEnabled := mode == gateway.ForwardingExternalTest
+
+	if externalForwardingEnabled {
 		t, err = transport.NewExternalTransport()
 		if err != nil {
 			return fmt.Errorf(
-				"external transport initialization: %w", err,
+				"external transport initialization: %w",
+				err,
 			)
 		}
-
-		externalForwardingEnabled = true
 	}
 
 	service, err := guid.FromString(serviceID)
@@ -159,50 +192,47 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create Hyper-V listener: %w", err)
 	}
-	// Fallback cleanup; cancellation may already have closed the listener.
+
 	defer func() {
 		_ = listener.Close()
 	}()
 
-	// Closing the listener interrupts a pending Accept call.
-	listenerCleanupDone := make(chan struct{})
+	configMode := "legacy"
 
-	stopListenerCleanup := context.AfterFunc(ctx, func() {
-		defer close(listenerCleanupDone)
+	if configuration.declarative {
+		configMode = "declarative"
+	}
 
-		log.Println("Host process shutdown requested")
+	logger.Info(
+		"host.started",
+		slog.String("configuration.mode", configMode),
+		slog.Int("authorized_vms", configuration.Count()),
+		slog.String("forwarding.mode", mode.String()),
+		slog.Bool("external_tcp.enabled", externalForwardingEnabled),
+		slog.Bool("external_udp.enabled", externalForwardingEnabled),
+	)
 
-		_ = listener.Close()
-	})
-
+	runtimeContext, releaseShutdownContext := newHostShutdownContext(
+		ctx,
+		logger,
+		func() {
+			_ = listener.Close()
+		},
+		hostShutdownRequestTimeout,
+	)
 	defer func() {
-		if !stopListenerCleanup() {
-			<-listenerCleanupDone
+		releaseShutdownContext()
+
+		if errors.Is(
+			context.Cause(runtimeContext),
+			errHostShutdownRequestTimeout,
+		) {
+			runErr = errors.Join(
+				runErr,
+				errHostShutdownRequestTimeout,
+			)
 		}
 	}()
-
-	log.Println("Controlled gVisor networking experiment")
-	if configuration.declarative {
-		log.Println("Configuration mode: declarative")
-	} else {
-		log.Println("Configuration mode: legacy CLI")
-	}
-
-	log.Printf(
-		"Authorized virtual machines: %d",
-		configuration.Count(),
-	)
-	log.Printf("Forwarding mode: %s", mode)
-	if externalForwardingEnabled {
-		log.Println("External TCP forwarding: configured")
-	} else {
-		log.Println("External TCP forwarding: disabled")
-	}
-
-	log.Println("External UDP forwarding: not integrated")
-	log.Println("DNS resolution: per-VM network policy")
-	log.Println("Runtime isolation: per authorized VM transport")
-	log.Println("Controlled process shutdown: enabled")
 
 	var runtimeID uint64
 
@@ -211,7 +241,7 @@ func run(ctx context.Context) error {
 			return nil
 		}
 
-		log.Println("Waiting for authorized VM...")
+		logger.Info("host.waiting")
 
 		conn, err := listener.Accept()
 		if err != nil {
@@ -222,8 +252,6 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("accept VM transport: %w", err)
 		}
 
-		// Reject connections accepted concurrently with
-		// process cancellation.
 		if ctx.Err() != nil {
 			_ = conn.Close()
 			return nil
@@ -232,7 +260,12 @@ func run(ctx context.Context) error {
 		remote, ok := conn.RemoteAddr().(*winio.HvsockAddr)
 		if !ok {
 			_ = conn.Close()
-			log.Println("Rejected unknown transport address")
+
+			logger.Warn(
+				"vm.rejected",
+				slog.String("reason", "invalid_transport_address"),
+			)
+
 			continue
 		}
 
@@ -242,74 +275,58 @@ func run(ctx context.Context) error {
 
 		if !authorized {
 			_ = conn.Close()
-			log.Printf(
-				"Rejected unauthorized VM: vm=%s",
-				remote.VMID,
+
+			logger.Warn(
+				"vm.rejected",
+				slog.String("reason", "unauthorized"),
 			)
+
 			continue
 		}
 
 		runtimeID++
 
-		log.Printf(
-			"Authorized VM connected: runtime=%d",
+		runtimeLogger := observability.NewRuntimeLogger(
+			logger,
+			vmReference(remote.VMID.String()),
 			runtimeID,
 		)
 
+		runtimeLogger.Info("vm.connected")
+
 		runtime, err := gateway.NewRuntime(
-			ctx,
+			runtimeContext,
 			accessPolicy,
 			mode,
 			t,
 			configuration.Telemetry(),
+			runtimeLogger,
 		)
 		if err != nil {
-			log.Printf(
-				"VM runtime initialization failed: runtime=%d error=%v",
-				runtimeID,
-				err,
+			runtimeLogger.Error(
+				"runtime.initialization.failed",
 			)
 
 			if shutdownErr := runtime.Shutdown(conn); shutdownErr != nil { //nolint:contextcheck // Partial runtime cleanup requires an independent shutdown budget.
-				return fmt.Errorf(
-					"runtime initialization cleanup failed: runtime=%d: %w",
-					runtimeID,
-					shutdownErr,
-				)
+				return classifyRuntimeShutdownError(shutdownErr)
 			}
 
 			continue
 		}
 
-		log.Printf(
-			"VM runtime started: runtime=%d",
-			runtimeID,
-		)
+		runtimeLogger.Info("runtime.started")
 
-		if err := runtime.Serve(conn); err != nil { //nolint:contextcheck // Serve uses the context owned by the VM runtime.
-			log.Printf(
-				"VM transport ended: runtime=%d error=%v",
-				runtimeID,
-				err,
-			)
-		} else {
-			log.Printf(
-				"VM transport ended: runtime=%d",
-				runtimeID,
-			)
-		}
+		serveErr := runtime.Serve(conn) //nolint:contextcheck // Serve uses the context owned by the VM runtime.
+
+		logRuntimeTransportEnd(
+			runtimeLogger,
+			gateway.TransportEndReason(serveErr, runtimeContext.Err() != nil),
+		)
 
 		if err := runtime.Shutdown(conn); err != nil { //nolint:contextcheck // Shutdown must remain possible after host cancellation.
-			return fmt.Errorf(
-				"VM runtime shutdown failed: runtime=%d: %w",
-				runtimeID,
-				err,
-			)
+			return classifyRuntimeShutdownError(err)
 		}
 
-		log.Printf(
-			"VM runtime cleanup completed: runtime=%d",
-			runtimeID,
-		)
+		runtimeLogger.Info("runtime.cleanup.completed")
 	}
 }

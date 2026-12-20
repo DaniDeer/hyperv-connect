@@ -3,13 +3,13 @@ package gateway
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/containers/gvisor-tap-vsock/pkg/tap"
@@ -38,16 +38,26 @@ const (
 
 type bufferedConn struct {
 	net.Conn
-	reader *bufio.Reader
+	reader               *bufio.Reader
+	shutdownCloseStarted atomic.Bool
 }
 
 func (c *bufferedConn) Read(p []byte) (int, error) {
-	return c.reader.Read(p)
+	n, err := c.reader.Read(p)
+
+	if err != nil &&
+		c.shutdownCloseStarted.Load() &&
+		transport.IsHVSockReadAbort(err) {
+		return n, &localTransportAbortError{err: err}
+	}
+
+	return n, err
 }
 
 // Runtime owns the networking resources associated
 // with one authorized VM transport connection.
 type Runtime struct {
+	logger             *slog.Logger
 	telemetrySettings  config.TelemetrySettings
 	telemetry          *observability.Local
 	flowObserver       *observability.FlowObserver
@@ -66,27 +76,11 @@ type Runtime struct {
 }
 
 // NewRuntime creates a network runtime for one authorized VM connection.
-// The caller owns shutdown, including partially initialized runtimes.
+//
+// The runtime borrows the explicitly supplied logger.
+// The caller owns logger resources and runtime shutdown,
+// including partially initialized runtimes.
 func NewRuntime(
-	parent context.Context,
-	p policy.Policy,
-	mode ForwardingMode,
-	t transport.Transport,
-	telemetrySettings config.TelemetrySettings,
-) (*Runtime, error) {
-	return newNetworkRuntimeWithLogger(
-		parent,
-		p,
-		mode,
-		t,
-		telemetrySettings,
-		slog.New(slog.NewJSONHandler(os.Stderr, nil)),
-	)
-}
-
-// newNetworkRuntimeWithLogger constructs a runtime with an
-// explicitly supplied structured logging dependency.
-func newNetworkRuntimeWithLogger(
 	parent context.Context,
 	p policy.Policy,
 	mode ForwardingMode,
@@ -95,6 +89,7 @@ func newNetworkRuntimeWithLogger(
 	logger *slog.Logger,
 ) (*Runtime, error) {
 	runtime := &Runtime{
+		logger:            logger,
 		telemetrySettings: telemetrySettings,
 		lifecycle:         lifecycle.New(parent),
 		t:                 t,
@@ -131,9 +126,26 @@ func newNetworkRuntimeWithLogger(
 	return runtime, nil
 }
 
+// runtimeLogger returns the borrowed runtime logger.
+//
+// A discarded logger permits cleanup of partially initialized
+// runtimes whose logging dependency was not established.
+func (r *Runtime) runtimeLogger() *slog.Logger {
+	if r.logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+
+	return r.logger
+}
+
 // Serve handles the transport associated with this runtime.
 func (r *Runtime) Serve(conn net.Conn) error {
 	reader := bufio.NewReader(conn)
+
+	transportConn := &bufferedConn{
+		Conn:   conn,
+		reader: reader,
+	}
 
 	transportCleanupDone := make(chan struct{})
 
@@ -142,6 +154,7 @@ func (r *Runtime) Serve(conn net.Conn) error {
 		func() {
 			defer close(transportCleanupDone)
 
+			transportConn.shutdownCloseStarted.Store(true)
 			_ = conn.Close()
 		},
 	)
@@ -179,21 +192,33 @@ func (r *Runtime) Serve(conn net.Conn) error {
 		return err
 	}
 
-	log.Println("Ethernet transport established")
+	r.runtimeLogger().Info("runtime.transport.established")
 
-	return r.networkSwitch.Accept(
+	if err := r.networkSwitch.Accept(
 		r.lifecycle.Context(),
-		&bufferedConn{
-			Conn:   conn,
-			reader: reader,
-		},
+		transportConn,
 		types.HyperKitProtocol,
-	)
+	); err != nil {
+		return &transportServeError{err: err}
+	}
+
+	return nil
 }
+
+// ErrRuntimeTelemetryShutdown indicates that network shutdown
+// completed but final runtime telemetry cleanup failed.
+//
+// Network handlers and service workers have stopped before
+// this error can be returned. Logger ownership remains with
+// the application composition root.
+var ErrRuntimeTelemetryShutdown = errors.New(
+	"runtime telemetry shutdown failed",
+)
 
 // Shutdown stops admission, cancels sessions and services,
 // and destroys the network stack within a shared time budget.
 //
+// Telemetry cleanup follows successful network shutdown.
 // A failed shutdown must be treated as fatal by the caller.
 // The runtime must not be reused.
 func (r *Runtime) Shutdown(conn net.Conn) error {
@@ -205,10 +230,11 @@ func (r *Runtime) shutdown(
 	timeout time.Duration,
 ) error {
 	started := time.Now()
+	logger := r.runtimeLogger()
 
-	log.Printf(
-		"VM runtime stopping: active_handlers=%d",
-		r.lifecycle.Active(),
+	logger.Info(
+		"runtime.stopping",
+		slog.Int("active_handlers", r.lifecycle.Active()),
 	)
 
 	r.lifecycle.Stop()
@@ -280,26 +306,35 @@ func (r *Runtime) shutdown(
 		steps[i].Run = func(ctx context.Context) error {
 			stepStarted := time.Now()
 
-			log.Printf(
-				"VM runtime shutdown step started: step=%q",
-				name,
+			logger.Info(
+				"runtime.shutdown.step.started",
+				slog.String("step", name),
 			)
 
 			if err := run(ctx); err != nil {
-				log.Printf(
-					"VM runtime shutdown step failed: step=%q duration=%s error=%v",
-					name,
-					time.Since(stepStarted),
-					err,
+				logger.Error(
+					"runtime.shutdown.step.failed",
+					slog.String("step", name),
+					slog.Int64(
+						"duration_ns",
+						time.Since(stepStarted).Nanoseconds(),
+					),
+					slog.String(
+						"reason",
+						shutdownFailureReason(err),
+					),
 				)
 
 				return err
 			}
 
-			log.Printf(
-				"VM runtime shutdown step completed: step=%q duration=%s",
-				name,
-				time.Since(stepStarted),
+			logger.Info(
+				"runtime.shutdown.step.completed",
+				slog.String("step", name),
+				slog.Int64(
+					"duration_ns",
+					time.Since(stepStarted).Nanoseconds(),
+				),
 			)
 
 			return nil
@@ -307,6 +342,14 @@ func (r *Runtime) shutdown(
 	}
 
 	if err := lifecycle.Shutdown(ctx, steps...); err != nil {
+		logger.Error(
+			"runtime.shutdown.failed",
+			slog.String(
+				"reason",
+				shutdownFailureReason(err),
+			),
+		)
+
 		return fmt.Errorf(
 			"runtime shutdown failed after %s: %w",
 			time.Since(started),
@@ -317,14 +360,38 @@ func (r *Runtime) shutdown(
 	// Network handlers and service workers have drained,
 	// and the network stack has been destroyed.
 	if err := r.shutdownObservability(); err != nil {
-		log.Printf("Telemetry shutdown failed: %v", err)
+		logger.Error("runtime.telemetry.shutdown.failed")
+
+		return fmt.Errorf(
+			"%w: %w",
+			ErrRuntimeTelemetryShutdown,
+			err,
+		)
 	}
 
-	log.Printf(
-		"VM runtime stopped: duration=%s active_handlers=%d",
-		time.Since(started),
-		r.lifecycle.Active(),
+	logger.Info(
+		"runtime.stopped",
+		slog.Int64(
+			"duration_ns",
+			time.Since(started).Nanoseconds(),
+		),
+		slog.Int("active_handlers", r.lifecycle.Active()),
 	)
 
 	return nil
+}
+
+// shutdownFailureReason exposes bounded failure categories
+// without serializing arbitrary underlying error messages.
+func shutdownFailureReason(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline_exceeded"
+
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+
+	default:
+		return "shutdown_failed"
+	}
 }

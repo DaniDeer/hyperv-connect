@@ -142,6 +142,33 @@ jobs:
           ./scripts/verify-native.sh
           BASH
 
+      - name: Verify PowerShell acceptance tooling
+        if: matrix.goos == 'windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          Get-ChildItem tests/acceptance -Filter "*.ps1" |
+            ForEach-Object {
+              $tokens = $null
+              $parseErrors = $null
+
+              $null = [System.Management.Automation.Language.Parser]::ParseFile(
+                $_.FullName,
+                [ref]$tokens,
+                [ref]$parseErrors
+              )
+
+              if ($parseErrors.Count -ne 0) {
+                $parseErrors | Format-List
+                throw "Invalid acceptance script syntax."
+              }
+            }
+
+          & ./tests/acceptance/evidence-test.ps1
+          & ./tests/acceptance/exit-evidence-test.ps1
+          & ./tests/acceptance/host-performance-test.ps1
+
       - name: Run native verification
         if: matrix.goos != 'linux'
         env:

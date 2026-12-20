@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"sync"
@@ -145,6 +146,7 @@ func TestEthernetGatewayIntegration(t *testing.T) {
 		ForwardingExternalTest,
 		provider,
 		config.TelemetrySettings{},
+		slog.New(slog.DiscardHandler),
 	)
 
 	defer func() {

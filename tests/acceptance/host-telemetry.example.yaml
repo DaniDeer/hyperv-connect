@@ -1,0 +1,24 @@
+# Native Hyper-V observability acceptance configuration.
+#
+# Merge this telemetry section into the existing authorized
+# host configuration.
+#
+# This fragment is not a standalone host configuration.
+# Preserve the existing VM connections, network configuration,
+# and explicit forwarding policies.
+#
+# Store the resulting configuration as config.local.yaml.
+# Do not commit environment-specific configurations.
+
+telemetry:
+  logging:
+    console:
+      enabled: true
+      level: info
+    file:
+      path: host-managed.jsonl
+      level: info
+  metrics:
+    output: local
+    interval: 10s
+    onShutdown: true

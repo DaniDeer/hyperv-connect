@@ -57,13 +57,39 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
     -o "$package/hyperv-connect-gateway.test.exe" \
     ./internal/gateway
 
+echo "=== Build Windows dependency diagnostic tests ==="
+
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+    go test -mod=readonly -trimpath -c \
+    -o "$package/hyperv-connect-dependencylog.test.exe" \
+    ./internal/dependencylog
+
 echo "=== Copy acceptance tooling ==="
 
 cp tests/acceptance/host.ps1 \
+    tests/acceptance/evidence.ps1 \
+    tests/acceptance/evidence-test.ps1 \
+    tests/acceptance/exit-evidence.ps1 \
+    tests/acceptance/exit-evidence-test.ps1 \
+    tests/acceptance/watch-host-exit.ps1 \
     tests/acceptance/start-host.ps1 \
     tests/acceptance/guest.sh \
     tests/acceptance/recovery.sh \
     tests/acceptance/start-guest.sh \
+    tests/acceptance/network-probes.py \
+    tests/acceptance/network-probes-test.py \
+    tests/acceptance/network-performance.py \
+    tests/acceptance/network-performance-test.py \
+    tests/acceptance/watch-host-performance.ps1 \
+    tests/acceptance/host-performance-test.ps1 \
+    tests/acceptance/recovery-test.py \
+    tests/acceptance/run-guest.sh \
+    tests/acceptance/run-guest-test.py \
+    tests/acceptance/run-host.ps1 \
+    tests/acceptance/run-host-test.ps1 \
+    tests/acceptance/guest-profile.example.env \
+    tests/acceptance/host-telemetry.example.yaml \
+    tests/acceptance/README.md \
     "$package/"
 
 echo "=== Record build metadata ==="
@@ -100,11 +126,31 @@ echo "=== Generate and verify checksums ==="
         hyperv-connect-host.exe \
         hyperv-connect-host.test.exe \
         hyperv-connect-gateway.test.exe \
+        hyperv-connect-dependencylog.test.exe \
         host.ps1 \
+        evidence.ps1 \
+        evidence-test.ps1 \
+        exit-evidence.ps1 \
+        exit-evidence-test.ps1 \
+        watch-host-exit.ps1 \
         start-host.ps1 \
         guest.sh \
         recovery.sh \
         start-guest.sh \
+        network-probes.py \
+        network-probes-test.py \
+        network-performance.py \
+        network-performance-test.py \
+        watch-host-performance.ps1 \
+        host-performance-test.ps1 \
+        recovery-test.py \
+        run-guest.sh \
+        run-guest-test.py \
+        run-host.ps1 \
+        run-host-test.ps1 \
+        guest-profile.example.env \
+        host-telemetry.example.yaml \
+        README.md \
         build-info.txt \
         >SHA256SUMS
 

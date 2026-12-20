@@ -250,7 +250,7 @@ type forwardingHostFixture struct {
 }
 
 func newForwardingHostFixture(
-	t *testing.T,
+	t testing.TB,
 ) *forwardingHostFixture {
 	t.Helper()
 

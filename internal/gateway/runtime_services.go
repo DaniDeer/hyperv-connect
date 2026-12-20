@@ -3,10 +3,12 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/DaniDeer/hyperv-connect/internal/dependencylog"
 
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
@@ -22,6 +24,20 @@ func (r *Runtime) startWorker(fn func()) {
 	}()
 }
 
+// startServiceWorker publishes the service lifecycle marker
+// synchronously before launching the registered worker.
+//
+// The marker establishes startup ordering. It does not imply
+// that the service has already processed network requests.
+func (r *Runtime) startServiceWorker(
+	logger *slog.Logger,
+	fn func(),
+) {
+	logger.Info("service.started")
+
+	r.startWorker(fn)
+}
+
 func (r *Runtime) startServices() error {
 	httpListener, err := gonet.ListenTCP(
 		r.stack, virtualAddress(8080), ipv4.ProtocolNumber,
@@ -30,17 +46,23 @@ func (r *Runtime) startServices() error {
 		return err
 	}
 
+	httpLogger := r.serviceLogger("http", "tcp")
+
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
-		log.Printf("HTTP request from %q", req.RemoteAddr) // #nosec G706 -- Quoted string escapes log control characters.
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		httpLogger.Debug("service.request.received")
 		w.Header().Set("Content-Type", "text/plain")
 		if _, err := fmt.Fprintln(w, "PASS: native TCP networking"); err != nil {
-			log.Printf("HTTP response failed: %v", err)
+			httpLogger.Warn(
+				"service.response.failed",
+				slog.String("reason", "write_failed"),
+			)
 		}
 	})
 
 	httpServer := &http.Server{
+		ErrorLog:          dependencylog.NewHTTPErrorLogger(httpLogger),
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       5 * time.Second,
@@ -58,11 +80,13 @@ func (r *Runtime) startServices() error {
 		_ = httpListener.Close()
 	})
 
-	r.startWorker(func() {
-		log.Printf("HTTP service: %s:8080", gatewayIP)
-		log.Printf(
-			"HTTP service ended: %v",
-			httpServer.Serve(httpListener),
+	r.startServiceWorker(httpLogger, func() {
+		err := httpServer.Serve(httpListener)
+
+		logServiceTermination(
+			httpLogger,
+			r.lifecycle.Context().Err() != nil,
+			err,
 		)
 	})
 
@@ -79,25 +103,32 @@ func (r *Runtime) startServices() error {
 		_ = udpConn.Close()
 	})
 
-	r.startWorker(func() {
-		log.Printf("UDP service: %s:9000", gatewayIP)
+	udpLogger := r.serviceLogger("udp", "udp")
 
+	r.startServiceWorker(udpLogger, func() {
 		buffer := make([]byte, 2048)
 
 		for {
 			n, remote, err := udpConn.ReadFrom(buffer)
 			if err != nil {
-				log.Printf("UDP service ended: %v", err)
+				logServiceTermination(
+					udpLogger,
+					r.lifecycle.Context().Err() != nil,
+					err,
+				)
 				return
 			}
 
-			log.Printf("UDP request from %s", remote)
+			udpLogger.Debug("service.request.received")
 
 			if _, err := udpConn.WriteTo(
 				buffer[:n],
 				remote,
 			); err != nil {
-				log.Printf("UDP response failed: %v", err)
+				udpLogger.Warn(
+					"service.response.failed",
+					slog.String("reason", "write_failed"),
+				)
 			}
 		}
 	})

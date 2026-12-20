@@ -40,6 +40,7 @@ production readiness.
 | [0005](0005-systemd-networkd-guest-integration.md) | systemd-networkd Guest Integration | Accepted for the initial NixOS integration |
 | [0006](0006-managed-guest-forwarder-lifecycle.md) | Managed Guest Forwarder Lifecycle | Accepted for the initial NixOS integration |
 | [0007](0007-canonical-guest-package-toolchain.md) | Canonical Guest Package Toolchain | Accepted |
+| [0008](0008-shared-host-logging-lifecycle.md) | Shared Host Logging Lifecycle | Accepted |
 
 The final production architecture selection remains subject
 to the documented technology evaluation.
