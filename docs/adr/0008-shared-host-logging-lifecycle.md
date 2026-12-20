@@ -134,10 +134,11 @@ of logging.
 Exceeding this grace period constitutes a host failure.
 It must not be interpreted as successful shutdown evidence.
 
-A process-owned watchdog remains active during signal-driven
-host operation and cleanup. After a 30-second shutdown
-budget, it requests fatal process termination with exit
-code 1 if that operation has not completed.
+A process-owned watchdog remains active after an operator
+shutdown signal, including host operation, cleanup,
+final failure reporting, and process termination.
+Expiration of the 30-second shutdown budget requests
+fatal process termination with exit code 1.
 
 Fatal termination does not guarantee completion of deferred
 cleanup, final telemetry collection, or log delivery.

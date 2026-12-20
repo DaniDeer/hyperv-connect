@@ -28,56 +28,19 @@ const (
 )
 
 func main() {
-	if err := runWithSignals(); err != nil {
-		_, _ = fmt.Fprintln(
-			os.Stderr,
-			"hyperv-connect:",
-			hostFailureReason(err),
-		)
-
-		if errors.Is(err, errHostLoggingCleanup) &&
-			hostFailureReason(err) != "logging_cleanup_failed" {
-			_, _ = fmt.Fprintln(
-				os.Stderr,
-				"hyperv-connect: logging_cleanup_failed",
-			)
-		}
-
-		if errors.Is(err, errHostLoggingReport) &&
-			hostFailureReason(err) != "logging_diagnostic_report_failed" {
-			_, _ = fmt.Fprintln(
-				os.Stderr,
-				"hyperv-connect: logging_diagnostic_report_failed",
-			)
-		}
-
-		if errors.Is(err, errHostCommandLine) {
-			os.Exit(2)
-		}
-
-		os.Exit(1)
-	}
-}
-
-// runWithSignals owns the process signal context and releases
-// it before main handles the final process outcome.
-func runWithSignals() error {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
 	)
 	defer stop()
 
-	stopWatchdog := watchHostShutdown(
+	runHostProcess(
 		ctx,
 		hostShutdownDeadline,
-		func() {
-			os.Exit(1)
-		},
+		run,
+		os.Stderr,
+		os.Exit,
 	)
-	defer stopWatchdog()
-
-	return run(ctx)
 }
 
 func run(ctx context.Context) error {

@@ -1040,8 +1040,10 @@ A shutdown request logging timeout is a host failure,
 even if subsequent resource cleanup succeeds.
 
 A process-owned watchdog provides a 30-second fatal
-termination budget for signal-driven host operation
-and cleanup. Expiration results in exit code 1.
+termination budget after an operator shutdown signal.
+It remains active through host operation, cleanup,
+final failure reporting, and process termination.
+Expiration results in exit code 1.
 
 This fallback does not establish successful resource
 cleanup, telemetry finalization, or log delivery.
