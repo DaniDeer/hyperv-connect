@@ -127,7 +127,21 @@ not establish that logging producers have stopped.
 Normal logger cleanup is not attempted on this path.
 
 Telemetry cleanup failure after successful network
-shutdown is classified separately.
+shutdown is classified separately and remains fatal.
+
+Final metric collection failure is a distinct diagnostic
+failure, not evidence of incomplete resource cleanup.
+It is reported through a structured error event.
+
+The host may accept another authorized VM connection
+after a collection failure only if network cleanup,
+callback deregistration, and provider shutdown succeed.
+
+Final collection and provider shutdown receive independent
+context-aware time budgets.
+
+A failed collection invalidates successful observability
+acceptance, even when runtime resource cleanup succeeds.
 
 After normal network shutdown, external process
 diagnostic delivery stops before logger cleanup.

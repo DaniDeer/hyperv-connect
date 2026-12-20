@@ -120,8 +120,8 @@ func (r *Runtime) startPeriodicCollection() {
 	})
 }
 
-// telemetryShutdownTimeout bounds the context-aware final collection
-// and provider shutdown independently of the network shutdown budget.
+// telemetryShutdownTimeout bounds each context-aware telemetry phase
+// independently of the network shutdown budget and of each other.
 const telemetryShutdownTimeout = 2 * time.Second
 
 // shutdownObservability releases runtime-owned telemetry resources.
@@ -129,17 +129,20 @@ const telemetryShutdownTimeout = 2 * time.Second
 // The caller must ensure that network shutdown has completed and that
 // no network handlers or service workers still use these resources.
 //
+// Final collection failures are reported independently of resource
+// cleanup and do not prevent runtime replacement after successful cleanup.
+//
 // This method is intended for serialized runtime lifecycle operations.
 func (r *Runtime) shutdownObservability() error {
 	if r.telemetry == nil {
 		return nil
 	}
 
-	ctx, cancel := context.WithTimeout(
+	collectionCtx, cancelCollection := context.WithTimeout(
 		context.Background(),
 		telemetryShutdownTimeout,
 	)
-	defer cancel()
+	defer cancelCollection()
 
 	var cleanupErr error
 
@@ -153,19 +156,22 @@ func (r *Runtime) shutdownObservability() error {
 	if r.telemetrySettings.Output() == config.MetricOutputLocal &&
 		r.telemetrySettings.OnShutdown() {
 		collectionErr = r.telemetry.EmitSnapshot(
-			ctx,
+			collectionCtx,
 			observability.SnapshotShutdown,
 		)
 	} else {
-		_, collectionErr = r.telemetry.Collect(ctx)
+		_, collectionErr = r.telemetry.Collect(collectionCtx)
 	}
 
+	cancelCollection()
+
 	if collectionErr != nil {
-		// Avoid propagating arbitrary SDK errors or diagnostic
-		// input to the host logging sink.
-		cleanupErr = errors.Join(
-			cleanupErr,
-			fmt.Errorf("final metric collection failed"),
+		// Collection failure does not establish a resource leak.
+		// Preserve failure evidence without exposing SDK error details.
+		r.telemetry.Telemetry().Logger().Error(
+			"metrics.collection.failed",
+			"component", "observability",
+			"trigger", "shutdown",
 		)
 	}
 
@@ -182,7 +188,13 @@ func (r *Runtime) shutdownObservability() error {
 
 	r.auditRegistrations = nil
 
-	if err := r.telemetry.Shutdown(ctx); err != nil {
+	shutdownCtx, cancelShutdown := context.WithTimeout(
+		context.Background(),
+		telemetryShutdownTimeout,
+	)
+	defer cancelShutdown()
+
+	if err := r.telemetry.Shutdown(shutdownCtx); err != nil {
 		cleanupErr = errors.Join(
 			cleanupErr,
 			fmt.Errorf("shutdown telemetry provider: %w", err),

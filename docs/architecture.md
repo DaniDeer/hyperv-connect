@@ -1027,8 +1027,21 @@ Normal runtime disconnection releases the runtime-owned
 network and telemetry resources without closing the
 process-owned logging sinks.
 
-A failed telemetry cleanup after successful network
-shutdown is distinguished from incomplete network cleanup.
+A failed telemetry resource cleanup after successful
+network shutdown is distinguished from incomplete
+network cleanup. Both prevent runtime replacement.
+
+A failed final metric collection is reported separately.
+If all network and telemetry resources are successfully
+released, the host may accept another authorized VM
+connection.
+
+Final collection and provider shutdown use independent
+context-aware time budgets. This does not establish an
+absolute completion deadline for all SDK operations.
+
+A collection failure remains invalid observability
+acceptance evidence, even when resource cleanup succeeds.
 
 Incomplete network runtime shutdown remains fatal.
 It does not establish that all logging producers have
