@@ -65,6 +65,11 @@ case "$1" in
             exit 1
         fi
 
+        if [[ "$MOCK_SCENARIO" == "slow-start" ]] &&
+            [[ "$(grep -c '^start$' "$MOCK_CALLS")" == "1" ]]; then
+            sleep 4
+        fi
+
         printf active > "$MOCK_STATE"
         ;;
     *)
@@ -90,6 +95,11 @@ fi
 if [[ "$MOCK_SCENARIO" == "recovery-failure" ]] &&
     grep -qx start "$MOCK_CALLS"; then
     exit 7
+fi
+
+if [[ "$MOCK_SCENARIO" == "late-response" ]] &&
+    grep -qx start "$MOCK_CALLS"; then
+    sleep 3
 fi
 
 printf 'PASS: native TCP networking'
@@ -170,6 +180,29 @@ printf 'PASS: native TCP networking'
         self.assertEqual(result.returncode, 1)
         self.assert_calls("stop", "start")
         self.assertIn("not ok 3", self.report.read_text())
+
+    def test_slow_service_start_respects_recovery_timeout(self):
+        result = self.run_recovery("slow-start")
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assert_calls("stop", "start", "start")
+        self.assertEqual(self.state.read_text(), "active")
+
+        self.assertIn(
+            "not ok 3 - Gateway recovery",
+            self.report.read_text(),
+        )
+
+    def test_late_gateway_response_is_not_success(self):
+        result = self.run_recovery("late-response")
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assert_calls("stop", "start")
+
+        report = self.report.read_text().splitlines()
+
+        self.assertIn("not ok 3 - Gateway recovery", report)
+        self.assertNotIn("ok 3 - Gateway recovery", report)
 
     def test_missing_sudo_authorization(self):
         result = self.run_recovery("sudo-failure")

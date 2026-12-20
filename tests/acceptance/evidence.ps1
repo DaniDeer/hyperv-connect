@@ -56,7 +56,10 @@ function Read-HostEvidence {
                 throw "missing_event_name at line $lineNumber"
             }
 
-            if ($record.'service.name' -cne "hyperv-connect") {
+            if (
+                $record.'service.name' -isnot [string] -or
+                $record.'service.name' -cne "hyperv-connect"
+            ) {
                 throw "invalid_service_identity at line $lineNumber"
             }
 
@@ -536,8 +539,23 @@ function Assert-RuntimeServiceEvidence {
     $stops = @{}
 
     $shutdownSnapshotObserved = $false
+    $drainCompleted = -1
 
-    foreach ($record in $Records) {
+    for ($i = 0; $i -lt $Records.Count; $i++) {
+        if (
+            $Records[$i].msg -ceq "runtime.shutdown.step.completed" -and
+            $Records[$i].step -ceq "drain service workers"
+        ) {
+            $drainCompleted = $i
+        }
+    }
+
+    Assert-EvidenceCondition (
+        $drainCompleted -gt $transport
+    ) "incomplete_runtime_shutdown_steps"
+
+    for ($i = 0; $i -lt $Records.Count; $i++) {
+        $record = $Records[$i]
         if (
             $record.msg -ceq "metrics.snapshot" -and
             $record.trigger -ceq "shutdown"
@@ -570,11 +588,20 @@ function Assert-RuntimeServiceEvidence {
 
         if ($record.msg -ceq "service.started") {
             Assert-EvidenceCondition (
+                $i -lt $started
+            ) "service_started_outside_startup"
+
+            Assert-EvidenceCondition (
                 -not $starts.ContainsKey($key)
             ) "duplicate_service_start"
 
             $starts[$key] = $true
         } else {
+            Assert-EvidenceCondition (
+                $i -gt $transport -and
+                $i -lt $drainCompleted
+            ) "service_stopped_outside_shutdown"
+
             Assert-EvidenceCondition (
                 $starts.ContainsKey($key) -and
                 -not $stops.ContainsKey($key)
@@ -708,6 +735,7 @@ function Assert-HostLifecycleEvidence {
         ) "invalid_runtime_event_boundary"
 
         $globalConnection = -1
+        $globalTransportEnd = -1
         $globalCleanup = -1
 
         for ($i = 0; $i -lt $Records.Count; $i++) {
@@ -719,6 +747,10 @@ function Assert-HostLifecycleEvidence {
 
             if ($record.msg -ceq "vm.connected") {
                 $globalConnection = $i
+            }
+
+            if ($record.msg -ceq "runtime.transport.ended") {
+                $globalTransportEnd = $i
             }
 
             if ($record.msg -ceq "runtime.cleanup.completed") {
@@ -751,6 +783,10 @@ function Assert-HostLifecycleEvidence {
             Assert-EvidenceCondition (
                 $globalConnection -lt $shutdownRequested
             ) "shutdown_precedes_final_runtime"
+
+            Assert-EvidenceCondition (
+                $shutdownRequested -lt $globalTransportEnd
+            ) "shutdown_after_final_transport_end"
         }
 
         $previousID = $runtimeID
@@ -825,7 +861,8 @@ function Assert-RuntimeFlowEvidence {
         [object[]]$Records,
         [switch]$RequirePolicyRejections,
         [switch]$RequireUDPIdleTimeout,
-        [switch]$RequireActiveUDPShutdown
+        [switch]$RequireActiveUDPShutdown,
+        [int]$ShutdownBoundary = -1
     )
 
     $transport = Get-EvidenceEventIndex `
@@ -1020,9 +1057,15 @@ function Assert-RuntimeFlowEvidence {
     }
 
     if ($RequireActiveUDPShutdown) {
+        Assert-EvidenceCondition (
+            $ShutdownBoundary -gt $transport -and
+            $ShutdownBoundary -lt $Records.Count
+        ) "invalid_udp_shutdown_boundary"
+
         $periodicActive = $false
 
-        foreach ($record in $Records) {
+        for ($i = 0; $i -lt $ShutdownBoundary; $i++) {
+            $record = $Records[$i]
             if (
                 $record.msg -ne "metrics.snapshot" -or
                 $record.trigger -ne "periodic"
@@ -1060,7 +1103,8 @@ function Assert-RuntimeFlowEvidence {
 
         $cancelled = @(
             $udpTransfers | Where-Object {
-                $_.outcome -ceq "cancelled"
+                $_.outcome -ceq "cancelled" -and
+                [array]::IndexOf($Records, $_) -ge $ShutdownBoundary
             }
         )
 
@@ -1094,6 +1138,10 @@ function Assert-HostFlowEvidence {
         $connections.Count -ge 2
     ) "missing_runtime_recovery"
 
+    $shutdownRequested = Get-EvidenceEventIndex `
+        -Records $Records `
+        -Message "host.shutdown.requested"
+
     for ($i = 0; $i -lt $connections.Count; $i++) {
         $runtimeID = $connections[$i].'runtime.id'
 
@@ -1103,8 +1151,21 @@ function Assert-HostFlowEvidence {
             }
         )
 
+        $shutdownBoundary = -1
+
+        if ($i -eq ($connections.Count - 1)) {
+            $shutdownBoundary = 0
+
+            for ($j = 0; $j -lt $shutdownRequested; $j++) {
+                if ($Records[$j].'runtime.id' -eq $runtimeID) {
+                    $shutdownBoundary++
+                }
+            }
+        }
+
         Assert-RuntimeFlowEvidence `
             -Records $runtimeRecords `
+            -ShutdownBoundary $shutdownBoundary `
             -RequirePolicyRejections:($i -eq 0) `
             -RequireUDPIdleTimeout:($i -eq 0) `
             -RequireActiveUDPShutdown:(

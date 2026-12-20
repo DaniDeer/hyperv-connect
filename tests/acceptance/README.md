@@ -166,6 +166,10 @@ and must not be used as real acceptance destinations.
 The profile is trusted Bash configuration and is sourced
 by the guest orchestrator. Review it before execution.
 
+Use canonical IPv4 CIDR notation for GUEST_ADDRESS.
+The interface name must satisfy the managed guest
+interface naming contract.
+
 Keep the local profiles outside version control.
 
 Before running acceptance, perform the native host
@@ -213,8 +217,12 @@ Do not start a second host runtime or exit observer.
 Open a terminal in the extracted acceptance directory
 on the NixOS guest.
 
-The managed hyperv-connect.service must be inactive
+The managed hyperv-connect.service must be loaded,
+inactive, dead, and have a successful service result
 before starting acceptance.
+
+An active, transitional, missing, or failed service
+does not satisfy the acceptance preflight.
 
 The orchestrator owns the service lifecycle for the
 duration of the acceptance run.
@@ -240,8 +248,11 @@ restart the managed service during the procedure.
 
 ### Synchronization Checkpoints
 
-The automated sequence was successfully qualified on
-2026-12-18 at revision `dfb23c0`.
+The original automated sequence was successfully qualified
+on 2026-12-18 at revision `dfb23c0`.
+
+Subsequent validation and synchronization changes require
+a new native acceptance run.
 
 Enter YES only after the corresponding host confirmation.
 A guest prompt alone does not establish host readiness.
@@ -256,8 +267,9 @@ confirmation to coordinate acceptance phases.
 | --- | --- |
 | Host startup | Start the guest when the host reports readiness |
 | Initial flow evidence | Enter YES in the guest after host confirmation |
-| Recovered flow evidence | Enter YES in the guest after host confirmation |
-| Active shutdown flow | Press Ctrl+C in the host launcher window |
+| Recovered flow evidence and inactive UDP baseline | Enter YES in the guest after host authorization |
+| Guest shutdown receipt | Paste the complete SHUTDOWN-READY line into the host orchestrator |
+| Correlated active shutdown flow | Press Ctrl+C in the host launcher window |
 | Final host evidence | Enter YES in the guest after final host PASS |
 
 The initial UDP checkpoint keeps the same guest UDP
@@ -267,11 +279,44 @@ After confirmation, the guest sends another request
 through that socket before transport recovery.
 
 The recovered flow checkpoint waits for completed
-recovered UDP evidence before authorizing a new
+recovered UDP evidence and a fresh metric snapshot
+with zero active UDP flows before authorizing a new
 shutdown probe.
 
-Request host shutdown promptly after the host
-orchestrator reports a fresh active UDP snapshot.
+The guest performs one bidirectional UDP DNS transfer
+and reports a shutdown receipt in the following format:
+
+```text
+SHUTDOWN-READY 1 1 33 123
+```
+
+The four values represent sent datagrams, received
+datagrams, sent bytes, and received bytes.
+
+The byte counts are measured transfer values.
+The example is illustrative; do not enter it manually.
+
+Copy the actual complete receipt line from the guest
+terminal into the waiting Windows host orchestrator
+and press Enter promptly.
+
+The host orchestrator requires exactly one new UDP
+forwarding request and exactly one active UDP flow
+relative to the captured baseline.
+
+Request host shutdown promptly when the orchestrator
+reports correlated active UDP shutdown flow readiness,
+before the configured UDP idle timeout expires.
+
+After shutdown, both structured logging sinks must
+contain the matching cancelled UDP flow, the transfer
+counts from the guest receipt, zero active UDP flows,
+and no additional UDP requests during the controlled
+shutdown observation window.
+
+This correlation applies to the isolated acceptance
+workload. It does not establish a general-purpose
+per-flow identity mechanism.
 
 Press Ctrl+C only in the host launcher window.
 
@@ -289,16 +334,17 @@ Both orchestrators must report successful completion.
 The independent host exit report must record exit
 code zero and the SHA256 of the closed console log.
 
-The guest service must be inactive after completion.
+The guest orchestrator verifies the final service state
+before reporting successful completion.
 
-Verify the final managed service state:
+The state can also be inspected independently:
 
 ```sh
 systemctl show hyperv-connect.service \
-    -p ActiveState -p SubState -p Result
+    -p LoadState -p ActiveState -p SubState -p Result
 ```
 
-The expected state is inactive, dead, and successful.
+The expected state is loaded, inactive, dead, and successful.
 
 The final host report permits only the three explicit
 Windows regression skips because those suites have
@@ -314,7 +360,12 @@ The upstream UDP DNS probe demonstrates authorized
 bidirectional DNS transport using an expected
 NXDOMAIN response.
 
-It does not establish successful public DNS resolution.
+The probe validates the response transaction identity,
+flags, question name, question type and class, and
+structural completeness of the DNS message.
+
+It does not implement a general-purpose DNS resolver
+or establish successful public DNS resolution.
 
 ### Failure Handling
 
@@ -327,8 +378,9 @@ the acceptance run.
 
 Preserve all generated evidence.
 
-If the host is still running, request graceful shutdown
-using Ctrl+C in its launcher window.
+If the host is still running, stop any optional live
+console log monitor and request graceful shutdown
+using Ctrl+C in the host launcher window.
 
 Leave the independent exit observer running until host
 termination or its bounded observation timeout.
@@ -354,6 +406,13 @@ The orchestrator refreshes sudo authorization before
 recovery and regular guest shutdown. Unexpected failure
 cleanup may still require manual authorization.
 
+Managed recovery includes service startup within the
+configured gateway recovery time budget. Connectivity
+observed after that deadline is not a successful recovery.
+
+Bounded failure cleanup and service restoration may
+continue beyond the observation deadline.
+
 Use a fresh acceptance directory for a subsequent run.
 Do not overwrite or reuse failed-run evidence.
 
@@ -377,7 +436,7 @@ Preserve the following guest report artifacts:
 - recovery.tap
 - guest-recovered.tap
 - network-recovered.log
-- network-shutdown.log
+- network-shutdown.log, including the actual shutdown receipt
 
 Record the source revision, archive SHA256, relevant
 Windows and Linux versions, and overall acceptance
@@ -586,6 +645,12 @@ In a separate PowerShell session, observe the runtime log:
 Get-Content .\host-acceptance.log -Tail 20 -Wait
 ```
 
+This optional log monitor must be stopped before
+requesting host shutdown so that it does not retain
+an open handle to the console evidence file.
+
+Do not stop the independent exit observer.
+
 The startup script preserves direct stdout and stderr
 redirection.
 
@@ -785,6 +850,8 @@ before host shutdown.
 
 Wait for a periodic metrics.snapshot event reporting
 at least one active UDP flow.
+
+Stop any optional Get-Content -Wait log monitor first.
 
 Request controlled shutdown before the flow expires
 using Ctrl+C in the host startup terminal.
@@ -1181,9 +1248,10 @@ isolated measurement of transport packet loss.
 
 After the guest performance script completes successfully:
 
-1. Request controlled shutdown with Ctrl+C in PowerShell A.
-2. Wait for PowerShell B to report the actual successful host exit.
-3. Stop the guest forwarder service.
+1. Stop any optional live console log monitor.
+2. Request controlled shutdown with Ctrl+C in PowerShell A.
+3. Wait for PowerShell B to report the actual successful host exit.
+4. Stop the guest forwarder service.
 
 ```bash
 sudo systemctl stop hyperv-connect.service
@@ -1207,6 +1275,61 @@ Validate the closed Windows console log and independent exit report:
     $records = @(Read-HostEvidence -Path ".\host-performance.log")
 
     Assert-NoLifecycleFailures -Records $records
+
+    $previous = -1
+    $runtimeID = $null
+
+    foreach ($message in @(
+        "host.started"
+        "vm.connected"
+        "runtime.started"
+        "runtime.transport.established"
+        "host.shutdown.requested"
+        "runtime.transport.ended"
+        "runtime.stopping"
+        "runtime.stopped"
+        "runtime.cleanup.completed"
+        "host.stopped"
+    )) {
+        $index = Get-EvidenceEventIndex `
+            -Records $records `
+            -Message $message
+
+        if ($index -le $previous) {
+            throw "Unexpected performance lifecycle order."
+        }
+
+        $record = $records[$index]
+
+        if ($message -ceq "vm.connected") {
+            $runtimeID = $record.'runtime.id'
+
+            if ($null -eq $runtimeID) {
+                throw "Missing performance runtime identity."
+            }
+        }
+
+        if ($message -clike "runtime.*") {
+            if ($record.'runtime.id' -ne $runtimeID) {
+                throw "Unexpected performance runtime identity."
+            }
+        }
+
+        if ($message -ceq "runtime.stopped") {
+            if (
+                -not (Test-EvidenceInteger $record.active_handlers) -or
+                $record.active_handlers -ne 0
+            ) {
+                throw "Performance runtime retained active handlers."
+            }
+        }
+
+        $previous = $index
+    }
+
+    if ($previous -ne ($records.Count - 1)) {
+        throw "Unexpected events after host shutdown."
+    }
 
     Write-Host "PASS: Native performance shutdown evidence"
 }
@@ -1388,10 +1511,12 @@ The script explicitly enables external TCP and UDP forwarding.
 Actual connectivity remains subject to the selected
 network policy and underlying host network controls.
 
-Monitor the generated runtime log in a second PowerShell
-using the command printed by the startup script.
+Optionally monitor the generated runtime log in a
+separate PowerShell using the printed command.
 
-Keep the startup terminal open.
+Stop this optional monitor before host shutdown.
+Keep the startup terminal and independent exit
+observer available.
 
 ### Linux Guest Startup
 
@@ -1491,11 +1616,12 @@ host runtime shutdown evidence.
 
 1. Start the independent exit observer.
 2. Wait for the observer to report READY.
-3. Press Ctrl+C in the host startup terminal.
-4. Verify the runtime log contains all shutdown steps.
-5. Verify the runtime reports zero active handlers.
-6. Verify successful exit evidence from the observer.
-7. Stop the guest startup script using Ctrl+C.
+3. Stop any optional live log monitor.
+4. Press Ctrl+C in the host startup terminal.
+5. Wait for successful exit evidence from the observer.
+6. Verify the closed runtime log contains all shutdown steps.
+7. Verify the runtime reports zero active handlers.
+8. Stop the guest startup script using Ctrl+C.
 
 The guest startup script attempts to terminate its
 forwarder process gracefully.

@@ -26,7 +26,11 @@ LOOPBACK = "127.0.0.1"
 
 
 def dns_response(transaction_id, flags=0x8183):
-    return struct.pack("!HHHHHH", transaction_id, flags, 1, 0, 0, 0)
+    return (
+        struct.pack("!HHHHHH", transaction_id, flags, 1, 0, 0, 0)
+        + probes.DNS_NAME
+        + struct.pack("!HH", 1, 1)
+    )
 
 
 class SynchronizationTests(unittest.TestCase):
@@ -102,9 +106,53 @@ class SynchronizationTests(unittest.TestCase):
             ):
                 probes.confirm_idle_timeout()
 
-        wait.assert_called_once_with(
-            [probes.sys.stdin], [], [], 300,
-        )
+        wait.assert_called_once()
+
+        readers, writers, errors, remaining = wait.call_args.args
+
+        self.assertEqual(readers, [probes.sys.stdin])
+        self.assertEqual(writers, [])
+        self.assertEqual(errors, [])
+        self.assertGreater(remaining, 0)
+        self.assertLessEqual(remaining, 300)
+
+    def test_confirmation_without_line_ending(self):
+        self.assert_rejected(b"YES")
+
+    def test_partial_confirmation_deadline(self):
+        command = [
+            sys.executable,
+            "-B",
+            "-c",
+            (
+                "import runpy, sys; "
+                "runpy.run_path(sys.argv[1])"
+                "['confirm_idle_timeout'](0.2)"
+            ),
+            str(Path(__file__).with_name("network-probes.py")),
+        ]
+
+        with subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as process:
+            try:
+                process.stdin.write(b"YES")
+                process.stdin.flush()
+
+                result = process.wait(timeout=3)
+
+                self.assertNotEqual(result, 0)
+                self.assertIn(
+                    b"UDP idle synchronization timeout",
+                    process.stderr.read(),
+                )
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
 
 
 class NetworkProbeTests(unittest.TestCase):
@@ -161,6 +209,100 @@ class NetworkProbeTests(unittest.TestCase):
             with self.subTest(message=message):
                 with self.assertRaisesRegex(RuntimeError, message):
                     probes.validate_dns_response(response, 1234, 3)
+
+
+    def test_dns_compressed_answer(self):
+        response = (
+            struct.pack("!HHHHHH", 1234, 0x8180, 1, 1, 0, 0)
+            + probes.DNS_NAME
+            + struct.pack("!HH", 1, 1)
+            + bytes.fromhex("c00c")
+            + struct.pack("!HHIH", 1, 1, 60, 4)
+            + socket.inet_aton("192.0.2.10")
+        )
+
+        probes.validate_dns_response(response, 1234, 0)
+
+    def test_dns_question_contract(self):
+        valid = dns_response(1234)
+
+        cases = (
+            (valid[:12], "Incomplete DNS name"),
+            (valid[:-1], "Incomplete DNS question"),
+            (
+                valid[:12] + valid[12:].replace(
+                    b"example", b"another",
+                ),
+                "Unexpected DNS question name",
+            ),
+            (
+                valid[:-4] + struct.pack("!HH", 28, 1),
+                "Unexpected DNS question type or class",
+            ),
+            (
+                valid[:-4] + struct.pack("!HH", 1, 3),
+                "Unexpected DNS question type or class",
+            ),
+            (
+                dns_response(1234, 0x8983),
+                "Unexpected DNS opcode",
+            ),
+            (
+                valid[:4] + struct.pack("!H", 0) + valid[6:],
+                "Unexpected DNS question count",
+            ),
+            (
+                valid[:4] + struct.pack("!H", 2) + valid[6:],
+                "Unexpected DNS question count",
+            ),
+            (
+                valid + b"unexpected",
+                "Unexpected trailing DNS data",
+            ),
+        )
+
+        for response, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    probes.validate_dns_response(response, 1234, 3)
+
+    def test_dns_resource_record_contract(self):
+        question = probes.DNS_NAME + struct.pack("!HH", 1, 1)
+
+        prefix = (
+            struct.pack("!HHHHHH", 1234, 0x8183, 1, 1, 0, 0)
+            + question
+        )
+
+        cases = (
+            (b"", "Incomplete DNS name"),
+            (bytes.fromhex("c0"), "Incomplete DNS compression pointer"),
+            (bytes.fromhex("c0ff"), "Invalid DNS compression pointer"),
+            (bytes.fromhex("c000"), "Invalid DNS compression pointer"),
+            (bytes.fromhex("40"), "Invalid DNS label length"),
+            (bytes.fromhex("03") + b"a", "Incomplete DNS label"),
+            (bytes.fromhex("c00c"), "Incomplete DNS resource record"),
+            (
+                bytes.fromhex("c00c")
+                + struct.pack("!HHIH", 1, 1, 60, 4)
+                + bytes.fromhex("01"),
+                "Incomplete DNS resource data",
+            ),
+        )
+
+        for record, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    probes.validate_dns_response(
+                        prefix + record, 1234, 3,
+                    )
+
+    def test_dns_case_insensitive_question_name(self):
+        response = dns_response(1234).replace(
+            b"example", b"EXAMPLE",
+        )
+
+        probes.validate_dns_response(response, 1234, 3)
 
     def test_tcp_allowed(self):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
@@ -258,7 +400,7 @@ class NetworkProbeTests(unittest.TestCase):
         self.assertIn("Sent datagrams: 3", output.getvalue())
         self.assertIn("Received datagrams: 3", output.getvalue())
         self.assertIn("Sent bytes: 99", output.getvalue())
-        self.assertIn("Received bytes: 36", output.getvalue())
+        self.assertIn("Received bytes: 99", output.getvalue())
 
     def test_udp_dns_reuse_after_checkpoint(self):
         requests = []
@@ -299,7 +441,7 @@ class NetworkProbeTests(unittest.TestCase):
         self.assertIn("Sent datagrams: 4", output.getvalue())
         self.assertIn("Received datagrams: 4", output.getvalue())
         self.assertIn("Sent bytes: 132", output.getvalue())
-        self.assertIn("Received bytes: 48", output.getvalue())
+        self.assertIn("Received bytes: 132", output.getvalue())
 
     def test_udp_dns_checkpoint_failure_closes_socket(self):
         with patch.object(probes.socket, "socket") as factory:
@@ -351,6 +493,131 @@ class NetworkProbeTests(unittest.TestCase):
 
             with self.assertRaisesRegex(RuntimeError, "Unexpected response"):
                 probes.udp_denied_probe((LOOPBACK, 53), LOOPBACK)
+
+
+    def invoke_shutdown_probe(self, target):
+        arguments = [
+            "network-probes.py",
+            "shutdown",
+            "--source",
+            LOOPBACK,
+            "--udp-allowed",
+            f"{target[0]}:{target[1]}",
+        ]
+
+        with patch.object(probes.sys, "argv", arguments):
+            probes.main()
+
+    def test_shutdown_transfer_receipt(self):
+        def respond(request):
+            transaction_id = struct.unpack("!H", request[:2])[0]
+            return dns_response(transaction_id)
+
+        output = io.StringIO()
+
+        with contextlib.redirect_stdout(output):
+            self.run_udp_server(
+                1,
+                respond,
+                self.invoke_shutdown_probe,
+            )
+
+        expected = (
+            f"SHUTDOWN-READY 1 1 "
+            f"{len(probes.dns_query(0))} "
+            f"{len(dns_response(0))}"
+        )
+
+        receipts = [
+            line
+            for line in output.getvalue().splitlines()
+            if line.startswith("SHUTDOWN-READY")
+        ]
+
+        self.assertEqual(receipts, [expected])
+
+    def test_failed_shutdown_has_no_receipt(self):
+        output = io.StringIO()
+
+        def client(target):
+            with self.assertRaises(RuntimeError):
+                self.invoke_shutdown_probe(target)
+
+        with contextlib.redirect_stdout(output):
+            self.run_udp_server(
+                1,
+                lambda request: b"invalid",
+                client,
+            )
+
+        self.assertNotIn(
+            "SHUTDOWN-READY",
+            output.getvalue(),
+        )
+
+    def test_other_phases_have_no_shutdown_receipt(self):
+        for phase in ("initial", "recovered"):
+            with self.subTest(phase=phase):
+                arguments = argparse.Namespace(
+                    phase=phase,
+                    validate_only=False,
+                    source=LOOPBACK,
+                    tcp_allowed=[(LOOPBACK, 80)],
+                    tcp_denied=(LOOPBACK, 81),
+                    udp_echo=(LOOPBACK, 9000),
+                    udp_allowed=(LOOPBACK, 53),
+                    udp_denied=(LOOPBACK, 54),
+                    dns_rcode=3,
+                )
+
+                output = io.StringIO()
+
+                with (
+                    patch.object(
+                        probes, "parse_args",
+                        return_value=arguments,
+                    ),
+                    patch.object(probes, "tcp_probe"),
+                    patch.object(probes, "udp_echo"),
+                    patch.object(probes, "udp_denied_probe"),
+                    patch.object(
+                        probes, "udp_dns_probe",
+                        return_value=(1, 1, 33, 123),
+                    ),
+                    contextlib.redirect_stdout(output),
+                ):
+                    probes.main()
+
+                self.assertNotIn(
+                    "SHUTDOWN-READY",
+                    output.getvalue(),
+                )
+
+    def test_validation_only_has_no_shutdown_receipt(self):
+        arguments = [
+            "network-probes.py",
+            "shutdown",
+            "--source",
+            LOOPBACK,
+            "--udp-allowed",
+            "127.0.0.1:53",
+            "--validate-only",
+        ]
+
+        output = io.StringIO()
+
+        with (
+            patch.object(probes.sys, "argv", arguments),
+            patch.object(probes, "udp_dns_probe") as transfer,
+            contextlib.redirect_stdout(output),
+        ):
+            probes.main()
+
+        transfer.assert_not_called()
+        self.assertNotIn(
+            "SHUTDOWN-READY",
+            output.getvalue(),
+        )
 
 
 if __name__ == "__main__":

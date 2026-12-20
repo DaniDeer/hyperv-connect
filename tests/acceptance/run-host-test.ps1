@@ -582,103 +582,337 @@ try {
         } "Unexpected additional runtime connection"
     }
 
-    $authorizedAfter = [DateTimeOffset]::UtcNow.AddSeconds(-5)
+    function New-ShutdownTestSnapshot {
+        param(
+            [int]$Active,
+            [int]$Requests,
+            [DateTimeOffset]$Time,
+            [string]$Trigger = "periodic",
+            [int]$RuntimeID = 2
+        )
 
-    $snapshot = [PSCustomObject]@{
-        msg = "metrics.snapshot"
-        'runtime.id' = 2
-        trigger = "periodic"
-        time = [DateTimeOffset]::UtcNow.ToString("o")
-        snapshot = [PSCustomObject]@{
-            metrics = @(
-                [PSCustomObject]@{
-                    name = "hyperv_connect.flow.active"
-                    attributes = [PSCustomObject]@{
-                        protocol = "udp"
+        return [PSCustomObject]@{
+            msg = "metrics.snapshot"
+            'runtime.id' = $RuntimeID
+            trigger = $Trigger
+            time = $Time.ToString("o")
+            snapshot = [PSCustomObject]@{
+                metrics = @(
+                    [PSCustomObject]@{
+                        name = "hyperv_connect.flow.active"
+                        attributes = [PSCustomObject]@{
+                            protocol = "udp"
+                        }
+                        value = $Active
                     }
-                    value = 1
-                }
-            )
+                    [PSCustomObject]@{
+                        name = "hyperv_connect.flow.requests"
+                        attributes = [PSCustomObject]@{
+                            protocol = "udp"
+                        }
+                        value = $Requests
+                    }
+                )
+            }
         }
     }
 
-    Test-Case "Fresh active shutdown snapshot" {
-        $records = @($recovered + $snapshot)
+    $now = [DateTimeOffset]::UtcNow
+    $authorizedAfter = $now.AddSeconds(-5)
 
+    $baselineSnapshot = New-ShutdownTestSnapshot `
+        -Active 0 -Requests 1 -Time $now.AddSeconds(-6)
+
+    $beforeProbe = @($recovered + $baselineSnapshot)
+
+    $baseline = Get-ShutdownUDPSnapshot -Records $beforeProbe
+
+    $activeSnapshot = New-ShutdownTestSnapshot `
+        -Active 1 -Requests 2 -Time $now
+
+    $activeRecords = @($beforeProbe + $activeSnapshot)
+
+    $receipt = ConvertFrom-ShutdownReceipt `
+        -Line "SHUTDOWN-READY 1 1 33 123"
+
+    Test-Case "Valid guest shutdown receipt" {
+        if (
+            $receipt.sent_datagrams -ne 1 -or
+            $receipt.received_datagrams -ne 1 -or
+            $receipt.sent_bytes -ne 33 -or
+            $receipt.received_bytes -ne 123
+        ) {
+            throw "Unexpected parsed shutdown receipt."
+        }
+    }
+
+    foreach ($invalid in @(
+        ""
+        "YES"
+        "SHUTDOWN-READY 0 1 33 123"
+        "SHUTDOWN-READY 1 2 33 123"
+        "SHUTDOWN-READY 1 1 0 123"
+        "SHUTDOWN-READY 1 1 33 4097"
+        "SHUTDOWN-READY 1 1 33 123 extra"
+        "shutdown-ready 1 1 33 123"
+    )) {
+        Test-Case "Reject invalid shutdown receipt: $invalid" {
+            Assert-Throws {
+                ConvertFrom-ShutdownReceipt -Line $invalid
+            } "Invalid guest shutdown"
+        }
+    }
+
+    Test-Case "Inactive UDP baseline" {
+        if (
+            $baseline.RuntimeID -ne 2 -or
+            $baseline.Active -ne 0 -or
+            $baseline.Requests -ne 1
+        ) {
+            throw "Unexpected baseline."
+        }
+    }
+
+    Test-Case "Correlated active shutdown flow" {
         if (-not (Test-ShutdownFlowReadiness `
-            -Records $records `
+            -Records $activeRecords `
+            -Baseline $baseline `
             -AuthorizedAfter $authorizedAfter)) {
-
-            throw "Shutdown readiness not recognized."
+            throw "Valid shutdown probe rejected."
         }
     }
 
-    Test-Case "Reject missing shutdown snapshot" {
-        if (Test-ShutdownFlowReadiness `
-            -Records $recovered `
-            -AuthorizedAfter $authorizedAfter) {
-
-            throw "Missing shutdown snapshot accepted."
+    foreach ($variant in @(
+        @{ Name = "Missing snapshot"; Records = $recovered }
+        @{ Name = "Unchanged baseline"; Records = $beforeProbe }
+        @{
+            Name = "Inactive flow"
+            Records = @($beforeProbe + (
+                New-ShutdownTestSnapshot -Active 0 `
+                    -Requests 2 -Time $now
+            ))
+        }
+        @{
+            Name = "Unchanged requests"
+            Records = @($beforeProbe + (
+                New-ShutdownTestSnapshot -Active 1 `
+                    -Requests 1 -Time $now
+            ))
+        }
+        @{
+            Name = "Multiple active flows"
+            Records = @($beforeProbe + (
+                New-ShutdownTestSnapshot -Active 2 `
+                    -Requests 2 -Time $now
+            ))
+        }
+        @{
+            Name = "Stale snapshot"
+            Records = @($beforeProbe + (
+                New-ShutdownTestSnapshot -Active 1 `
+                    -Requests 2 -Time $now.AddSeconds(-30)
+            ))
+        }
+        @{
+            Name = "Wrong runtime"
+            Records = @($beforeProbe + (
+                New-ShutdownTestSnapshot -Active 1 `
+                    -Requests 2 -Time $now -RuntimeID 1
+            ))
+        }
+    )) {
+        Test-Case "Reject shutdown readiness: $($variant.Name)" {
+            if (Test-ShutdownFlowReadiness `
+                -Records $variant.Records `
+                -Baseline $baseline `
+                -AuthorizedAfter $authorizedAfter) {
+                throw "Unexpected shutdown readiness."
+            }
         }
     }
 
-    Test-Case "Reject snapshot before shutdown authorization" {
-        $records = @($recovered + $snapshot)
-
+    Test-Case "Reject snapshot before authorization" {
         if (Test-ShutdownFlowReadiness `
-            -Records $records `
-            -AuthorizedAfter ([DateTimeOffset]::UtcNow.AddSeconds(1))) {
-
+            -Records $activeRecords `
+            -Baseline $baseline `
+            -AuthorizedAfter $now.AddSeconds(1)) {
             throw "Unauthorized snapshot accepted."
         }
     }
 
-    Test-Case "Reject stale shutdown snapshot" {
-        $original = $snapshot.time
+    Test-Case "Reject unrelated additional UDP request" {
+        $unexpected = New-ShutdownTestSnapshot `
+            -Active 1 -Requests 3 -Time $now
 
-        try {
-            $snapshot.time = (
-                [DateTimeOffset]::UtcNow.AddSeconds(-30)
-            ).ToString("o")
+        Assert-Throws {
+            Test-ShutdownFlowReadiness `
+                -Records @($beforeProbe + $unexpected) `
+                -Baseline $baseline `
+                -AuthorizedAfter $authorizedAfter
+        } "Unexpected UDP requests"
+    }
 
-            if (Test-ShutdownFlowReadiness `
-                -Records @($recovered + $snapshot) `
-                -AuthorizedAfter $authorizedAfter.AddMinutes(-1)) {
+    $shutdownEvent = [PSCustomObject]@{
+        msg = "host.shutdown.requested"
+    }
 
-                throw "Stale shutdown snapshot accepted."
+    Test-Case "Reject premature host shutdown" {
+        Assert-Throws {
+            Test-ShutdownFlowReadiness `
+                -Records @($activeRecords + $shutdownEvent) `
+                -Baseline $baseline `
+                -AuthorizedAfter $authorizedAfter
+        } "Recovered runtime ended before shutdown authorization"
+    }
+
+    Test-Case "Reject ambiguous UDP metric" {
+        $duplicate = New-ShutdownTestSnapshot `
+            -Active 1 -Requests 2 -Time $now
+
+        $duplicate.snapshot.metrics += $duplicate.snapshot.metrics[0]
+
+        Assert-Throws {
+            Get-ShutdownUDPSnapshot `
+                -Records @($beforeProbe + $duplicate)
+        } "Missing or ambiguous UDP metric"
+    }
+
+    $cancelled = [PSCustomObject]@{
+        msg = "flow.closed"
+        'runtime.id' = 2
+        protocol = "udp"
+        outcome = "cancelled"
+        sent_datagrams = 1
+        received_datagrams = 1
+        sent_bytes = 33
+        received_bytes = 123
+    }
+
+    $finalSnapshot = New-ShutdownTestSnapshot `
+        -Active 0 -Requests 2 `
+        -Time $now.AddSeconds(1) -Trigger "shutdown"
+
+    $finalRecords = @(
+        $activeRecords
+        $shutdownEvent
+        $cancelled
+        $finalSnapshot
+    )
+
+    Test-Case "Complete correlated UDP shutdown evidence" {
+        Assert-ShutdownProbeEvidence `
+            -Records $finalRecords `
+            -Baseline $baseline `
+            -Receipt $receipt
+    }
+
+    Test-Case "Reject missing cancelled UDP flow" {
+        Assert-Throws {
+            Assert-ShutdownProbeEvidence `
+                -Records @($activeRecords + $shutdownEvent + $finalSnapshot) `
+                -Baseline $baseline `
+                -Receipt $receipt
+        } "Unexpected shutdown UDP flow lifecycle"
+    }
+
+    Test-Case "Reject additional closed UDP flow" {
+        Assert-Throws {
+            Assert-ShutdownProbeEvidence `
+                -Records @($finalRecords + $cancelled) `
+                -Baseline $baseline `
+                -Receipt $receipt
+        } "Unexpected shutdown UDP flow lifecycle"
+    }
+
+    Test-Case "Reject UDP flow closed before shutdown" {
+        Assert-Throws {
+            Assert-ShutdownProbeEvidence `
+                -Records @(
+                    $activeRecords
+                    $cancelled
+                    $shutdownEvent
+                    $finalSnapshot
+                ) `
+                -Baseline $baseline `
+                -Receipt $receipt
+        } "UDP probe did not terminate during host shutdown"
+    }
+
+    foreach ($field in @(
+        "sent_datagrams"
+        "received_datagrams"
+        "sent_bytes"
+        "received_bytes"
+    )) {
+        Test-Case "Reject shutdown transfer mismatch: $field" {
+            $original = $cancelled.$field
+
+            try {
+                $cancelled.$field = $original + 1
+
+                Assert-Throws {
+                    Assert-ShutdownProbeEvidence `
+                        -Records $finalRecords `
+                        -Baseline $baseline `
+                        -Receipt $receipt
+                } "Shutdown UDP transfer mismatch"
+            } finally {
+                $cancelled.$field = $original
             }
-        } finally {
-            $snapshot.time = $original
         }
     }
 
-    Test-Case "Reject inactive UDP shutdown snapshot" {
-        $snapshot.snapshot.metrics[0].value = 0
+    Test-Case "Reject non-cancelled shutdown flow" {
+        $cancelled.outcome = "idle_timeout"
 
         try {
-            if (Test-ShutdownFlowReadiness `
-                -Records @($recovered + $snapshot) `
-                -AuthorizedAfter $authorizedAfter) {
-
-                throw "Inactive UDP snapshot accepted."
-            }
+            Assert-Throws {
+                Assert-ShutdownProbeEvidence `
+                    -Records $finalRecords `
+                    -Baseline $baseline `
+                    -Receipt $receipt
+            } "UDP probe did not terminate during host shutdown"
         } finally {
-            $snapshot.snapshot.metrics[0].value = 1
+            $cancelled.outcome = "cancelled"
         }
     }
 
-    Test-Case "Reject shutdown snapshot from initial runtime" {
-        $snapshot.'runtime.id' = 1
+    Test-Case "Reject missing final shutdown snapshot" {
+        Assert-Throws {
+            Assert-ShutdownProbeEvidence `
+                -Records @($activeRecords + $shutdownEvent + $cancelled) `
+                -Baseline $baseline `
+                -Receipt $receipt
+        } "Unexpected final UDP shutdown counters"
+    }
+
+    Test-Case "Reject residual active UDP flow" {
+        $finalSnapshot.snapshot.metrics[0].value = 1
 
         try {
-            if (Test-ShutdownFlowReadiness `
-                -Records @($recovered + $snapshot) `
-                -AuthorizedAfter $authorizedAfter) {
-
-                throw "Initial runtime snapshot accepted."
-            }
+            Assert-Throws {
+                Assert-ShutdownProbeEvidence `
+                    -Records $finalRecords `
+                    -Baseline $baseline `
+                    -Receipt $receipt
+            } "Unexpected final UDP shutdown counters"
         } finally {
-            $snapshot.'runtime.id' = 2
+            $finalSnapshot.snapshot.metrics[0].value = 0
+        }
+    }
+
+    Test-Case "Reject additional final UDP request" {
+        $finalSnapshot.snapshot.metrics[1].value = 3
+
+        try {
+            Assert-Throws {
+                Assert-ShutdownProbeEvidence `
+                    -Records $finalRecords `
+                    -Baseline $baseline `
+                    -Receipt $receipt
+            } "Unexpected final UDP shutdown counters"
+        } finally {
+            $finalSnapshot.snapshot.metrics[1].value = 2
         }
     }
 
@@ -777,6 +1011,195 @@ try {
         Assert-Throws {
             Assert-FinalHostTAP -Path "final.tap"
         } "Unexpected final host acceptance evidence"
+    }
+
+
+    function Test-ManualRegressionIntegrity {
+        param(
+            [string]$Fault = "None",
+            [string]$Target = "",
+            [switch]$SkipRegression
+        )
+
+        # Isolate operating system discovery from the actual
+        # regression execution and integrity validation.
+        function Get-CimInstance {
+            param([string]$ClassName)
+
+            switch ($ClassName) {
+                "Win32_OperatingSystem" {
+                    [PSCustomObject]@{
+                        Caption = "Synthetic Windows environment"
+                        Version = "10.0"
+                        BuildNumber = "1"
+                        OSArchitecture = "64-bit"
+                    }
+                }
+                "Win32_ComputerSystem" {
+                    [PSCustomObject]@{
+                        HypervisorPresent = $true
+                    }
+                }
+                default {
+                    throw "Unexpected operating system query."
+                }
+            }
+        }
+
+        function Get-Service {
+            [CmdletBinding()]
+            param([string]$Name)
+
+            if ($Name -ne "vmms") {
+                throw "Unexpected service query."
+            }
+
+            return [PSCustomObject]@{
+                Status = "Running"
+            }
+        }
+
+        $directory = Join-Path $root (
+            "integrity-" + [Guid]::NewGuid().ToString("N")
+        )
+
+        $null = New-Item -ItemType Directory -Path $directory
+
+        $hostBinary = Join-Path $directory "host-binary.dat"
+
+        Set-Content -LiteralPath $hostBinary `
+            -Value "Synthetic host artifact" `
+            -Encoding ASCII
+
+        $parameters = @{
+            ReportPath = Join-Path $directory "report.tap"
+            HostBinary = $hostBinary
+            ExpectedHostSHA256 = (
+                Get-FileHash -LiteralPath $hostBinary `
+                    -Algorithm SHA256
+            ).Hash
+        }
+
+        $binaries = @(
+            @{
+                Name = "HostTest"
+                PathKey = "TestBinary"
+                HashKey = "ExpectedTestSHA256"
+            }
+            @{
+                Name = "GatewayTest"
+                PathKey = "GatewayTestBinary"
+                HashKey = "ExpectedGatewayTestSHA256"
+            }
+            @{
+                Name = "DependencyTest"
+                PathKey = "DependencyTestBinary"
+                HashKey = "ExpectedDependencyTestSHA256"
+            }
+        )
+
+        foreach ($binary in $binaries) {
+            $binary.Path = Join-Path $directory (
+                $binary.Name + ".ps1"
+            )
+
+            $binary.Marker = $binary.Path + ".executed"
+
+            Set-Content -LiteralPath $binary.Path `
+                -Encoding ASCII `
+                -Value @(
+                    'Set-Content -LiteralPath "${PSCommandPath}.executed" -Value "invoked"'
+                    'exit 0'
+                )
+
+            $parameters[$binary.PathKey] = $binary.Path
+
+            $parameters[$binary.HashKey] = (
+                Get-FileHash -LiteralPath $binary.Path `
+                    -Algorithm SHA256
+            ).Hash
+
+            if ($binary.Name -eq $Target) {
+                switch ($Fault) {
+                    "Mismatch" {
+                        $parameters[$binary.HashKey] = "0" * 64
+                    }
+                    "NoHash" {
+                        $parameters[$binary.HashKey] = ""
+                    }
+                    "Missing" {
+                        Remove-Item -LiteralPath $binary.Path
+                    }
+                    default {
+                        throw "Unexpected integrity test fault."
+                    }
+                }
+            }
+        }
+
+        if ($SkipRegression) {
+            $parameters["SkipRegression"] = $true
+        }
+
+        & "$PSScriptRoot/host.ps1" @parameters
+
+        $actualExit = $LASTEXITCODE
+
+        $expectedExit = if ($Fault -eq "None") {
+            0
+        } else {
+            1
+        }
+
+        if ($actualExit -ne $expectedExit) {
+            throw "Unexpected host regression exit status."
+        }
+
+        foreach ($binary in $binaries) {
+            $executed = Test-Path -LiteralPath $binary.Marker
+
+            $expectedExecution = (
+                -not $SkipRegression -and
+                $binary.Name -ne $Target
+            )
+
+            if ($executed -ne $expectedExecution) {
+                throw "Unexpected regression execution: $($binary.Name)"
+            }
+        }
+    }
+
+    Test-Case "Verified regression binaries execute" {
+        Test-ManualRegressionIntegrity
+    }
+
+    foreach ($target in @(
+        "HostTest",
+        "GatewayTest",
+        "DependencyTest"
+    )) {
+        foreach ($fault in @(
+            "Mismatch",
+            "NoHash",
+            "Missing"
+        )) {
+            Test-Case "Block $target with $fault" {
+                Test-ManualRegressionIntegrity `
+                    -Target $target `
+                    -Fault $fault
+            }
+        }
+    }
+
+    Test-Case "Explicit regression skip prevents execution" {
+        Test-ManualRegressionIntegrity -SkipRegression
+    }
+
+    Test-Case "Integrity failure remains visible when regression is skipped" {
+        Test-ManualRegressionIntegrity `
+            -Target "DependencyTest" `
+            -Fault "Mismatch" `
+            -SkipRegression
     }
 
     Write-Host ""

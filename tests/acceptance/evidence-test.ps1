@@ -546,6 +546,28 @@ try {
         -Lines @($invalidService) `
         -ExpectedFailure "invalid_service_identity"
 
+
+    $invalidServiceTypes = @(
+        @{ Name = "Empty array"; Value = @() }
+        @{ Name = "Single-element array"; Value = @("hyperv-connect") }
+        @{ Name = "Mixed array"; Value = @("hyperv-connect", "other") }
+        @{ Name = "Numeric value"; Value = 1 }
+        @{ Name = "Null value"; Value = $null }
+    )
+
+    foreach ($case in $invalidServiceTypes) {
+        $invalidServiceType = New-EventJSON `
+            -Message "host.started" `
+            -Fields @{
+                "service.name" = $case.Value
+            }
+
+        Assert-EvidenceRejected `
+            -Name "Non-string service identity: $($case.Name)" `
+            -Lines @($invalidServiceType) `
+            -ExpectedFailure "invalid_service_identity"
+    }
+
     $invalidInstance = New-EventJSON `
         -Message "host.started" `
         -Fields @{
@@ -941,6 +963,169 @@ try {
         -Action {
             Assert-HostFlowEvidence -Records $missingCancellation
         }
+
+
+    function Move-EvidenceEventAfter {
+        param(
+            [object[]]$Records,
+            [scriptblock]$Moving,
+            [scriptblock]$Anchor
+        )
+
+        $selected = @($Records | Where-Object $Moving)
+        $anchors = @($Records | Where-Object $Anchor)
+
+        if ($selected.Count -ne 1 -or $anchors.Count -ne 1) {
+            throw "Unexpected evidence fixture event selection"
+        }
+
+        foreach ($record in $Records) {
+            if ([object]::ReferenceEquals($record, $selected[0])) {
+                continue
+            }
+
+            $record
+
+            if ([object]::ReferenceEquals($record, $anchors[0])) {
+                $selected[0]
+            }
+        }
+    }
+
+    $lateRequestSource = @(Read-HostEvidence -Path $path)
+
+    foreach ($event in $lateRequestSource) {
+        if (
+            $event.msg -ceq "runtime.transport.ended" -and
+            $event.'runtime.id' -eq 2
+        ) {
+            $event.reason = "peer_eof"
+        }
+    }
+
+    $lateRequest = @(
+        Move-EvidenceEventAfter `
+            -Records $lateRequestSource `
+            -Moving {
+                $_.msg -ceq "host.shutdown.requested"
+            } `
+            -Anchor {
+                $_.msg -ceq "runtime.cleanup.completed" -and
+                $_.'runtime.id' -eq 2
+            }
+    )
+
+    Assert-LifecycleRejected `
+        -Name "Shutdown requested after final runtime cleanup" `
+        -Records $lateRequest `
+        -ExpectedFailure "shutdown_after_final_transport_end"
+
+    $earlyCancellation = @(
+        Move-EvidenceEventAfter `
+            -Records $completeRecords `
+            -Moving {
+                $_.msg -ceq "flow.closed" -and
+                $_.protocol -ceq "udp" -and
+                $_.outcome -ceq "cancelled" -and
+                $_.'runtime.id' -eq 2
+            } `
+            -Anchor {
+                $_.msg -ceq "metrics.snapshot" -and
+                $_.trigger -ceq "periodic" -and
+                $_.'runtime.id' -eq 2
+            }
+    )
+
+    Assert-ValidationRejected `
+        -Name "UDP cancellation before host shutdown request" `
+        -ExpectedFailure "missing_udp_shutdown_cancellation" `
+        -Action {
+            Assert-HostFlowEvidence -Records $earlyCancellation
+        }
+
+    $lateActiveSnapshot = @(
+        Move-EvidenceEventAfter `
+            -Records $completeRecords `
+            -Moving {
+                $_.msg -ceq "metrics.snapshot" -and
+                $_.trigger -ceq "periodic" -and
+                $_.'runtime.id' -eq 2
+            } `
+            -Anchor {
+                $_.msg -ceq "host.shutdown.requested"
+            }
+    )
+
+    Assert-ValidationRejected `
+        -Name "Active UDP snapshot after shutdown request" `
+        -ExpectedFailure "missing_active_udp_snapshot" `
+        -Action {
+            Assert-HostFlowEvidence -Records $lateActiveSnapshot
+        }
+
+    $lateServiceStart = @(
+        Move-EvidenceEventAfter `
+            -Records $completeRecords `
+            -Moving {
+                $_.msg -ceq "service.started" -and
+                $_.'service.kind' -ceq "dns" -and
+                $_.protocol -ceq "tcp" -and
+                $_.'runtime.id' -eq 1
+            } `
+            -Anchor {
+                $_.msg -ceq "runtime.started" -and
+                $_.'runtime.id' -eq 1
+            }
+    )
+
+    Assert-LifecycleRejected `
+        -Name "DNS service started after runtime startup" `
+        -Records $lateServiceStart `
+        -ExpectedFailure "service_started_outside_startup"
+
+    $lateServiceStop = @(
+        Move-EvidenceEventAfter `
+            -Records $completeRecords `
+            -Moving {
+                $_.msg -ceq "service.stopped" -and
+                $_.'service.kind' -ceq "dns" -and
+                $_.protocol -ceq "tcp" -and
+                $_.'runtime.id' -eq 1
+            } `
+            -Anchor {
+                $_.msg -ceq "runtime.shutdown.step.completed" -and
+                $_.step -ceq "drain service workers" -and
+                $_.'runtime.id' -eq 1
+            }
+    )
+
+    Assert-LifecycleRejected `
+        -Name "DNS service stopped after worker drain" `
+        -Records $lateServiceStop `
+        -ExpectedFailure "service_stopped_outside_shutdown"
+
+    $asyncServiceStop = @(
+        Move-EvidenceEventAfter `
+            -Records $completeRecords `
+            -Moving {
+                $_.msg -ceq "service.stopped" -and
+                $_.'service.kind' -ceq "dns" -and
+                $_.protocol -ceq "tcp" -and
+                $_.'runtime.id' -eq 1
+            } `
+            -Anchor {
+                $_.msg -ceq "runtime.shutdown.step.started" -and
+                $_.step -ceq "drain service workers" -and
+                $_.'runtime.id' -eq 1
+            }
+    )
+
+    Assert-HostLifecycleEvidence `
+        -Records $asyncServiceStop `
+        -RequireRecovery
+
+    Write-Host "[PASS] Asynchronous service stop before worker drain completion"
+    $script:Passed++
 
     $fileRecords = @(Read-HostEvidence -Path $path)
 

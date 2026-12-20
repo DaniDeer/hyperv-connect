@@ -26,13 +26,28 @@ service_control() {
     timeout --kill-after=5s 30s sudo -n systemctl "$1" "$service"
 }
 
+guest_service_stopped() {
+    local state
+
+    state="$(timeout --kill-after=5s 10s systemctl show "$service" \
+        -p LoadState \
+        -p ActiveState \
+        -p SubState \
+        -p Result)" || return 1
+
+    grep -Fxq 'LoadState=loaded' <<<"$state" &&
+        grep -Fxq 'ActiveState=inactive' <<<"$state" &&
+        grep -Fxq 'SubState=dead' <<<"$state" &&
+        grep -Fxq 'Result=success' <<<"$state"
+}
+
 # Invoked indirectly by the EXIT trap.
 # shellcheck disable=SC2329
 cleanup() {
     local status=$?
 
     if ((service_owned == 1)); then
-        if ! service_control stop; then
+        if ! service_control stop || ! guest_service_stopped; then
             printf '[FAIL] Guest service cleanup failed\n' >&2
             status=1
         fi
@@ -166,10 +181,13 @@ import sys
 try:
     interface = os.environ["GUEST_INTERFACE"]
 
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}", interface):
+    if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}", interface):
         raise ValueError("Invalid guest interface name")
 
     guest = ipaddress.IPv4Interface(os.environ["GUEST_ADDRESS"])
+
+    if str(guest) != os.environ["GUEST_ADDRESS"]:
+        raise ValueError("Guest address must use canonical IPv4 CIDR notation")
     gateway = ipaddress.IPv4Address(os.environ["GATEWAY_IP"])
     expected = ipaddress.IPv4Address(os.environ["EXPECTED_IPV4"])
 
@@ -250,7 +268,9 @@ run_acceptance() {
 
     authorize_service_control
     service_control stop
+    guest_service_stopped || die "Guest service did not stop cleanly"
     service_owned=0
+    printf '[PASS] Guest service inactive, dead and successful\n'
 
     printf '\nPASS: Guest acceptance sequence completed.\n'
     printf 'Evidence directory: %s\n' "$report_dir"
@@ -316,8 +336,8 @@ main() {
     [[ ! -e "$report_dir" ]] ||
         die "Report directory already exists"
 
-    if systemctl is-active --quiet "$service"; then
-        die "Guest service must be inactive before acceptance"
+    if ! guest_service_stopped; then
+        die "Guest service must be loaded, inactive and clean before acceptance"
     fi
 
     validate_guest_profile

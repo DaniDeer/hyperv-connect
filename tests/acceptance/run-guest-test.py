@@ -260,6 +260,20 @@ class GuestProfileTests(unittest.TestCase):
         result = self.validate()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_interface_with_leading_underscore(self):
+        result = self.validate(GUEST_INTERFACE="_hvconnect0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_reject_noncanonical_guest_address(self):
+        for address in (
+            "192.168.127.2",
+            "192.168.127.2/255.255.255.0",
+            "192.168.127.2/024",
+        ):
+            with self.subTest(address=address):
+                result = self.validate(GUEST_ADDRESS=address)
+                self.assertNotEqual(result.returncode, 0)
+
     def test_invalid_interface(self):
         result = self.validate(GUEST_INTERFACE="../invalid")
         self.assertNotEqual(result.returncode, 0)
@@ -282,6 +296,95 @@ class GuestProfileTests(unittest.TestCase):
 
     def test_invalid_expected_address(self):
         result = self.validate(EXPECTED_IPV4="0.0.0.0")
+        self.assertNotEqual(result.returncode, 0)
+
+
+class GuestServiceStateTests(unittest.TestCase):
+    def validate(self, state, status=0):
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                """
+source "$1"
+
+timeout() {
+    printf '%s\\n' "$2_STATE"
+    return "$3_STATUS"
+}
+
+guest_service_stopped
+""".replace(
+                    '"$2_STATE"', '"$MOCK_STATE"',
+                ).replace(
+                    '"$3_STATUS"', '"$MOCK_STATUS"',
+                ),
+                "guest-service-state-test",
+                str(ORCHESTRATOR),
+            ],
+            env={
+                **os.environ,
+                "MOCK_STATE": state,
+                "MOCK_STATUS": str(status),
+            },
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+
+    def state(self, load="loaded", active="inactive",
+              sub="dead", result="success"):
+        return "\n".join((
+            f"LoadState={load}",
+            f"ActiveState={active}",
+            f"SubState={sub}",
+            f"Result={result}",
+        ))
+
+    def test_clean_stopped_service(self):
+        result = self.validate(self.state())
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_reject_active_service(self):
+        result = self.validate(
+            self.state(active="active", sub="running"),
+        )
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_reject_transitional_service_states(self):
+        for active, sub in (
+            ("activating", "start"),
+            ("deactivating", "stop"),
+            ("reloading", "reload"),
+        ):
+            with self.subTest(active=active):
+                result = self.validate(
+                    self.state(active=active, sub=sub),
+                )
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_reject_failed_service(self):
+        result = self.validate(
+            self.state(active="failed", sub="failed"),
+        )
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_reject_missing_service(self):
+        result = self.validate(self.state(load="not-found"))
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_reject_unsuccessful_service_result(self):
+        result = self.validate(self.state(result="exit-code"))
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_reject_missing_service_property(self):
+        result = self.validate(
+            "LoadState=loaded\nActiveState=inactive\nSubState=dead",
+        )
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_reject_service_state_query_failure(self):
+        result = self.validate(self.state(), status=1)
         self.assertNotEqual(result.returncode, 0)
 
 
@@ -349,6 +452,7 @@ class GuestSequenceTests(unittest.TestCase):
         "confirm:shutdown",
         "authorize:shutdown",
         "service:stop",
+        "service:verify",
     ]
 
     def run_sequence(self, failure=""):
@@ -373,6 +477,10 @@ event() {
 
 service_control() {
     event "service:$1"
+}
+
+guest_service_stopped() {
+    event "service:verify"
 }
 
 wait_for_gateway() {
@@ -476,7 +584,7 @@ run_acceptance
 
         self.assertEqual(
             events,
-            self.EXPECTED[:index + 1] + ["service:stop"],
+            self.EXPECTED[:index + 1] + ["service:stop", "service:verify"],
         )
 
         self.assertNotIn(
@@ -529,12 +637,33 @@ run_acceptance
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(
             events,
-            self.EXPECTED + ["service:stop"],
+            self.EXPECTED[:-1] + ["service:stop"],
         )
         self.assertIn(
             "Guest service cleanup failed",
             result.stderr,
         )
+        self.assertNotIn(
+            "PASS: Guest acceptance sequence completed.",
+            result.stdout,
+        )
+
+
+    def test_service_stop_verification_failure(self):
+        result, events = self.run_sequence("service:verify")
+
+        self.assertNotEqual(result.returncode, 0)
+
+        self.assertEqual(
+            events,
+            self.EXPECTED + ["service:stop", "service:verify"],
+        )
+
+        self.assertIn(
+            "Guest service cleanup failed",
+            result.stderr,
+        )
+
         self.assertNotIn(
             "PASS: Guest acceptance sequence completed.",
             result.stdout,

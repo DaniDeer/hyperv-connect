@@ -431,10 +431,39 @@ function Test-RecoveredFlowReadiness {
     return ($tcp.Count -ge 2 -and $udp.Count -ge 1)
 }
 
-function Test-ShutdownFlowReadiness {
+function Get-ShutdownUDPCounter {
+    param(
+        [object]$Snapshot,
+        [string]$Name
+    )
+
+    $points = @(
+        $Snapshot.snapshot.metrics | Where-Object {
+            $_.name -ceq "hyperv_connect.flow.$Name" -and
+            $_.attributes.protocol -ceq "udp"
+        }
+    )
+
+    if ($points.Count -ne 1) {
+        throw "Missing or ambiguous UDP metric: $Name"
+    }
+
+    $value = $points[0].value
+
+    if (
+        ($value -isnot [int] -and $value -isnot [long]) -or
+        $value -lt 0
+    ) {
+        throw "Invalid UDP metric: $Name"
+    }
+
+    return [long]$value
+}
+
+function Get-ShutdownUDPSnapshot {
     param(
         [object[]]$Records,
-        [DateTimeOffset]$AuthorizedAfter
+        [string]$Trigger = "periodic"
     )
 
     $runtime = @(
@@ -444,38 +473,279 @@ function Test-ShutdownFlowReadiness {
     $snapshots = @(
         $runtime | Where-Object {
             $_.msg -ceq "metrics.snapshot" -and
-            $_.trigger -ceq "periodic"
+            $_.trigger -ceq $Trigger
         }
     )
 
     if ($snapshots.Count -eq 0) {
-        return $false
+        return
     }
 
     $latest = $snapshots[-1]
-    $timestamp = [DateTimeOffset]$latest.time
 
-    if ($timestamp -le $AuthorizedAfter) {
+    return [PSCustomObject]@{
+        RuntimeID = $latest.'runtime.id'
+        Time = [DateTimeOffset]$latest.time
+        Active = Get-ShutdownUDPCounter `
+            -Snapshot $latest -Name "active"
+        Requests = Get-ShutdownUDPCounter `
+            -Snapshot $latest -Name "requests"
+    }
+}
+
+function Assert-ShutdownRuntimeAvailable {
+    param([object[]]$Records)
+
+    $shutdown = @(
+        $Records | Where-Object {
+            $_.msg -ceq "host.shutdown.requested"
+        }
+    )
+
+    $ended = @(
+        Get-RecoveredRuntimeRecords -Records $Records |
+            Where-Object {
+                $_.msg -ceq "runtime.transport.ended"
+            }
+    )
+
+    if ($shutdown.Count -ne 0 -or $ended.Count -ne 0) {
+        throw "Recovered runtime ended before shutdown authorization."
+    }
+}
+
+function Test-FreshShutdownSnapshot {
+    param([object]$Snapshot)
+
+    if ($null -eq $Snapshot) {
         return $false
     }
 
     $age = (
-        [DateTimeOffset]::UtcNow - $timestamp
+        [DateTimeOffset]::UtcNow - $Snapshot.Time
     ).TotalSeconds
 
-    if ($age -lt 0 -or $age -gt 15) {
+    return ($age -ge 0 -and $age -le 15)
+}
+
+function ConvertFrom-ShutdownReceipt {
+    param([string]$Line)
+
+    if ($Line -cnotmatch '^SHUTDOWN-READY 1 1 ([1-9][0-9]{0,3}) ([1-9][0-9]{0,3})$') {
+        throw "Invalid guest shutdown receipt."
+    }
+
+    $sent = [int]$Matches[1]
+    $received = [int]$Matches[2]
+
+    if ($sent -gt 4096 -or $received -gt 4096) {
+        throw "Invalid guest shutdown transfer size."
+    }
+
+    return [PSCustomObject]@{
+        sent_datagrams = 1
+        received_datagrams = 1
+        sent_bytes = $sent
+        received_bytes = $received
+    }
+}
+
+function Read-ShutdownReceipt {
+    param(
+        [System.Diagnostics.Process]$Process,
+        [int]$TimeoutSeconds = 300
+    )
+
+    if ([Console]::IsInputRedirected) {
+        throw "Shutdown receipt requires an interactive console."
+    }
+
+    Write-Host "Paste the complete SHUTDOWN-READY line from the guest:"
+
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $line = ""
+
+    while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        if ($null -ne $Process -and $Process.HasExited) {
+            throw "Observer exited before guest shutdown receipt."
+        }
+
+        if (-not [Console]::KeyAvailable) {
+            Start-Sleep -Milliseconds 100
+            continue
+        }
+
+        $key = [Console]::ReadKey($true)
+
+        if ($key.Key -eq [ConsoleKey]::Enter) {
+            Write-Host ""
+            return (ConvertFrom-ShutdownReceipt -Line $line)
+        }
+
+        if ($key.Key -eq [ConsoleKey]::Backspace) {
+            if ($line.Length -gt 0) {
+                $line = $line.Substring(0, $line.Length - 1)
+                [Console]::Write("`b `b")
+            }
+
+            continue
+        }
+
+        if (
+            [char]::IsControl($key.KeyChar) -or
+            $line.Length -ge 96
+        ) {
+            throw "Invalid shutdown receipt input."
+        }
+
+        $line += $key.KeyChar
+        [Console]::Write($key.KeyChar)
+    }
+
+    throw "Guest shutdown receipt timeout."
+}
+
+function Test-ShutdownFlowReadiness {
+    param(
+        [object[]]$Records,
+        [object]$Baseline,
+        [DateTimeOffset]$AuthorizedAfter
+    )
+
+    Assert-ShutdownRuntimeAvailable -Records $Records
+
+    $latest = Get-ShutdownUDPSnapshot -Records $Records
+
+    if (-not (Test-FreshShutdownSnapshot -Snapshot $latest)) {
         return $false
     }
 
-    $active = @(
-        $latest.snapshot.metrics | Where-Object {
-            $_.name -ceq "hyperv_connect.flow.active" -and
-            $_.attributes.protocol -ceq "udp" -and
-            $_.value -gt 0
-        }
+    if (
+        $latest.RuntimeID -ne $Baseline.RuntimeID -or
+        $latest.Time -le $AuthorizedAfter -or
+        $latest.Time -le $Baseline.Time
+    ) {
+        return $false
+    }
+
+    if (
+        $latest.Requests -lt $Baseline.Requests -or
+        $latest.Requests -gt ($Baseline.Requests + 1)
+    ) {
+        throw "Unexpected UDP requests during shutdown probe."
+    }
+
+    return (
+        $latest.Active -eq 1 -and
+        $latest.Requests -eq ($Baseline.Requests + 1)
+    )
+}
+
+function Assert-ShutdownProbeEvidence {
+    param(
+        [object[]]$Records,
+        [object]$Baseline,
+        [object]$Receipt
     )
 
-    return ($active.Count -eq 1)
+    $baselineIndex = -1
+    $shutdownIndex = -1
+    $closed = @()
+
+    for ($index = 0; $index -lt $Records.Count; $index++) {
+        $record = $Records[$index]
+
+        if ($record.msg -ceq "host.shutdown.requested") {
+            if ($shutdownIndex -ge 0) {
+                throw "Duplicate host shutdown request."
+            }
+
+            $shutdownIndex = $index
+        }
+
+        if (
+            -not $record.PSObject.Properties["runtime.id"] -or
+            $record.'runtime.id' -ne $Baseline.RuntimeID
+        ) {
+            continue
+        }
+
+        if (
+            $record.msg -ceq "metrics.snapshot" -and
+            $record.trigger -ceq "periodic" -and
+            [DateTimeOffset]$record.time -eq $Baseline.Time
+        ) {
+            if ($baselineIndex -ge 0) {
+                throw "Ambiguous shutdown metric baseline."
+            }
+
+            if (
+                (Get-ShutdownUDPCounter -Snapshot $record -Name "active") -ne 0 -or
+                (Get-ShutdownUDPCounter -Snapshot $record -Name "requests") -ne $Baseline.Requests
+            ) {
+                throw "Shutdown metric baseline mismatch."
+            }
+
+            $baselineIndex = $index
+        }
+
+        if (
+            $baselineIndex -ge 0 -and
+            $record.msg -ceq "flow.closed" -and
+            $record.protocol -ceq "udp"
+        ) {
+            $closed += [PSCustomObject]@{
+                Index = $index
+                Record = $record
+            }
+        }
+    }
+
+    if (
+        $baselineIndex -lt 0 -or
+        $shutdownIndex -le $baselineIndex -or
+        $closed.Count -ne 1
+    ) {
+        throw "Unexpected shutdown UDP flow lifecycle."
+    }
+
+    $flow = $closed[0]
+
+    if (
+        $flow.Index -le $shutdownIndex -or
+        $flow.Record.outcome -cne "cancelled"
+    ) {
+        throw "UDP probe did not terminate during host shutdown."
+    }
+
+    foreach ($field in @(
+        "sent_datagrams"
+        "received_datagrams"
+        "sent_bytes"
+        "received_bytes"
+    )) {
+        $actual = $flow.Record.$field
+
+        if (
+            ($actual -isnot [int] -and $actual -isnot [long]) -or
+            $actual -ne $Receipt.$field
+        ) {
+            throw "Shutdown UDP transfer mismatch: $field"
+        }
+    }
+
+    $final = Get-ShutdownUDPSnapshot `
+        -Records $Records -Trigger "shutdown"
+
+    if (
+        $null -eq $final -or
+        $final.RuntimeID -ne $Baseline.RuntimeID -or
+        $final.Time -lt $Baseline.Time -or
+        $final.Active -ne 0 -or
+        $final.Requests -ne ($Baseline.Requests + 1)
+    ) {
+        throw "Unexpected final UDP shutdown counters."
+    }
 }
 
 function Invoke-HostRuntime {
@@ -602,22 +872,53 @@ function Invoke-HostRuntime {
                 )
             }
 
-        Write-Host ""
+        $shutdownState = @{ Baseline = $null }
+
+        Wait-AcceptanceCondition `
+            -Description "Inactive UDP shutdown baseline" `
+            -Process $observer `
+            -TimeoutSeconds 30 `
+            -Condition {
+                $records = @(Read-LiveHostEvidence -Path $HostLog)
+
+                Assert-ShutdownRuntimeAvailable -Records $records
+
+                $snapshot = Get-ShutdownUDPSnapshot -Records $records
+
+                if (
+                    -not (Test-FreshShutdownSnapshot -Snapshot $snapshot) -or
+                    $snapshot.Active -ne 0 -or
+                    $snapshot.Requests -lt 1
+                ) {
+                    return $false
+                }
+
+                $shutdownState.Baseline = $snapshot
+
+                return $true
+            }
+
+        $shutdownBaseline = $shutdownState.Baseline
         $shutdownAuthorizedAfter = [DateTimeOffset]::UtcNow
 
+        Write-Host ""
+        Write-Host "UDP baseline requests: $($shutdownBaseline.Requests)"
         Write-Host "Confirm YES at the guest shutdown preparation checkpoint." `
             -ForegroundColor Green
 
+        $shutdownReceipt = Read-ShutdownReceipt -Process $observer
+
         Wait-AcceptanceCondition `
-            -Description "New active UDP shutdown flow" `
+            -Description "Correlated active UDP shutdown flow" `
             -Process $observer `
-            -TimeoutSeconds 300 `
+            -TimeoutSeconds 15 `
             -Condition {
                 $records = @(Read-LiveHostEvidence -Path $HostLog)
 
                 return (
                     Test-ShutdownFlowReadiness `
                         -Records $records `
+                        -Baseline $shutdownBaseline `
                         -AuthorizedAfter $shutdownAuthorizedAfter
                 )
             }
@@ -638,6 +939,17 @@ function Invoke-HostRuntime {
         }
 
         Assert-FinalHostReport -Hashes $Hashes
+
+        foreach ($path in @($HostLog, $HostFileLog)) {
+            $records = @(Read-LiveHostEvidence -Path $path)
+
+            Assert-ShutdownProbeEvidence `
+                -Records $records `
+                -Baseline $shutdownBaseline `
+                -Receipt $shutdownReceipt
+
+            Write-Host "[PASS] Correlated shutdown UDP evidence: $path"
+        }
 
         Write-Host ""
         Write-Host "Confirm YES at the final guest checkpoint." `

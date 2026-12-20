@@ -4,11 +4,13 @@
 import argparse
 import errno
 import ipaddress
+import os
 import secrets
 import socket
 import struct
 import sys
 import select
+import time
 
 
 TIMEOUT = 5
@@ -81,10 +83,69 @@ def dns_query(transaction_id):
     )
 
 
+def read_dns_name(message, offset):
+    labels = []
+    visited = set()
+    end = None
+    wire_length = 1
+
+    while True:
+        require(offset < len(message), "Incomplete DNS name")
+        require(offset not in visited, "Cyclic DNS compression")
+        visited.add(offset)
+
+        size = message[offset]
+
+        if size & 0xC0 == 0xC0:
+            require(
+                offset + 1 < len(message),
+                "Incomplete DNS compression pointer",
+            )
+
+            pointer = (
+                ((size & 0x3F) << 8) | message[offset + 1]
+            )
+
+            require(
+                12 <= pointer < offset,
+                "Invalid DNS compression pointer",
+            )
+
+            if end is None:
+                end = offset + 2
+
+            offset = pointer
+            continue
+
+        require(size <= 63, "Invalid DNS label length")
+        offset += 1
+
+        if size == 0:
+            return tuple(labels), offset if end is None else end
+
+        require(
+            offset + size <= len(message),
+            "Incomplete DNS label",
+        )
+
+        wire_length += size + 1
+        require(wire_length <= 255, "DNS name too long")
+
+        labels.append(message[offset:offset + size].lower())
+        offset += size
+
+
 def validate_dns_response(response, transaction_id, expected_rcode):
     require(len(response) >= 12, "Incomplete DNS response")
 
-    response_id, flags = struct.unpack("!HH", response[:4])
+    (
+        response_id,
+        flags,
+        questions,
+        answers,
+        authorities,
+        additional,
+    ) = struct.unpack("!HHHHHH", response[:12])
 
     require(
         response_id == transaction_id,
@@ -93,27 +154,99 @@ def validate_dns_response(response, transaction_id, expected_rcode):
 
     require(flags & 0x8000, "Expected DNS response")
     require(not flags & 0x0200, "Truncated DNS response")
+    require(not flags & 0x7800, "Unexpected DNS opcode")
 
     require(
         flags & 0x000F == expected_rcode,
         "Unexpected DNS response code",
     )
 
+    require(questions == 1, "Unexpected DNS question count")
 
-def confirm_idle_timeout():
+    name, offset = read_dns_name(response, 12)
+
+    require(
+        name == (b"example", b"invalid"),
+        "Unexpected DNS question name",
+    )
+
+    require(offset + 4 <= len(response), "Incomplete DNS question")
+
+    question_type, question_class = struct.unpack_from(
+        "!HH", response, offset,
+    )
+
+    require(
+        (question_type, question_class) == (1, 1),
+        "Unexpected DNS question type or class",
+    )
+
+    offset += 4
+
+    for _ in range(answers + authorities + additional):
+        _, offset = read_dns_name(response, offset)
+
+        require(
+            offset + 10 <= len(response),
+            "Incomplete DNS resource record",
+        )
+
+        _, _, _, data_length = struct.unpack_from(
+            "!HHIH", response, offset,
+        )
+
+        offset += 10
+
+        require(
+            offset + data_length <= len(response),
+            "Incomplete DNS resource data",
+        )
+
+        offset += data_length
+
+    require(offset == len(response), "Unexpected trailing DNS data")
+
+
+def confirm_idle_timeout(timeout=300):
     print(
         "Confirm initial host flow evidence and UDP idle timeout.",
         flush=True,
     )
     print("Enter YES to continue: ", end="", flush=True)
 
-    ready, _, _ = select.select([sys.stdin], [], [], 300)
+    deadline = time.monotonic() + timeout
+    response = bytearray()
 
-    require(ready, "UDP idle synchronization timeout")
-    require(
-        sys.stdin.readline().rstrip("\r\n") == "YES",
-        "UDP idle synchronization not confirmed",
-    )
+    while True:
+        remaining = deadline - time.monotonic()
+
+        require(remaining > 0, "UDP idle synchronization timeout")
+
+        ready, _, _ = select.select(
+            [sys.stdin], [], [], remaining,
+        )
+
+        require(ready, "UDP idle synchronization timeout")
+
+        character = os.read(sys.stdin.fileno(), 1)
+
+        require(character, "UDP idle synchronization not confirmed")
+
+        response.extend(character)
+
+        if character == b"\n":
+            require(
+                response in (b"YES\n", b"YES\r\n"),
+                "UDP idle synchronization not confirmed",
+            )
+
+            return
+
+        require(
+            b"YES\n".startswith(response)
+            or b"YES\r\n".startswith(response),
+            "UDP idle synchronization not confirmed",
+        )
 
 
 def udp_dns_probe(
@@ -170,6 +303,8 @@ def udp_dns_probe(
     print(f"Received datagrams: {count}")
     print(f"Sent bytes: {sent_bytes}")
     print(f"Received bytes: {received_bytes}")
+
+    return count, count, sent_bytes, received_bytes
 
 
 def udp_denied_probe(target, source):
@@ -259,7 +394,7 @@ def main():
     if args.phase == "initial":
         udp_denied_probe(args.udp_denied, source)
 
-    udp_dns_probe(
+    transfer = udp_dns_probe(
         args.udp_allowed,
         source,
         count=3 if args.phase == "initial" else 1,
@@ -270,6 +405,9 @@ def main():
     )
 
     print(f"PASS: {args.phase} network probes completed.")
+
+    if args.phase == "shutdown":
+        print("SHUTDOWN-READY", *transfer, flush=True)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,9 @@ service="hyperv-connect.service"
 restore_required=0
 
 service_control() {
-    timeout --kill-after=5s 30s sudo -n systemctl "$1" "$service"
+    local limit="${2:-30}"
+
+    timeout --kill-after=5s "${limit}s" sudo -n systemctl "$1" "$service"
 }
 
 # Invoked indirectly by the EXIT trap.
@@ -86,13 +88,14 @@ record_result() {
 
 probe() {
     local response
+    local limit="${1:-2}"
 
     response="$(curl \
         --noproxy '*' \
         --fail \
         --silent \
         --connect-timeout 1 \
-        --max-time 2 \
+        --max-time "$limit" \
         "http://${gateway}:8080/" 2>/dev/null)" &&
         [[ "$response" == "PASS: native TCP networking" ]]
 }
@@ -131,8 +134,14 @@ deadline=$((SECONDS + timeout))
 interrupted=0
 
 while ((SECONDS < deadline)); do
-    if ! probe; then
-        interrupted=1
+    remaining=$((deadline - SECONDS))
+    probe_limit=$((remaining < 2 ? remaining : 2))
+
+    if ! probe "$probe_limit"; then
+        if ((SECONDS < deadline)); then
+            interrupted=1
+        fi
+
         break
     fi
 
@@ -154,9 +163,14 @@ record_result "ok 2 - Transport interruption"
 printf 'Waiting for gateway recovery...\n'
 
 started=$SECONDS
+deadline=$((started + timeout))
 
 if ((managed == 1)); then
-    if ! service_control start; then
+    remaining=$((deadline - SECONDS))
+    start_limit=$((remaining < 30 ? remaining : 30))
+
+    if ((start_limit <= 0)) ||
+        ! service_control start "$start_limit"; then
         printf '[FAIL] Unable to start managed guest service\n'
         record_result "not ok 3 - Gateway recovery"
         exit 1
@@ -165,10 +179,11 @@ if ((managed == 1)); then
     restore_required=0
 fi
 
-deadline=$((started + timeout))
-
 while ((SECONDS < deadline)); do
-    if probe; then
+    remaining=$((deadline - SECONDS))
+    probe_limit=$((remaining < 2 ? remaining : 2))
+
+    if probe "$probe_limit" && ((SECONDS < deadline)); then
         elapsed=$((SECONDS - started))
 
         printf '[PASS] Gateway connectivity restored\n'

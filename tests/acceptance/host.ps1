@@ -89,7 +89,7 @@ function Test-BinaryIntegrity {
 
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         Write-Fail "$Name binary not found"
-        return
+        return $false
     }
 
     $hash = (Get-FileHash `
@@ -100,14 +100,16 @@ function Test-BinaryIntegrity {
 
     if ([string]::IsNullOrWhiteSpace($ExpectedHash)) {
         Write-Skip "$Name hash comparison: no expected hash"
-        return
+        return $false
     }
 
     if ($hash -eq $ExpectedHash) {
         Write-Pass "$Name binary integrity"
-    } else {
-        Write-Fail "$Name binary integrity"
+        return $true
     }
+
+    Write-Fail "$Name binary integrity"
+    return $false
 }
 
 Write-Section "Host Environment"
@@ -146,22 +148,22 @@ try {
 
 Write-Section "Binary Integrity"
 
-Test-BinaryIntegrity `
+$null = Test-BinaryIntegrity `
     -Name "Host" `
     -Path $HostBinary `
     -ExpectedHash $ExpectedHostSHA256
 
-Test-BinaryIntegrity `
+$testIntegrity = Test-BinaryIntegrity `
     -Name "Test" `
     -Path $TestBinary `
     -ExpectedHash $ExpectedTestSHA256
 
-Test-BinaryIntegrity `
+$gatewayTestIntegrity = Test-BinaryIntegrity `
     -Name "Gateway test" `
     -Path $GatewayTestBinary `
     -ExpectedHash $ExpectedGatewayTestSHA256
 
-Test-BinaryIntegrity `
+$dependencyTestIntegrity = Test-BinaryIntegrity `
     -Name "Dependency diagnostic test" `
     -Path $DependencyTestBinary `
     -ExpectedHash $ExpectedDependencyTestSHA256
@@ -170,10 +172,8 @@ Write-Section "Windows Regression"
 
 if ($SkipRegression) {
     Write-Skip "Windows regression explicitly skipped"
-} elseif (-not (
-    Test-Path -LiteralPath $TestBinary -PathType Leaf
-)) {
-    Write-Fail "Windows regression: test binary missing"
+} elseif (-not $testIntegrity) {
+    Write-Fail "Windows regression: test binary integrity not verified"
 } else {
     $testPath = (Resolve-Path -LiteralPath $TestBinary).Path
 
@@ -193,10 +193,8 @@ Write-Section "Windows Gateway Regression"
 
 if ($SkipRegression) {
     Write-Skip "Windows gateway regression explicitly skipped"
-} elseif (-not (
-    Test-Path -LiteralPath $GatewayTestBinary -PathType Leaf
-)) {
-    Write-Fail "Windows gateway regression: test binary missing"
+} elseif (-not $gatewayTestIntegrity) {
+    Write-Fail "Windows gateway regression: test binary integrity not verified"
 } else {
     $gatewayTestPath = (Resolve-Path -LiteralPath $GatewayTestBinary).Path
 
@@ -216,10 +214,8 @@ Write-Section "Windows Dependency Diagnostic Regression"
 
 if ($SkipRegression) {
     Write-Skip "Windows dependency regression explicitly skipped"
-} elseif (-not (
-    Test-Path -LiteralPath $DependencyTestBinary -PathType Leaf
-)) {
-    Write-Fail "Windows dependency regression: test binary missing"
+} elseif (-not $dependencyTestIntegrity) {
+    Write-Fail "Windows dependency regression: test binary integrity not verified"
 } else {
     $dependencyTestPath = (
         Resolve-Path -LiteralPath $DependencyTestBinary
