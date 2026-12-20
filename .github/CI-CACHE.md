@@ -74,12 +74,17 @@ on commit `5bbd98edb68cf267122ee09462c7d85f754188f3` and tree
 | Canonical gates | All six passed in 618 seconds |
 
 The action reported a successful first cache save. A later
-pull-request run, workflow `50674127631`, found and restored
-the exact key with `save: false`. That run still executes the
-canonical gates independently. These measurements do not
-identify how much archive size comes from toolchain paths
-versus Nix source snapshots, and do not establish that the
-cache contains every generated workspace artifact.
+pull-request run, workflow
+[`50674127631`](https://github.com/DaniDeer/hyperv-connect/actions/runs/50674127631),
+found and restored the exact key with `save: false`; all six
+canonical gates passed in 285 seconds. The cold main run
+reported 618 seconds for the same gate script, but those
+revisions were not a controlled performance comparison, so
+the difference cannot be attributed solely to cache restore.
+These measurements do not identify how much archive size
+comes from toolchain paths versus Nix source snapshots, and
+do not establish that the cache contains every generated
+workspace artifact.
 
 Cache behavior is an infrastructure performance concern.
 It is not a substitute for application qualification.
