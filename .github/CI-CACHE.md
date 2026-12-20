@@ -31,12 +31,15 @@ but cannot populate it.
 Cache failures do not bypass or weaken verification.
 Every canonical run executes all six quality gates.
 
-The cache must not contain credentials, private network
-configuration, or unsanitized native acceptance evidence.
-
-Local Nix path inputs may snapshot generated or ignored
-workspace files into the Nix store. Do not materialize
-sensitive files in CI workspaces.
+The cache action archives the Nix store, not the workspace
+artifact directories `dist/coverage` and `site` directly.
+Nix `path:` inputs may nevertheless snapshot generated or
+ignored checkout files into store source paths, which can
+then be present in the store archive. The exact contribution
+of such snapshots has not been isolated. Keep CI workspaces
+free of credentials, private network configuration, and
+unsanitized native acceptance evidence. The CI outputs here
+are generated from the clean repository checkout.
 
 ## Scope
 
@@ -49,23 +52,34 @@ of the canonical cache.
 No automatic cache purging or Nix garbage collection
 is configured.
 
-Coverage and documentation artifacts are regenerated
-and verified on every canonical run.
+Coverage and documentation artifacts are regenerated and
+verified on every canonical run; restoring the Nix cache
+does not restore or stand in for those qualification results.
 
-## Qualification
+## First trusted-main qualification
 
-The following measurements are required to evaluate
-cache effectiveness:
+The first trusted-main population completed in workflow
+[`50671966306`](https://github.com/DaniDeer/hyperv-connect/actions/runs/50671966306)
+on commit `5bbd98edb68cf267122ee09462c7d85f754188f3` and tree
+`363108d509fd52ae2be09c92c0ae95ec172589fc`.
 
-- Cold canonical workflow duration.
-- First trusted-main cache population.
-- Uploaded cache archive size.
-- Exact-key restore duration.
-- Warm canonical workflow duration.
-- Successful execution of all quality gates on a cache hit.
+| Observation | Result |
+| --- | --- |
+| Runner | Ubuntu 24.04, Linux AMD64 |
+| Nix | 2.36.0 |
+| Cache key | `nix-devshell-v1-Linux-X64-ubuntu-24.04-2.36.0-49bfd1c7f99687a2974b4468d127f1d9dc6d5cbd734faa1793535cc1283eec5f` |
+| Restore | Cold miss |
+| Nix store NAR size before save | 5,544,396,672 bytes |
+| Compressed archive upload | 1,684,179,237 bytes |
+| Canonical gates | All six passed in 618 seconds |
 
-Hosted cache qualification remains pending until
-the corresponding workflow runs are available.
+The action reported a successful first cache save. A later
+pull-request run, workflow `50674127631`, found and restored
+the exact key with `save: false`. That run still executes the
+canonical gates independently. These measurements do not
+identify how much archive size comes from toolchain paths
+versus Nix source snapshots, and do not establish that the
+cache contains every generated workspace artifact.
 
 Cache behavior is an infrastructure performance concern.
 It is not a substitute for application qualification.
