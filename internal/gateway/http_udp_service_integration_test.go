@@ -182,6 +182,7 @@ func testInternalHTTPUDPServiceIsolation(
 				{},
 				[]byte("internal UDP echo"),
 				bytes.Repeat([]byte{0xab}, 1024),
+				bytes.Repeat([]byte{0x5c}, 4096),
 				{0x00, 0xff, 0x42},
 			}
 
