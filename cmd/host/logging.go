@@ -46,6 +46,9 @@ func hostFailureReason(err error) string {
 	case errors.Is(err, errHostRuntimeTelemetryShutdown):
 		return "runtime_telemetry_shutdown_failed"
 
+	case errors.Is(err, errHostShutdownRequestTimeout):
+		return "shutdown_request_logging_timeout"
+
 	case errors.Is(err, errHostLoggingAcquisition):
 		return "logging_acquisition_failed"
 

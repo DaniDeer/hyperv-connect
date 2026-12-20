@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"time"
 
 	"github.com/DaniDeer/hyperv-connect/internal/dependencylog"
 	"github.com/DaniDeer/hyperv-connect/internal/gateway"
@@ -20,6 +21,11 @@ import (
 )
 
 const serviceID = "00000400-FACB-11E6-BD58-64006A7986D3"
+
+const (
+	hostShutdownRequestTimeout = time.Second
+	hostShutdownDeadline       = 30 * time.Second
+)
 
 func main() {
 	if err := runWithSignals(); err != nil {
@@ -61,6 +67,15 @@ func runWithSignals() error {
 		os.Interrupt,
 	)
 	defer stop()
+
+	stopWatchdog := watchHostShutdown(
+		ctx,
+		hostShutdownDeadline,
+		func() {
+			os.Exit(1)
+		},
+	)
+	defer stopWatchdog()
 
 	return run(ctx)
 }
@@ -178,7 +193,7 @@ func serveHost(
 	configuration hostConfiguration,
 	mode gateway.ForwardingMode,
 	logger *slog.Logger,
-) error {
+) (runErr error) {
 	vmReference, err := observability.NewVMReferenceGenerator()
 	if err != nil {
 		return err
@@ -240,8 +255,21 @@ func serveHost(
 		func() {
 			_ = listener.Close()
 		},
+		hostShutdownRequestTimeout,
 	)
-	defer releaseShutdownContext()
+	defer func() {
+		releaseShutdownContext()
+
+		if errors.Is(
+			context.Cause(runtimeContext),
+			errHostShutdownRequestTimeout,
+		) {
+			runErr = errors.Join(
+				runErr,
+				errHostShutdownRequestTimeout,
+			)
+		}
+	}()
 
 	var runtimeID uint64
 

@@ -1008,6 +1008,7 @@ sequenceDiagram
         T-->>L: Configured snapshots
     end
 
+    H->>L: Emit shutdown request
     H->>R: Request controlled shutdown
     R->>R: Stop admission and network services
     R->>R: Drain handlers and workers
@@ -1026,6 +1027,24 @@ sequenceDiagram
 Normal runtime disconnection releases the runtime-owned
 network and telemetry resources without closing the
 process-owned logging sinks.
+
+Controlled host shutdown normally publishes its request
+event before runtime cancellation and listener closure.
+
+A blocked shutdown request logging call must not prevent
+network cancellation indefinitely. After a one-second grace
+period, cancellation and listener closure are initiated
+independently of the logging call.
+
+A shutdown request logging timeout is a host failure,
+even if subsequent resource cleanup succeeds.
+
+A process-owned watchdog provides a 30-second fatal
+termination budget for signal-driven host operation
+and cleanup. Expiration results in exit code 1.
+
+This fallback does not establish successful resource
+cleanup, telemetry finalization, or log delivery.
 
 A failed telemetry resource cleanup after successful
 network shutdown is distinguished from incomplete

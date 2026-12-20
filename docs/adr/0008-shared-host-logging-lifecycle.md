@@ -122,6 +122,27 @@ Emit the final host lifecycle event before logger cleanup.
 
 Handle logger cleanup errors explicitly.
 
+For controlled operator shutdown, the host normally emits
+the shutdown request event before cancelling the runtime
+and closing the listener.
+
+The shutdown request logging call has a one-second grace
+period. If it does not return within that period, runtime
+cancellation and listener closure are initiated independently
+of logging.
+
+Exceeding this grace period constitutes a host failure.
+It must not be interpreted as successful shutdown evidence.
+
+A process-owned watchdog remains active during signal-driven
+host operation and cleanup. After a 30-second shutdown
+budget, it requests fatal process termination with exit
+code 1 if that operation has not completed.
+
+Fatal termination does not guarantee completion of deferred
+cleanup, final telemetry collection, or log delivery.
+The watchdog is not a substitute for graceful shutdown.
+
 Incomplete network runtime shutdown is fatal and does
 not establish that logging producers have stopped.
 Normal logger cleanup is not attempted on this path.

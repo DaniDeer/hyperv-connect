@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -40,6 +41,7 @@ func TestHostShutdownContextOrdering(t *testing.T) {
 		func() {
 			close(listenerClosed)
 		},
+		10*time.Second,
 	)
 
 	var releaseWriterOnce sync.Once
@@ -109,6 +111,7 @@ func TestHostShutdownContextReleaseWithoutSignal(t *testing.T) {
 		func() {
 			close(listenerClosed)
 		},
+		10*time.Second,
 	)
 
 	release()
@@ -150,6 +153,7 @@ func TestHostShutdownContextRepeatedRelease(t *testing.T) {
 				parent,
 				slog.New(slog.DiscardHandler),
 				func() {},
+				10*time.Second,
 			)
 
 			if tt.requested {
@@ -177,5 +181,107 @@ func TestHostShutdownContextRepeatedRelease(t *testing.T) {
 				t.Fatal("repeated release blocked")
 			}
 		})
+	}
+}
+
+func TestHostShutdownContextBlockedLogging(t *testing.T) {
+	parent, requestShutdown := context.WithCancel(t.Context())
+	defer requestShutdown()
+
+	writer := &shutdownOrderWriter{
+		entered: make(chan string, 1),
+		release: make(chan struct{}),
+	}
+
+	logger := slog.New(slog.NewJSONHandler(writer, nil))
+	listenerClosed := make(chan struct{})
+
+	ctx, release := newHostShutdownContext(
+		parent,
+		logger,
+		func() {
+			close(listenerClosed)
+		},
+		50*time.Millisecond,
+	)
+
+	defer func() {
+		close(writer.release)
+		release()
+	}()
+
+	requestShutdown()
+
+	select {
+	case <-writer.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown logging did not start")
+	}
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("blocked logging prevented runtime cancellation")
+	}
+
+	if !errors.Is(
+		context.Cause(ctx),
+		errHostShutdownRequestTimeout,
+	) {
+		t.Fatal("missing shutdown logging timeout cause")
+	}
+
+	select {
+	case <-listenerClosed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("blocked logging prevented listener closure")
+	}
+}
+
+func TestHostShutdownWatchdogTimeout(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	expired := make(chan struct{})
+
+	release := watchHostShutdown(
+		ctx,
+		50*time.Millisecond,
+		func() {
+			close(expired)
+		},
+	)
+	defer release()
+
+	cancel()
+
+	select {
+	case <-expired:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown watchdog did not expire")
+	}
+}
+
+func TestHostShutdownWatchdogCompleted(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	expired := make(chan struct{})
+
+	release := watchHostShutdown(
+		ctx,
+		50*time.Millisecond,
+		func() {
+			close(expired)
+		},
+	)
+
+	release()
+	cancel()
+
+	select {
+	case <-expired:
+		t.Fatal("completed host triggered shutdown watchdog")
+	case <-time.After(100 * time.Millisecond):
 	}
 }
