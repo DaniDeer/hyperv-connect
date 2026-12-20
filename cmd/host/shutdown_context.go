@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"log/slog"
+	"sync"
 )
 
 // newHostShutdownContext separates the host shutdown signal from
 // runtime cancellation to establish deterministic event ordering.
 //
 // The caller must release the context after runtime cleanup.
+// Repeated and concurrent release calls are safe.
 func newHostShutdownContext(
 	parent context.Context,
 	logger *slog.Logger,
@@ -29,12 +31,16 @@ func newHostShutdownContext(
 		closeListener()
 	})
 
-	release := func() {
-		if !stop() {
-			<-done
-		}
+	var releaseOnce sync.Once
 
-		cancel()
+	release := func() {
+		releaseOnce.Do(func() {
+			if !stop() {
+				<-done
+			}
+
+			cancel()
+		})
 	}
 
 	return runtimeContext, release

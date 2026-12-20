@@ -70,7 +70,9 @@ Write-Host "Start the exit observer in another PowerShell:"
 Write-Host ".\watch-host-exit.ps1 -ConfigPath $ConfigPath -HostBinary $HostBinary -LogPath $LogPath"
 Write-Host ""
 Write-Host "Wait for the exit observer to report READY."
-Write-Host "Press Ctrl+C to request controlled shutdown."
+Write-Host "Stop any optional Get-Content -Wait log monitor first."
+Write-Host "Keep the independent exit observer running."
+Write-Host "Press Ctrl+C in THIS window to request controlled shutdown."
 Write-Host ""
 
 # Preserve the validated direct stdout/stderr redirection.

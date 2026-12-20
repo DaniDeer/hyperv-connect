@@ -24,6 +24,20 @@ func (r *Runtime) startWorker(fn func()) {
 	}()
 }
 
+// startServiceWorker publishes the service lifecycle marker
+// synchronously before launching the registered worker.
+//
+// The marker establishes startup ordering. It does not imply
+// that the service has already processed network requests.
+func (r *Runtime) startServiceWorker(
+	logger *slog.Logger,
+	fn func(),
+) {
+	logger.Info("service.started")
+
+	r.startWorker(fn)
+}
+
 func (r *Runtime) startServices() error {
 	httpListener, err := gonet.ListenTCP(
 		r.stack, virtualAddress(8080), ipv4.ProtocolNumber,
@@ -66,9 +80,7 @@ func (r *Runtime) startServices() error {
 		_ = httpListener.Close()
 	})
 
-	r.startWorker(func() {
-		httpLogger.Info("service.started")
-
+	r.startServiceWorker(httpLogger, func() {
 		err := httpServer.Serve(httpListener)
 
 		logServiceTermination(
@@ -93,9 +105,7 @@ func (r *Runtime) startServices() error {
 
 	udpLogger := r.serviceLogger("udp", "udp")
 
-	r.startWorker(func() {
-		udpLogger.Info("service.started")
-
+	r.startServiceWorker(udpLogger, func() {
 		buffer := make([]byte, 2048)
 
 		for {

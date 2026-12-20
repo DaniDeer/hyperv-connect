@@ -133,3 +133,49 @@ func TestHostShutdownContextReleaseWithoutSignal(t *testing.T) {
 	default:
 	}
 }
+
+func TestHostShutdownContextRepeatedRelease(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		requested bool
+	}{
+		{name: "without shutdown signal"},
+		{name: "after shutdown signal", requested: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			parent, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			ctx, release := newHostShutdownContext(
+				parent,
+				slog.New(slog.DiscardHandler),
+				func() {},
+			)
+
+			if tt.requested {
+				cancel()
+
+				select {
+				case <-ctx.Done():
+				case <-time.After(5 * time.Second):
+					t.Fatal("shutdown cancellation timeout")
+				}
+			}
+
+			release()
+
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+				release()
+			}()
+
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("repeated release blocked")
+			}
+		})
+	}
+}

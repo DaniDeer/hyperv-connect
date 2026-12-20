@@ -90,6 +90,10 @@ probe() {
     local response
     local limit="${1:-2}"
 
+    if ((limit <= 0)); then
+        return 1
+    fi
+
     response="$(curl \
         --noproxy '*' \
         --fail \
@@ -135,6 +139,11 @@ interrupted=0
 
 while ((SECONDS < deadline)); do
     remaining=$((deadline - SECONDS))
+
+    if ((remaining <= 0)); then
+        break
+    fi
+
     probe_limit=$((remaining < 2 ? remaining : 2))
 
     if ! probe "$probe_limit"; then
@@ -181,6 +190,11 @@ fi
 
 while ((SECONDS < deadline)); do
     remaining=$((deadline - SECONDS))
+
+    if ((remaining <= 0)); then
+        break
+    fi
+
     probe_limit=$((remaining < 2 ? remaining : 2))
 
     if probe "$probe_limit" && ((SECONDS < deadline)); then

@@ -59,9 +59,7 @@ func (r *Runtime) startDHCP() error {
 
 	logger := r.serviceLogger("dhcp", "udp")
 
-	r.startWorker(func() {
-		logger.Info("service.started")
-
+	r.startServiceWorker(logger, func() {
 		err := server.Serve()
 
 		logServiceTermination(

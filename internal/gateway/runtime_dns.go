@@ -161,10 +161,8 @@ func (r *Runtime) startDNSServer(
 
 	logger := r.serviceLogger("dns", protocol)
 
-	r.startWorker(func() {
+	r.startServiceWorker(logger, func() {
 		defer close(done)
-
-		logger.Info("service.started")
 
 		err := server.ActivateAndServe()
 
