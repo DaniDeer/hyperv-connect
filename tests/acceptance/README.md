@@ -213,8 +213,9 @@ If rollback is required:
 5. Compare against the retained pre-upgrade configuration
    as a compatibility reference. Do not restore outdated
    authorization or operational settings.
-6. Validate the candidate configuration against the
-   previous host version.
+6. Validate the candidate configuration using the
+   previous host configuration loader in an isolated
+   non-production environment, as described below.
 7. Confirm acceptance of the previous version's resource
    admission limitations.
 8. Restore the previous executable and start it with the
@@ -229,6 +230,73 @@ created exclusively for the updated host.
 
 Keep rollback configuration files local and exclude
 environment-specific configuration from public evidence.
+
+#### Offline Rollback Configuration Validation
+
+Use an isolated, trusted development environment without
+access to the production Hyper-V service.
+
+Extract the exact source revision corresponding to the
+retained previous executable into a disposable directory.
+Verify the revision against the retained build provenance
+and use its pinned development toolchain.
+
+In that source tree, create a temporary file named
+cmd/host/rollback_candidate_test.go:
+
+```go
+package main
+
+import (
+    "os"
+    "testing"
+)
+
+func TestRollbackCandidate(t *testing.T) {
+    path := os.Getenv("HVC_ROLLBACK_CONFIG")
+    if path == "" {
+        t.Fatal("rollback configuration path is required")
+    }
+
+    if _, err := loadHostConfiguration(path, "", ""); err != nil {
+        t.Fatal("rollback configuration rejected")
+    }
+
+    t.Log("PASS: Previous host configuration loader accepted candidate")
+}
+```
+
+Set HVC_ROLLBACK_CONFIG to the absolute path of the
+locally retained rollback candidate.
+
+Run the configuration-only test from the previous source
+tree:
+
+```sh
+nix develop --no-update-lock-file --command \
+    go test -count=1 -v ./cmd/host \
+    -run '^TestRollbackCandidate$'
+```
+
+Require a successful result before continuing.
+
+This test invokes the previous host configuration loader,
+including strict decoding, policy compilation, telemetry
+validation, and authorized VM assignment checks.
+
+It does not invoke the host entry point, acquire logging
+sinks, or create a Hyper-V service listener.
+
+Launching the previous host executable is not a
+configuration-only validation method: its normal startup
+opens the Hyper-V listener.
+
+Configuration validation does not replace the required
+post-restart connectivity and policy enforcement checks.
+
+Remove the temporary test file and securely retain or
+dispose of local configuration copies. Do not publish
+environment-specific configuration or diagnostic details.
 
 ### Start the Windows Host Orchestrator
 

@@ -123,8 +123,17 @@ Compare the rollback configuration with the retained
 reference to identify compatibility differences without
 reverting subsequent authorized policy changes.
 
-Validate the rollback configuration against the previous
-host version before restarting with that executable.
+Validate the rollback configuration using the configuration
+loader from the exact previous host source revision in an
+isolated non-production environment.
+
+Do not launch the previous host executable solely to
+validate configuration. A regular host launch opens
+the Hyper-V service listener.
+
+Use a configuration-only test that calls the previous
+host configuration loader without starting networking,
+logging sinks, or the host runtime.
 
 Do not restore an outdated configuration wholesale.
 
