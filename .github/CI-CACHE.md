@@ -31,6 +31,9 @@ but cannot populate it.
 Cache failures do not bypass or weaken verification.
 Every canonical run executes all six quality gates.
 
+The cache must not contain credentials, private network
+configuration, or unsanitized native acceptance evidence.
+
 The cache action archives the Nix store, not the workspace
 artifact directories `dist/coverage` and `site` directly.
 Nix `path:` inputs may nevertheless snapshot generated or
