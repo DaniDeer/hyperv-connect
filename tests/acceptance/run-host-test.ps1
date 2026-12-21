@@ -1148,6 +1148,7 @@ try {
             Assert-ShutdownProbeEvidence `
                 -Records @(
                     $activeRecords
+                    $cancelledTCP
                     $cancelled
                     $shutdownEvent
                     $finalSnapshot
