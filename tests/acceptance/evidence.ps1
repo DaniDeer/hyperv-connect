@@ -190,8 +190,6 @@ function Get-EvidenceEventIndex {
 function Test-CorrelatedTransportDiagnostic {
     param(
         [object[]]$Records,
-        [int]$Index,
-        $ActiveRuntimeID,
         [bool]$ShutdownRequested
     )
 
@@ -205,7 +203,6 @@ function Test-CorrelatedTransportDiagnostic {
         $null -ne $record.'vm.id' -or
         -not (Test-EvidenceInteger $record.suppressed_total) -or
         $record.suppressed_total -ne 0 -or
-        $null -eq $ActiveRuntimeID -or
         $record.'diagnostic.category' -cnotin @(
             "transport_eof",
             "transport_closed"
@@ -224,6 +221,8 @@ function Test-CorrelatedTransportDiagnostic {
         return $false
     }
 
+    $matches = 0
+
     for ($candidateIndex = 0; $candidateIndex -lt $Records.Count; $candidateIndex++) {
         $candidate = $Records[$candidateIndex]
 
@@ -231,9 +230,21 @@ function Test-CorrelatedTransportDiagnostic {
             $candidate.msg -cne "runtime.transport.ended" -or
             $candidate.level -cne "INFO" -or
             $candidate.outcome -cne "interrupted" -or
-            $candidate.'runtime.id' -ne $ActiveRuntimeID -or
+            -not (Test-EvidenceInteger $candidate.'runtime.id') -or
             $candidate.'service.instance.id' -cne $record.'service.instance.id'
         ) {
+            continue
+        }
+
+        $establishedRuntimeID = $null
+        for ($priorIndex = $candidateIndex; $priorIndex -ge 0; $priorIndex--) {
+            if ($Records[$priorIndex].msg -ceq "runtime.transport.established") {
+                $establishedRuntimeID = $Records[$priorIndex].'runtime.id'
+                break
+            }
+        }
+
+        if ($establishedRuntimeID -ne $candidate.'runtime.id') {
             continue
         }
 
@@ -257,11 +268,11 @@ function Test-CorrelatedTransportDiagnostic {
         }
 
         if ($elapsed -le 1000) {
-            return $true
+            $matches++
         }
     }
 
-    return $false
+    return ($matches -eq 1)
 }
 
 function Assert-NoLifecycleFailures {
@@ -280,8 +291,6 @@ function Assert-NoLifecycleFailures {
         "logging.diagnostics"
     )
 
-    $activeRuntimeID = $null
-    $recentRuntimeID = $null
     $shutdownRequested = $false
 
     for ($i = 0; $i -lt $Records.Count; $i++) {
@@ -293,11 +302,6 @@ function Assert-NoLifecycleFailures {
 
         if ($record.msg -ceq "host.shutdown.requested") {
             $shutdownRequested = $true
-        }
-
-        if ($record.msg -ceq "runtime.transport.established") {
-            $activeRuntimeID = $record.'runtime.id'
-            $recentRuntimeID = $null
         }
 
         if ($record.msg -ceq "runtime.transport.ended") {
@@ -326,20 +330,11 @@ function Assert-NoLifecycleFailures {
                 }
             }
 
-            $recentRuntimeID = $activeRuntimeID
-            $activeRuntimeID = $null
         }
 
         if ($record.level -ceq "ERROR") {
-            $diagnosticRuntimeID = $activeRuntimeID
-            if ($null -eq $diagnosticRuntimeID) {
-                $diagnosticRuntimeID = $recentRuntimeID
-            }
-
             $correlated = Test-CorrelatedTransportDiagnostic `
                 -Records $Records `
-                -Index $i `
-                -ActiveRuntimeID $diagnosticRuntimeID `
                 -ShutdownRequested $shutdownRequested
 
             if (-not $correlated) {
