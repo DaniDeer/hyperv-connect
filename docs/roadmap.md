@@ -165,6 +165,49 @@ correlation remain separate development decisions.
 Concurrent multi-VM scaling remains outside the current
 milestone.
 
+### Runtime Lifecycle and Resource Hardening
+
+The deep repository review identified remaining lifecycle
+accounting and runtime capacity requirements.
+
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| HVC-DR01.4 | Runtime lifecycle accounting and service failure propagation | Locally qualified |
+| HVC-DR01.5 | Configurable resource capacity envelope | Pending |
+| HVC-DR01.6 | Integrated native requalification | Pending |
+
+#### Lifecycle Accounting
+
+Tracked by [issue #10](https://github.com/DaniDeer/hyperv-connect/issues/10).
+
+- [x] Preserve runtime cancellation causes.
+- [x] Propagate unexpected internal service termination.
+- [x] Account for TCP callbacks before asynchronous dispatch.
+- [x] Preserve upstream callback and session limits.
+- [x] Account for synchronous UDP dispatch operations.
+- [x] Qualify delayed callback and blocked completion failures.
+- [x] Qualify real gVisor and DNS service behavior.
+- [x] Document the runtime lifecycle architecture decision.
+- [ ] Complete canonical and hosted integration qualification.
+- [ ] Complete native Windows and Hyper-V requalification.
+
+See [ADR-0009](adr/0009-runtime-lifecycle-accounting.md)
+for the implementation contract and remaining limitations.
+
+#### Runtime Capacity
+
+Tracked by [issue #13](https://github.com/DaniDeer/hyperv-connect/issues/13).
+
+- [ ] Define the supported single-runtime resource envelope.
+- [ ] Define configurable TCP and UDP admission limits.
+- [ ] Assess internal service connection and worker limits.
+- [ ] Define saturation and capacity recovery behavior.
+- [ ] Qualify representative resource consumption.
+- [ ] Complete native capacity and forwarding qualification.
+
+Concurrent multi-VM implementation remains deferred until
+the intended single-VM scope is qualified.
+
 ### Enterprise DNS Integration
 
 - [ ] Define supported host-managed and guest-managed DNS modes.

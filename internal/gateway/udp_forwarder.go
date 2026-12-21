@@ -236,6 +236,17 @@ func registerUDPHandlerWithIdleTimeout(
 				return false
 			}
 
+			// Account for the entire synchronous upstream dispatch.
+			// The callback may transfer independent handler ownership
+			// to an asynchronous UDP relay worker.
+			_, releaseDispatch, err := runtime.Acquire()
+			if err != nil {
+				// Do not dispatch unmatched UDP traffic after shutdown.
+				return true
+			}
+
+			defer releaseDispatch()
+
 			return forwarder.HandlePacket(id, pkt)
 		},
 	)

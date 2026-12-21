@@ -20,7 +20,7 @@ func logRuntimeTransportEnd(logger *slog.Logger, reason string) {
 			slog.String("reason", reason),
 		)
 
-	case "setup_failed", "transport_error":
+	case "setup_failed", "transport_error", "service_failed":
 		logger.Error(
 			"runtime.transport.ended",
 			slog.String("outcome", "failed"),

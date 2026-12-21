@@ -22,6 +22,17 @@ func TestTransportEndReason(t *testing.T) {
 			want: "completed",
 		},
 		{
+			name: "runtime service failure",
+			err:  ErrRuntimeServiceFailure,
+			want: "service_failed",
+		},
+		{
+			name:         "service failure during host shutdown",
+			err:          ErrRuntimeServiceFailure,
+			shuttingDown: true,
+			want:         "service_failed",
+		},
+		{
 			name: "handshake EOF",
 			err:  io.EOF,
 			want: "setup_failed",

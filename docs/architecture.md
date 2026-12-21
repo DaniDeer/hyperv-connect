@@ -529,6 +529,8 @@ The runtime owns:
 - Its internal network services.
 - Its protocol-specific session managers.
 - Its admitted TCP and UDP handlers.
+- Its pending TCP callback registrations.
+- Its synchronous forwarding dispatch operations.
 - Its local telemetry provider and flow instrumentation.
 - Its protocol-specific rate-limited audit loggers.
 
@@ -565,6 +567,51 @@ context and its derived runtime contexts.
 
 Cleanup retains an independent bounded shutdown context.
 
+Runtime cancellation preserves its first established cause.
+
+Unexpected internal HTTP, UDP, DNS, or DHCP service worker
+termination cancels the affected runtime and is reported
+through bounded service failure diagnostics.
+
+The transport termination category for an observed runtime
+service failure is `service_failed`.
+
+Individual service request and response errors do not
+terminate the runtime.
+
+### Forwarder Lifecycle Accounting
+
+TCP callback ownership is registered before asynchronous
+dispatch through the upstream gVisor TCP forwarder.
+
+Pending request accounting remains bounded by the existing
+upstream in-flight limit.
+
+Request completion releases pending request capacity, but
+runtime ownership continues until callback cleanup finishes.
+
+Duplicate SYN packets and upstream capacity rejections do
+not create additional runtime callback ownership.
+
+Dispatch and request completion are synchronized against
+the pinned upstream forwarder contract.
+
+Endpoint creation and relay processing execute outside
+this synchronization lock.
+
+A blocked upstream request completion can delay subsequent
+dispatch while the synchronization lock is held.
+
+The complete synchronous UDP dispatch operation also
+holds runtime ownership independently of any asynchronous
+UDP flow worker it starts.
+
+Unmatched forwarding traffic is not passed to the upstream
+forwarders after runtime admission stops.
+
+See [ADR-0009](adr/0009-runtime-lifecycle-accounting.md)
+for the architecture decision and dependency contract.
+
 ### Runtime Shutdown
 
 The runtime stops new handler admission and cancels its
@@ -572,7 +619,8 @@ context before executing the ordered cleanup operations:
 
 1. Close the transport connection.
 2. Stop internal network services.
-3. Drain admitted TCP and UDP handlers.
+3. Drain pending TCP callbacks, synchronous forwarding
+   dispatch operations, and admitted TCP and UDP handlers.
 4. Drain registered service workers.
 5. Destroy the network stack.
 
@@ -590,8 +638,16 @@ Telemetry cleanup failures are reported separately.
 Successful cleanup and independent runtime recovery have
 been demonstrated in the real Hyper-V environment.
 
+The network shutdown coordinator reports incomplete cleanup
+when admitted work cannot finish within its time budget.
+
+A pending upstream TCP endpoint creation or blocked callback
+completion may prevent successful shutdown.
+
+Incomplete cleanup is fatal and does not permit runtime reuse.
+
 The current implementation does not guarantee bounded
-cleanup under every possible failure condition.
+graceful cleanup under every possible failure condition.
 
 ### Protocol Support
 
@@ -1279,12 +1335,14 @@ remain subject to further implementation and acceptance.
 - Concurrent multi-VM operation is not implemented.
 - Pending TCP endpoint creation cannot be canceled directly
   through the current gVisor forwarder API.
-- Late-starting gVisor forwarder handlers are not fully
-  accounted for by runtime admission tracking.
+- TCP callback accounting depends on the pinned gVisor
+  forwarder contract and requires requalification after
+  dependency updates.
 - Integrated cancellation during blocked gVisor writes
   remains unvalidated.
-- Complete propagation of internal service shutdown errors
-  remains open.
+- Unexpected internal service termination propagates to
+  the runtime. Complete propagation of individual service
+  cleanup operation errors remains open.
 - Host-level failure injection for incomplete runtime
   cleanup remains unvalidated.
 - Cancellation callback completion before runtime shutdown

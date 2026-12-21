@@ -40,6 +40,10 @@ func (e *localTransportAbortError) Unwrap() error {
 // TransportEndReason returns a bounded transport termination
 // category without exposing underlying error details.
 func TransportEndReason(err error, shuttingDown bool) string {
+	if errors.Is(err, ErrRuntimeServiceFailure) {
+		return "service_failed"
+	}
+
 	if err == nil {
 		return "completed"
 	}

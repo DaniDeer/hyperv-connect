@@ -34,6 +34,9 @@ func TestLogRuntimeTransportEnd(t *testing.T) {
 			"transport_error", "transport_error", "failed", "ERROR",
 		},
 		{
+			"service_failed", "service_failed", "failed", "ERROR",
+		},
+		{
 			"sensitive-network-detail",
 			"transport_error",
 			"failed",

@@ -148,6 +148,13 @@ Incomplete network runtime shutdown is fatal and does
 not establish that logging producers have stopped.
 Normal logger cleanup is not attempted on this path.
 
+Runtime drain includes pending TCP callbacks and admitted
+UDP dispatch operations as defined by
+[ADR-0009](0009-runtime-lifecycle-accounting.md).
+
+Final runtime telemetry collection and provider release
+must not proceed following incomplete network drain.
+
 Telemetry cleanup failure after successful network
 shutdown is classified separately and remains fatal.
 
