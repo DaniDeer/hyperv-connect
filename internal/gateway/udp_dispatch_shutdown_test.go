@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DaniDeer/hyperv-connect/internal/config"
+
 	"github.com/DaniDeer/hyperv-connect/internal/lifecycle"
 	"github.com/DaniDeer/hyperv-connect/internal/policy"
 
@@ -49,6 +51,7 @@ func TestUDPDispatchAfterRuntimeDrain(t *testing.T) {
 		nil,
 		r.flowObserver,
 		r.udpAudit,
+		config.ResourceSettings{},
 	); err != nil {
 		t.Fatal(err)
 	}

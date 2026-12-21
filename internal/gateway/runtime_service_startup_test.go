@@ -31,6 +31,7 @@ func TestRuntimeServiceStartupMarkers(t *testing.T) {
 		&securityProbeTransport{},
 		config.TelemetrySettings{},
 		logger,
+		config.ResourceSettings{},
 	)
 
 	defer func() {

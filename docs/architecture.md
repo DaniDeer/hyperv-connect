@@ -501,7 +501,9 @@ The DNS implementation provides:
 
 - Per-profile resolver configuration.
 - IPv4 and IPv6 address lookup interfaces.
-- Bounded concurrent external lookups.
+- Configurable shared TCP and UDP external lookup capacity.
+- Independent DNS TCP connection limits.
+- Bounded DNS UDP request worker admission.
 - Lookup deadlines and runtime context cancellation.
 - UDP response truncation.
 - EDNS0 response size handling.
@@ -528,6 +530,7 @@ The runtime owns:
 - Its gVisor network stack.
 - Its internal network services.
 - Its protocol-specific session managers.
+- Its compiled resource settings and service admission state.
 - Its admitted TCP and UDP handlers.
 - Its pending TCP callback registrations.
 - Its synchronous forwarding dispatch operations.
@@ -710,18 +713,56 @@ subsequent admission for the same guest network tuple.
 
 | Property | TCP | UDP |
 | --- | --- | --- |
-| Maximum active sessions per runtime | 8 | 32 |
+| Default active sessions or flows per runtime | 8 | 32 |
+| Configurable active capacity | 1-128 | 1-512 |
 | External idle timeout | 5 minutes | 60 seconds |
 | Transport semantics | Byte stream | Datagram |
 | External forwarding mode | Explicit activation | Explicit activation |
 
-These are current implementation values rather than
-production-qualified performance guarantees.
+TCP pending request capacity is independently configurable
+with a default of 32 and a permitted range of 1-256.
 
-Admission limits are independent for TCP and UDP.
+Admission limits apply independently to each runtime and
+do not modify destination authorization.
 
 Runtime cancellation applies to all admitted protocol
 handlers.
+
+### Internal Service Resource Policies
+
+| Resource | Default | Permitted range |
+| --- | ---: | ---: |
+| HTTP connections | 16 | 1-128 |
+| DNS TCP connections | 16 | 1-128 |
+| DNS UDP request workers | 32 | 1-256 |
+| Shared external DNS lookups | 32 | 1-128 |
+| DHCP request processing | Sequential | Fixed |
+
+HTTP and DNS TCP listeners acquire capacity before
+application-level connection acceptance.
+
+DNS UDP processing drops datagrams when its worker
+capacity is exhausted.
+
+External lookups share one admission budget across
+TCP and UDP. Excess lookups receive SERVFAIL while local
+gateway records remain independent of lookup capacity.
+
+The managed DHCP service processes supported requests
+sequentially and retains independent runtime-local
+address-pool ownership.
+
+All configurable resource limits are validated before
+runtime acquisition.
+
+The supported configuration ranges are not qualified
+maximum workload recommendations.
+
+The application-level limits do not bound all underlying
+gVisor or operating system resources.
+
+See [ADR-0010](adr/0010-runtime-resource-capacity.md)
+for the complete resource and saturation contract.
 
 The external UDP research checkpoint demonstrated
 authorized datagram transfer, policy rejection, flow

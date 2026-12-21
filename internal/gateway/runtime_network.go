@@ -106,6 +106,7 @@ func (r *Runtime) createNetwork(
 		r.t,
 		r.flowObserver,
 		r.tcpAudit,
+		r.resourceSettings,
 	); err != nil {
 		return fmt.Errorf("register TCP forwarder: %w", err)
 	}
@@ -118,6 +119,7 @@ func (r *Runtime) createNetwork(
 		r.t,
 		r.flowObserver,
 		r.udpAudit,
+		r.resourceSettings,
 	); err != nil {
 		return fmt.Errorf("register UDP forwarder: %w", err)
 	}

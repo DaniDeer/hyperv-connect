@@ -2426,6 +2426,129 @@ remain separate integration activities.
 Previously recorded native and performance evidence
 retains its original source identity.
 
+## Runtime Resource Capacity Hardening
+
+### Objective
+
+Define and qualify configurable runtime resource admission,
+internal service capacity, saturation behavior, and cleanup.
+
+The work addresses
+[issue #13](https://github.com/DaniDeer/hyperv-connect/issues/13).
+
+### Development Baseline
+
+| Property | Value |
+| --- | --- |
+| Development date | 2026-12-21 |
+| Base source revision | `181010a` |
+| Development environment | Linux amd64 |
+| Go version | Go 1.26.12 |
+| Nix version | 2.36.0 |
+| gVisor revision | `v0.0.0-20260924194411-c5fddb1390aa` |
+| Module version changes | None |
+
+The development baseline includes the runtime lifecycle
+accounting implementation merged through PR #16.
+
+Module normalization removed six obsolete checksums after
+replacing the upstream DHCP server dispatch.
+
+The Go module declarations and Nix lock file remain
+unchanged.
+
+### Local Implementation Qualification
+
+| Area | Result |
+| --- | --- |
+| Declarative resource configuration and validation | Passed |
+| Default configuration compatibility | Passed |
+| Host resource configuration propagation | Passed |
+| Configurable TCP session admission | Passed |
+| Configurable UDP flow admission | Passed |
+| Independent TCP and UDP capacity recovery | Passed |
+| Configurable TCP in-flight request limit | Passed |
+| HTTP connection capacity | Passed |
+| DNS TCP connection capacity | Passed |
+| DNS UDP request admission and worker drain | Passed |
+| Shared TCP and UDP DNS lookup capacity | Passed |
+| Local DNS availability during external lookup saturation | Passed |
+| DNS capacity recovery and lookup cancellation | Passed |
+| Managed DHCP request admission | Passed |
+| DHCP lease contract and address-pool exhaustion | Passed |
+| Managed DHCP synchronous service drain | Passed |
+| Combined saturated resource shutdown | Passed |
+| Independent runtime reinitialization | Passed |
+| Complete gateway race-enabled regression | Passed |
+| Native and Windows code qualification | Passed |
+| Security qualification after DHCP replacement | Passed |
+
+### Repeated Integration Qualification
+
+The shared DNS capacity regression passed five
+race-enabled repetitions.
+
+The regression exercised actual gateway DNS services
+over independently connected virtual network stacks.
+
+An admitted lookup over one transport exhausted the
+shared lookup budget for the other transport.
+
+Local gateway DNS resolution remained available.
+
+Lookup capacity recovered after release and an active
+lookup was canceled and drained during shutdown.
+
+The configured TCP in-flight regression passed ten
+race-enabled repetitions after correcting the test
+logging fixture.
+
+The regression used real gVisor TCP connection requests
+and delayed delivery of a server handshake packet.
+
+It verified upstream capacity rejection, successful
+handshake completion, subsequent capacity recovery,
+and independent active TCP session ownership.
+
+The combined resource shutdown regression passed ten
+race-enabled repetitions.
+
+The runtime was shut down while external TCP and UDP
+flows remained active and HTTP and DNS TCP connection
+capacity was saturated.
+
+Successful shutdown included forwarding handler drain,
+internal service worker drain, network stack destruction,
+and telemetry resource release.
+
+The runtime did not cancel its parent context or create
+additional native transport connections during shutdown.
+
+### Qualification Boundaries
+
+These results qualify application-level resource admission
+and runtime ownership for the evaluated scenarios.
+
+The permitted resource configuration maxima are not
+validated maximum throughput or concurrency targets.
+
+Long-duration memory and goroutine stability, upstream
+network stack capacity, maximum configured resource
+consumption, and deployment-specific overload behavior
+require additional measurement.
+
+Native Windows and Hyper-V acceptance must requalify
+the lifecycle and resource capacity changes together.
+
+Previously recorded native acceptance and performance
+results retain their original source identity.
+
+Concurrent multi-VM capacity and isolation remain outside
+the current implementation scope.
+
+The architectural resource contract is recorded in
+[ADR-0010](adr/0010-runtime-resource-capacity.md).
+
 ## Decision
 
 Pending evaluation.

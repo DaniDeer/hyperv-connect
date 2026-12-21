@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DaniDeer/hyperv-connect/internal/config"
+
 	"github.com/DaniDeer/hyperv-connect/internal/testutil"
 
 	"github.com/DaniDeer/hyperv-connect/internal/lifecycle"
@@ -215,6 +217,7 @@ func TestUDPForwarderCapacityRecovery(t *testing.T) {
 		combined,
 		r.flowObserver,
 		r.tcpAudit,
+		config.ResourceSettings{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -228,6 +231,7 @@ func TestUDPForwarderCapacityRecovery(t *testing.T) {
 		r.flowObserver,
 		r.udpAudit,
 		idleTimeout,
+		config.ResourceSettings{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -385,19 +389,19 @@ func TestUDPForwarderCapacityRecovery(t *testing.T) {
 	assertActive(1, 0)
 
 	// Exhaust the production UDP capacity.
-	for i := 0; i < maxActiveUDPFlows; i++ {
+	for i := 0; i < config.DefaultUDPMaxActiveFlows; i++ {
 		verifyUDP(openUDP())
 	}
 
-	assertActive(1, maxActiveUDPFlows)
+	assertActive(1, config.DefaultUDPMaxActiveFlows)
 
-	if provider.attempts.Load() != uint64(maxActiveUDPFlows) {
+	if provider.attempts.Load() != uint64(config.DefaultUDPMaxActiveFlows) {
 		t.Fatal("incorrect initial UDP transport attempts")
 	}
 
 	t.Logf(
 		"PASS: Initial UDP capacity exhausted: %d",
-		maxActiveUDPFlows,
+		config.DefaultUDPMaxActiveFlows,
 	)
 
 	rejected := openUDP()
@@ -420,9 +424,9 @@ func TestUDPForwarderCapacityRecovery(t *testing.T) {
 
 	_ = rejected.Close()
 
-	assertActive(1, maxActiveUDPFlows)
+	assertActive(1, config.DefaultUDPMaxActiveFlows)
 
-	if provider.attempts.Load() != uint64(maxActiveUDPFlows) {
+	if provider.attempts.Load() != uint64(config.DefaultUDPMaxActiveFlows) {
 		t.Fatal("rejected UDP flow reached native transport")
 	}
 
@@ -440,7 +444,7 @@ func TestUDPForwarderCapacityRecovery(t *testing.T) {
 				metric(
 					"completed", "udp",
 					"outcome", "idle_timeout",
-				) == int64(maxActiveUDPFlows)
+				) == int64(config.DefaultUDPMaxActiveFlows)
 		},
 	)
 
@@ -452,18 +456,18 @@ func TestUDPForwarderCapacityRecovery(t *testing.T) {
 
 	// Reuse the original guest UDP endpoints and tuples.
 	// Each must establish a new host-side forwarding flow.
-	for i := 0; i < maxActiveUDPFlows; i++ {
+	for i := 0; i < config.DefaultUDPMaxActiveFlows; i++ {
 		verifyUDP(connections[i])
 	}
 
-	assertActive(1, maxActiveUDPFlows)
+	assertActive(1, config.DefaultUDPMaxActiveFlows)
 
-	if provider.attempts.Load() != uint64(2*maxActiveUDPFlows) {
+	if provider.attempts.Load() != uint64(2*config.DefaultUDPMaxActiveFlows) {
 		t.Fatal("incorrect recovered UDP transport attempts")
 	}
 
 	if metric("requests", "udp", "", "") !=
-		int64(2*maxActiveUDPFlows+1) {
+		int64(2*config.DefaultUDPMaxActiveFlows+1) {
 		t.Fatal("incorrect UDP request accounting")
 	}
 
@@ -471,7 +475,7 @@ func TestUDPForwarderCapacityRecovery(t *testing.T) {
 
 	t.Logf(
 		"PASS: All %d UDP session slots recovered",
-		maxActiveUDPFlows,
+		config.DefaultUDPMaxActiveFlows,
 	)
 	t.Log("PASS: Original UDP tuples successfully reused")
 	t.Log("PASS: TCP connection remains unchanged")
@@ -492,18 +496,18 @@ func TestUDPForwarderCapacityRecovery(t *testing.T) {
 
 	if metric(
 		"completed", "udp", "outcome", "idle_timeout",
-	) != int64(maxActiveUDPFlows) {
+	) != int64(config.DefaultUDPMaxActiveFlows) {
 		t.Fatal("incorrect UDP idle completion count")
 	}
 
 	if metric(
 		"completed", "udp", "outcome", "cancelled",
-	) != int64(maxActiveUDPFlows) {
+	) != int64(config.DefaultUDPMaxActiveFlows) {
 		t.Fatal("incorrect UDP cancellation count")
 	}
 
 	if metric("completed", "udp", "", "") !=
-		int64(2*maxActiveUDPFlows) {
+		int64(2*config.DefaultUDPMaxActiveFlows) {
 		t.Fatal("incorrect total UDP completion count")
 	}
 
@@ -521,7 +525,7 @@ func TestUDPForwarderCapacityRecovery(t *testing.T) {
 		t.Fatal("unexpected TCP transport recreation")
 	}
 
-	if provider.attempts.Load() != uint64(2*maxActiveUDPFlows) {
+	if provider.attempts.Load() != uint64(2*config.DefaultUDPMaxActiveFlows) {
 		t.Fatal("unexpected final UDP transport attempts")
 	}
 

@@ -147,6 +147,7 @@ func TestEthernetGatewayIntegration(t *testing.T) {
 		provider,
 		config.TelemetrySettings{},
 		slog.New(slog.DiscardHandler),
+		config.ResourceSettings{},
 	)
 
 	defer func() {

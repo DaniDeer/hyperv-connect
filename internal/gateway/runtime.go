@@ -59,6 +59,7 @@ func (c *bufferedConn) Read(p []byte) (int, error) {
 type Runtime struct {
 	logger             *slog.Logger
 	telemetrySettings  config.TelemetrySettings
+	resourceSettings   config.ResourceSettings
 	telemetry          *observability.Local
 	flowObserver       *observability.FlowObserver
 	tcpAudit           *audit.Logger
@@ -87,10 +88,12 @@ func NewRuntime(
 	t transport.Transport,
 	telemetrySettings config.TelemetrySettings,
 	logger *slog.Logger,
+	resourceSettings config.ResourceSettings,
 ) (*Runtime, error) {
 	runtime := &Runtime{
 		logger:            logger,
 		telemetrySettings: telemetrySettings,
+		resourceSettings:  resourceSettings,
 		lifecycle:         lifecycle.New(parent),
 		t:                 t,
 	}

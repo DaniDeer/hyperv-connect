@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DaniDeer/hyperv-connect/internal/config"
+
 	"github.com/DaniDeer/hyperv-connect/internal/testutil"
 
 	"github.com/DaniDeer/hyperv-connect/internal/observability"
@@ -119,6 +121,7 @@ func TestTCPForwarderIntegration(t *testing.T) {
 		nil,
 		observer,
 		logger,
+		config.ResourceSettings{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -334,6 +337,7 @@ func TestExternalTCPExtendedSessionIntegration(t *testing.T) {
 		provider,
 		observer,
 		logger,
+		config.ResourceSettings{},
 	); err != nil {
 		t.Fatal(err)
 	}

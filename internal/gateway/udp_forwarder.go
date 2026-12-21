@@ -9,6 +9,8 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/DaniDeer/hyperv-connect/internal/config"
+
 	"github.com/DaniDeer/hyperv-connect/internal/audit"
 	"github.com/DaniDeer/hyperv-connect/internal/externalrelay"
 	"github.com/DaniDeer/hyperv-connect/internal/lifecycle"
@@ -26,7 +28,6 @@ import (
 )
 
 const (
-	maxActiveUDPFlows      = 32
 	externalUDPIdleTimeout = 60 * time.Second
 )
 
@@ -43,6 +44,7 @@ func registerUDPHandler(
 	t transport.Transport,
 	observer *observability.FlowObserver,
 	logger *audit.Logger,
+	resources config.ResourceSettings,
 ) error {
 	return registerUDPHandlerWithIdleTimeout(
 		s,
@@ -53,6 +55,7 @@ func registerUDPHandler(
 		observer,
 		logger,
 		externalUDPIdleTimeout,
+		resources,
 	)
 }
 
@@ -67,6 +70,7 @@ func registerUDPHandlerWithIdleTimeout(
 	observer *observability.FlowObserver,
 	logger *audit.Logger,
 	idleTimeout time.Duration,
+	resources config.ResourceSettings,
 ) error {
 	if idleTimeout <= 0 {
 		return fmt.Errorf("positive UDP idle timeout required")
@@ -76,7 +80,7 @@ func registerUDPHandlerWithIdleTimeout(
 		return fmt.Errorf("UDP observability dependencies are required")
 	}
 
-	sessions, err := session.New(maxActiveUDPFlows, 0)
+	sessions, err := session.New(resources.UDPMaxActiveFlows(), 0)
 	if err != nil {
 		return fmt.Errorf("create UDP session manager: %w", err)
 	}

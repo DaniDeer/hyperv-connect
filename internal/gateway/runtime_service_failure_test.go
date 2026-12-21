@@ -158,6 +158,7 @@ func TestRuntimeServiceFailureClosesTransport(t *testing.T) {
 		&securityProbeTransport{},
 		config.TelemetrySettings{},
 		slog.New(slog.DiscardHandler),
+		config.ResourceSettings{},
 	)
 
 	guest, host := net.Pipe()

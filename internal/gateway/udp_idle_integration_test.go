@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DaniDeer/hyperv-connect/internal/config"
+
 	"github.com/DaniDeer/hyperv-connect/internal/testutil"
 
 	"github.com/DaniDeer/hyperv-connect/internal/transport"
@@ -160,6 +162,7 @@ func TestUDPForwarderIdleExpiration(t *testing.T) {
 		r.flowObserver,
 		r.udpAudit,
 		idleTimeout,
+		config.ResourceSettings{},
 	); err != nil {
 		t.Fatal(err)
 	}

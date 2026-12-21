@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/DaniDeer/hyperv-connect/internal/config"
+
 	"github.com/DaniDeer/hyperv-connect/internal/audit"
 	"github.com/DaniDeer/hyperv-connect/internal/echo"
 	"github.com/DaniDeer/hyperv-connect/internal/externalrelay"
@@ -25,8 +27,6 @@ import (
 )
 
 const (
-	maxInFlight  = 32
-	maxActive    = 8
 	testTimeout  = 10 * time.Second
 	maxTestBytes = 64 * 1024
 
@@ -42,6 +42,7 @@ func registerTCPHandler(
 	t transport.Transport,
 	observer *observability.FlowObserver,
 	logger *audit.Logger,
+	resources config.ResourceSettings,
 ) error {
 	if observer == nil || logger == nil {
 		return fmt.Errorf("TCP observability dependencies are required")
@@ -53,7 +54,7 @@ func registerTCPHandler(
 		sessionLifetime = externalSessionLifetime
 	}
 
-	sessions, err := session.New(maxActive, sessionLifetime)
+	sessions, err := session.New(resources.TCPMaxActiveSessions(), sessionLifetime)
 	if err != nil {
 		return fmt.Errorf("invalid TCP session configuration: %w", err)
 	}
@@ -61,6 +62,8 @@ func registerTCPHandler(
 	localRelayDestination := netip.MustParseAddrPort(
 		"192.168.127.1:9443",
 	)
+
+	maxInFlight := resources.TCPMaxInFlight()
 
 	gate := newTCPCallbackGate(runtime, maxInFlight)
 

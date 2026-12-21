@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DaniDeer/hyperv-connect/internal/config"
+
 	"github.com/DaniDeer/hyperv-connect/internal/testutil"
 
 	"github.com/DaniDeer/hyperv-connect/internal/observability"
@@ -293,6 +295,7 @@ func TestCombinedTCPUDPGatewayIntegration(t *testing.T) {
 		provider,
 		observer,
 		tcpLogger,
+		config.ResourceSettings{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -305,6 +308,7 @@ func TestCombinedTCPUDPGatewayIntegration(t *testing.T) {
 		provider,
 		observer,
 		udpLogger,
+		config.ResourceSettings{},
 	); err != nil {
 		t.Fatal(err)
 	}
