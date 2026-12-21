@@ -1197,7 +1197,12 @@ try {
     Test-Case "Reject missing final shutdown snapshot" {
         Assert-Throws {
             Assert-ShutdownProbeEvidence `
-                -Records @($activeRecords + $shutdownEvent + $cancelled) `
+                -Records @(
+                    $activeRecords
+                    $shutdownEvent
+                    $cancelledTCP
+                    $cancelled
+                ) `
                 -Baseline $baseline
         } "Unexpected final TCP or UDP shutdown counters"
     }
