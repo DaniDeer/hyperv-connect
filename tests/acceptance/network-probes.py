@@ -3,6 +3,7 @@
 
 import argparse
 import errno
+import http.client
 import ipaddress
 import os
 import secrets
@@ -14,6 +15,10 @@ import time
 
 
 TIMEOUT = 5
+UDP_IDLE_TIMEOUT = 60
+UDP_IDLE_GRACE = 5
+CAPACITY_SNAPSHOT_GRACE = 12
+HELD_FLOW_TIMEOUT = 600
 DNS_NAME = b"\x07example\x07invalid\x00"
 
 
@@ -75,12 +80,262 @@ def udp_echo(target, source):
     print("[PASS] Local UDP echo")
 
 
-def dns_query(transaction_id):
+def encode_dns_name(name):
+    labels = name.rstrip(".").split(".")
+    require(labels and all(labels), "Invalid DNS test name")
+    return b"".join(bytes([len(label)]) + label.lower().encode("ascii") for label in labels) + b"\x00"
+
+
+def dns_query(transaction_id, qname=DNS_NAME):
     return (
         struct.pack("!HHHHHH", transaction_id, 0x0100, 1, 0, 0, 0)
-        + DNS_NAME
+        + qname
         + struct.pack("!HH", 1, 1)
     )
+
+
+def udp_dns_exchange(sock, expected_rcode):
+    transaction_id = secrets.randbits(16)
+    query = dns_query(transaction_id)
+    sent = sock.send(query)
+    response = sock.recv(4096)
+    validate_dns_response(response, transaction_id, expected_rcode)
+    return sent, len(response)
+
+
+def run_external_capacity_probes(args, source):
+    # Drain any UDP flow left by the preceding initial-recovery probe before
+    # establishing the capacity baseline. Host evidence must show that the
+    # capacity probe itself occupied the configured slot.
+    wait_for_udp_idle_timeout()
+
+    tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        tcp.settimeout(TIMEOUT)
+        tcp.bind((source, 0))
+        tcp.connect(args.tcp_allowed[0])
+        print("[PASS] First TCP capacity session admitted", flush=True)
+
+        udp.settimeout(TIMEOUT)
+        udp.bind((source, 0))
+        udp.connect(args.udp_allowed)
+        udp_dns_exchange(udp, args.dns_rcode)
+        print("[PASS] First UDP capacity flow admitted", flush=True)
+
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as extra:
+                extra.settimeout(2)
+                extra.bind((source, 0))
+                extra.connect(args.tcp_allowed[1])
+        except OSError as error:
+            print(
+                f"[OBSERVED] Additional TCP attempt did not establish ({error.__class__.__name__}); "
+                "host capacity evidence is required",
+                flush=True,
+            )
+        else:
+            raise RuntimeError("Unexpected additional TCP session admission")
+
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as extra:
+                extra.settimeout(2)
+                extra.bind((source, 0))
+                extra.connect(args.udp_allowed)
+                udp_dns_exchange(extra, args.dns_rcode)
+        except (socket.timeout, OSError) as error:
+            print(
+                f"[OBSERVED] Additional UDP attempt had no response ({error.__class__.__name__}); "
+                "host capacity evidence is required",
+                flush=True,
+            )
+        else:
+            raise RuntimeError("Unexpected additional UDP flow admission")
+
+        udp_dns_exchange(udp, args.dns_rcode)
+        print("[PASS] Admitted UDP flow remained usable", flush=True)
+        readable, _, _ = select.select([tcp], [], [], 0)
+        if readable:
+            try:
+                require(
+                    tcp.recv(1, socket.MSG_PEEK) != b"",
+                    "Admitted TCP session closed before its capacity slot was released",
+                )
+            except OSError as error:
+                raise RuntimeError(
+                    "Unable to verify admitted TCP session remained open"
+                ) from error
+        print(
+            f"[WAIT] Holding simultaneous TCP and UDP flows for {CAPACITY_SNAPSHOT_GRACE}s",
+            flush=True,
+        )
+        time.sleep(CAPACITY_SNAPSHOT_GRACE)
+    finally:
+        tcp.close()
+        udp.close()
+
+    tcp_probe(args.tcp_allowed[1], source)
+    print("[PASS] TCP capacity released and readmitted", flush=True)
+    wait_for_udp_idle_timeout()
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as readmitted:
+        readmitted.settimeout(TIMEOUT)
+        readmitted.bind((source, 0))
+        readmitted.connect(args.udp_allowed)
+        udp_dns_exchange(readmitted, args.dns_rcode)
+
+    print("[PASS] UDP flow readmitted after idle expiration", flush=True)
+
+
+def read_exact(sock, size):
+    data = bytearray()
+
+    while len(data) < size:
+        part = sock.recv(size - len(data))
+        require(part, "Connection closed while reading a local service response")
+        data.extend(part)
+
+    return bytes(data)
+
+
+def dns_tcp_exchange(
+    sock,
+    expected_rcode,
+    name="example.invalid",
+    expected_address=None,
+):
+    transaction_id = secrets.randbits(16)
+    query = dns_query(transaction_id, encode_dns_name(name))
+    sock.sendall(struct.pack("!H", len(query)) + query)
+    response_size = struct.unpack("!H", read_exact(sock, 2))[0]
+    validate_dns_response(
+        read_exact(sock, response_size),
+        transaction_id,
+        expected_rcode,
+        expected_name=tuple(label.lower().encode("ascii") for label in name.rstrip(".").split(".")),
+        expected_address=expected_address,
+    )
+
+
+def wait_for_service_capacity_release(
+    second,
+    first,
+    send_request,
+    read_response,
+    label,
+    verify_first=None,
+):
+    second.settimeout(2)
+    token = send_request(second)
+
+    ready, _, _ = select.select([second], [], [], 1)
+    require(not ready, f"Second {label} request was not held at capacity")
+
+    if verify_first is not None:
+        verify_first(first)
+
+    first.close()
+    second.settimeout(TIMEOUT)
+    read_response(second, token)
+    print(f"[PASS] Waiting {label} request admitted after capacity release", flush=True)
+
+
+def local_http_capacity_probe(gateway, port=8080):
+    target = (gateway, port)
+    request = (
+        b"GET / HTTP/1.1\r\nHost: gateway.hyperv-connect.test\r\n"
+        b"Connection: keep-alive\r\n\r\n"
+    )
+
+    def send(conn):
+        conn.sendall(request)
+        return None
+
+    def read(conn, _token=None):
+        response = http.client.HTTPResponse(conn)
+        response.begin()
+        body = response.read()
+        require(response.status == 200, "Unexpected local HTTP response status")
+        require(body == b"PASS: native TCP networking\n", "Unexpected local HTTP response body")
+
+    with socket.create_connection(target, timeout=TIMEOUT) as first:
+        first.settimeout(TIMEOUT)
+        send(first)
+        read(first)
+
+        with socket.create_connection(target, timeout=TIMEOUT) as second:
+            wait_for_service_capacity_release(second, first, send, read, "HTTP")
+
+    print("[PASS] Local HTTP connection capacity", flush=True)
+
+
+def local_dns_tcp_capacity_probe(
+    gateway,
+    name,
+    expected_address,
+    port=53,
+):
+    target = (gateway, port)
+
+    with socket.create_connection(target, timeout=TIMEOUT) as first:
+        first.settimeout(TIMEOUT)
+        dns_tcp_exchange(first, 0, name, expected_address)
+
+        def send(conn):
+            transaction_id = secrets.randbits(16)
+            query = dns_query(transaction_id, encode_dns_name(name))
+            conn.sendall(struct.pack("!H", len(query)) + query)
+            return transaction_id
+
+        def read(conn, transaction_id):
+            size = struct.unpack("!H", read_exact(conn, 2))[0]
+            validate_dns_response(
+                read_exact(conn, size),
+                transaction_id,
+                0,
+                expected_name=tuple(
+                    label.lower().encode("ascii")
+                    for label in name.rstrip(".").split(".")
+                ),
+                expected_address=expected_address,
+            )
+
+        def verify_first(conn):
+            dns_tcp_exchange(conn, 0, name, expected_address)
+
+        with socket.create_connection(target, timeout=TIMEOUT) as second:
+            wait_for_service_capacity_release(
+                second,
+                first,
+                send,
+                read,
+                "DNS TCP",
+                verify_first=verify_first,
+            )
+
+    print("[PASS] Local DNS TCP connection capacity", flush=True)
+
+
+def local_dns_udp_probe(gateway, source, name, expected_address, port=53):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(TIMEOUT)
+        sock.bind((source, 0))
+        sock.connect((gateway, port))
+        transaction_id = secrets.randbits(16)
+        query = dns_query(transaction_id, encode_dns_name(name))
+        sock.sendall(query)
+        validate_dns_response(
+            sock.recv(4096),
+            transaction_id,
+            0,
+            expected_name=tuple(
+                label.lower().encode("ascii")
+                for label in name.rstrip(".").split(".")
+            ),
+            expected_address=expected_address,
+        )
+
+    print("[PASS] Local DNS UDP connectivity", flush=True)
 
 
 def read_dns_name(message, offset):
@@ -135,7 +390,13 @@ def read_dns_name(message, offset):
         offset += size
 
 
-def validate_dns_response(response, transaction_id, expected_rcode):
+def validate_dns_response(
+    response,
+    transaction_id,
+    expected_rcode,
+    expected_name=(b"example", b"invalid"),
+    expected_address=None,
+):
     require(len(response) >= 12, "Incomplete DNS response")
 
     (
@@ -166,7 +427,7 @@ def validate_dns_response(response, transaction_id, expected_rcode):
     name, offset = read_dns_name(response, 12)
 
     require(
-        name == (b"example", b"invalid"),
+        name == expected_name,
         "Unexpected DNS question name",
     )
 
@@ -183,7 +444,9 @@ def validate_dns_response(response, transaction_id, expected_rcode):
 
     offset += 4
 
-    for _ in range(answers + authorities + additional):
+    addresses = []
+
+    for record_index in range(answers + authorities + additional):
         _, offset = read_dns_name(response, offset)
 
         require(
@@ -191,7 +454,7 @@ def validate_dns_response(response, transaction_id, expected_rcode):
             "Incomplete DNS resource record",
         )
 
-        _, _, _, data_length = struct.unpack_from(
+        record_type, record_class, _, data_length = struct.unpack_from(
             "!HHIH", response, offset,
         )
 
@@ -202,51 +465,28 @@ def validate_dns_response(response, transaction_id, expected_rcode):
             "Incomplete DNS resource data",
         )
 
+        data = response[offset:offset + data_length]
+        if record_index < answers and record_type == 1 and record_class == 1 and data_length == 4:
+            addresses.append(ipaddress.IPv4Address(data))
+
         offset += data_length
 
     require(offset == len(response), "Unexpected trailing DNS data")
+    if expected_address is not None:
+        require(
+            ipaddress.IPv4Address(expected_address) in addresses,
+            "Local DNS response did not contain the expected IPv4 address",
+        )
 
 
-def confirm_idle_timeout(timeout=300):
+def wait_for_udp_idle_timeout():
+    delay = UDP_IDLE_TIMEOUT + UDP_IDLE_GRACE
     print(
-        "Confirm initial host flow evidence and UDP idle timeout.",
+        f"[WAIT] Allowing the configured {UDP_IDLE_TIMEOUT}s UDP idle timeout plus "
+        f"{UDP_IDLE_GRACE}s observation grace",
         flush=True,
     )
-    print("Enter YES to continue: ", end="", flush=True)
-
-    deadline = time.monotonic() + timeout
-    response = bytearray()
-
-    while True:
-        remaining = deadline - time.monotonic()
-
-        require(remaining > 0, "UDP idle synchronization timeout")
-
-        ready, _, _ = select.select(
-            [sys.stdin], [], [], remaining,
-        )
-
-        require(ready, "UDP idle synchronization timeout")
-
-        character = os.read(sys.stdin.fileno(), 1)
-
-        require(character, "UDP idle synchronization not confirmed")
-
-        response.extend(character)
-
-        if character == b"\n":
-            require(
-                response in (b"YES\n", b"YES\r\n"),
-                "UDP idle synchronization not confirmed",
-            )
-
-            return
-
-        require(
-            b"YES\n".startswith(response)
-            or b"YES\r\n".startswith(response),
-            "UDP idle synchronization not confirmed",
-        )
+    time.sleep(delay)
 
 
 def udp_dns_probe(
@@ -307,45 +547,89 @@ def udp_dns_probe(
     return count, count, sent_bytes, received_bytes
 
 
-def hold_udp_dns_flow(
-    target,
+def hold_tcp_udp_flows(
+    tcp_target,
+    udp_target,
     source,
     expected_rcode,
     keepalive_interval=15,
+    ready_file=None,
+    stop_on_tcp_close=False,
 ):
+    tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sent = 0
     received = 0
     sent_bytes = 0
     received_bytes = 0
-    first_probe = True
 
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(TIMEOUT)
-        sock.bind((source, 0))
-        sock.connect(target)
+    try:
+        tcp.settimeout(TIMEOUT)
+        tcp.bind((source, 0))
+        tcp.connect(tcp_target)
+
+        udp.settimeout(TIMEOUT)
+        udp.bind((source, 0))
+        udp.connect(udp_target)
+        sent_bytes, received_bytes = udp_dns_exchange(udp, expected_rcode)
+        sent = received = 1
+
+        if ready_file is not None:
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            descriptor = os.open(ready_file, flags, 0o600)
+            with os.fdopen(descriptor, "w", encoding="ascii") as marker:
+                marker.write("tcp-and-udp-admitted\n")
+
+        print("[READY] Simultaneous TCP and UDP flows are admitted", flush=True)
+        next_keepalive = time.monotonic() + keepalive_interval
+        deadline = time.monotonic() + HELD_FLOW_TIMEOUT
+        tcp_closed = False
+        udp_failed = False
 
         while True:
-            if not first_probe:
-                time.sleep(keepalive_interval)
+            require(
+                time.monotonic() < deadline,
+                "Timed out waiting for held TCP and UDP flows to close",
+            )
+            now = time.monotonic()
+            ready, _, _ = select.select(
+                [tcp] if not tcp_closed else [],
+                [],
+                [],
+                min(1.0, max(0.0, next_keepalive - now)),
+            )
 
-            first_probe = False
-            transaction_id = secrets.randbits(16)
-            query = dns_query(transaction_id)
-            try:
-                sent_bytes += sock.send(query)
-                sent += 1
-                response = sock.recv(4096)
-                validate_dns_response(
-                    response,
-                    transaction_id,
-                    expected_rcode,
-                )
-                received += 1
-                received_bytes += len(response)
-            except OSError:
-                require(sent > 0 and received > 0, "Shutdown UDP flow never completed a DNS transfer")
-                print("[PASS] Shutdown UDP flow ended during host shutdown", flush=True)
+            if ready:
+                try:
+                    tcp_closed = tcp.recv(1, socket.MSG_PEEK) == b""
+                except OSError:
+                    tcp_closed = True
+
+            if not udp_failed and time.monotonic() >= next_keepalive:
+                try:
+                    sent_count, received_count = udp_dns_exchange(
+                        udp,
+                        expected_rcode,
+                    )
+                    sent += 1
+                    received += 1
+                    sent_bytes += sent_count
+                    received_bytes += received_count
+                except OSError:
+                    udp_failed = True
+
+                next_keepalive = time.monotonic() + keepalive_interval
+
+            if stop_on_tcp_close and tcp_closed:
+                print("[PASS] Held TCP flow closed during managed recovery", flush=True)
                 return sent, received, sent_bytes, received_bytes
+
+            if tcp_closed and udp_failed:
+                print("[PASS] Held TCP and UDP flows ended during host shutdown", flush=True)
+                return sent, received, sent_bytes, received_bytes
+    finally:
+        tcp.close()
+        udp.close()
 
 
 def udp_denied_probe(target, source):
@@ -369,7 +653,7 @@ def parse_args():
 
     parser.add_argument(
         "phase",
-        choices=("initial", "recovered", "shutdown"),
+        choices=("initial", "capacity", "recovered", "hold", "shutdown"),
     )
     parser.add_argument(
         "--source",
@@ -385,6 +669,10 @@ def parse_args():
     parser.add_argument("--tcp-denied", type=endpoint)
     parser.add_argument("--udp-echo", type=endpoint)
     parser.add_argument("--udp-allowed", required=True, type=endpoint)
+    parser.add_argument("--gateway", type=ipaddress.IPv4Address)
+    parser.add_argument("--local-dns-name")
+    parser.add_argument("--expected-ipv4", type=ipaddress.IPv4Address)
+    parser.add_argument("--ready-file")
     parser.add_argument("--udp-denied", type=endpoint)
     parser.add_argument("--dns-rcode", type=int, choices=range(16), default=3)
     parser.add_argument(
@@ -401,9 +689,17 @@ def parse_args():
     )
     args = parser.parse_args()
 
-    if args.phase in ("initial", "recovered"):
+    if args.phase in ("initial", "capacity", "recovered", "hold", "shutdown"):
         if len(set(args.tcp_allowed)) < 2:
             parser.error("Two distinct authorized TCP endpoints are required")
+
+    if args.phase == "capacity" and not all((
+        args.gateway, args.local_dns_name, args.expected_ipv4,
+    )):
+        parser.error("Capacity phase requires local gateway DNS settings")
+
+    if args.phase == "hold" and not args.ready_file:
+        parser.error("Recovery hold phase requires a fresh readiness file")
 
     if args.phase == "initial":
         if not all((args.tcp_denied, args.udp_echo, args.udp_denied)):
@@ -444,22 +740,46 @@ def main():
     if args.phase == "initial":
         udp_denied_probe(args.udp_denied, source)
 
-    if args.phase == "shutdown":
-        transfer = hold_udp_dns_flow(
+    if args.phase == "capacity":
+        run_external_capacity_probes(args, source)
+
+        local_http_capacity_probe(str(args.gateway))
+        local_dns_tcp_capacity_probe(
+            str(args.gateway), args.local_dns_name, str(args.expected_ipv4),
+        )
+        local_dns_udp_probe(
+            str(args.gateway), source,
+            args.local_dns_name, str(args.expected_ipv4),
+        )
+        print(
+            "[PASS] Capacity attempts complete; host rejection and metric evidence is still required",
+            flush=True,
+        )
+
+    if args.phase in ("hold", "shutdown"):
+        transfer = hold_tcp_udp_flows(
+            args.tcp_allowed[0],
             args.udp_allowed,
             source,
             args.dns_rcode,
-            getattr(args, "shutdown_keepalive_interval", 15),
+            keepalive_interval=args.shutdown_keepalive_interval,
+            ready_file=args.ready_file if args.phase == "hold" else None,
+            stop_on_tcp_close=args.phase == "hold",
         )
-    else:
+    elif args.phase == "recovered":
         transfer = udp_dns_probe(
             args.udp_allowed,
             source,
-            count=3 if args.phase == "initial" else 1,
+            count=1,
             expected_rcode=args.dns_rcode,
-            after_transfer=(
-                confirm_idle_timeout if args.phase == "initial" else None
-            ),
+        )
+    elif args.phase == "initial":
+        transfer = udp_dns_probe(
+            args.udp_allowed,
+            source,
+            count=3,
+            expected_rcode=args.dns_rcode,
+            after_transfer=wait_for_udp_idle_timeout,
         )
 
     print(f"PASS: {args.phase} network probes completed.")

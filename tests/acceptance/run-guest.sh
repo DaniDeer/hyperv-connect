@@ -7,6 +7,8 @@ export LC_ALL=C
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 service="hyperv-connect.service"
 service_owned=0
+hold_pid=""
+capacity_mode=0
 
 die() {
     printf '[FAIL] %s\n' "$*" >&2
@@ -50,24 +52,19 @@ cleanup() {
         if ! service_control stop || ! guest_service_stopped; then
             printf '[FAIL] Guest service cleanup failed\n' >&2
             status=1
+        else
+            service_owned=0
         fi
     fi
 
-    exit "$status"
-}
-
-confirm() {
-    local response
-
-    printf '\n%s\n' "$1"
-    printf 'Enter YES to continue: '
-
-    if ! read -r -t 300 response; then
-        die "Synchronization timeout or input unavailable"
+    if [[ -n "$hold_pid" ]]; then
+        if kill -0 "$hold_pid" 2>/dev/null; then
+            kill "$hold_pid" 2>/dev/null || true
+        fi
+        wait "$hold_pid" 2>/dev/null || true
     fi
 
-    [[ "$response" == "YES" ]] ||
-        die "Synchronization not confirmed"
+    exit "$status"
 }
 
 wait_for_gateway() {
@@ -99,6 +96,15 @@ invoke_network_probes() {
     local phase="$1"
     shift
 
+    local local_capacity_args=()
+    if [[ "$phase" == "capacity" ]]; then
+        local_capacity_args=(
+            --gateway "$GATEWAY_IP"
+            --local-dns-name "$TEST_FQDN"
+            --expected-ipv4 "$EXPECTED_IPV4"
+        )
+    fi
+
     python3 -B "$ROOT/network-probes.py" "$phase" \
         --source "${GUEST_ADDRESS%/*}" \
         --tcp-allowed "$TCP_ALLOWED_1" \
@@ -107,7 +113,8 @@ invoke_network_probes() {
         --udp-echo "$UDP_ECHO" \
         --udp-allowed "$UDP_ALLOWED" \
         --udp-denied "$UDP_DENIED" \
-        --dns-rcode "$DNS_RCODE" "$@"
+        --dns-rcode "$DNS_RCODE" \
+        "${local_capacity_args[@]}" "$@"
 }
 
 network_probes() {
@@ -239,6 +246,38 @@ run_acceptance() {
 
     network_probes initial
 
+    if ((capacity_mode == 1)); then
+        section "Automated forwarding and local service capacity"
+
+        network_probes capacity
+
+        section "Recovery with TCP and UDP resources occupied"
+
+        local ready_file="$report_dir/recovery-hold.ready"
+        [[ ! -e "$ready_file" ]] || die "Recovery hold evidence already exists"
+
+        network_probes hold --ready-file "$ready_file" &
+        hold_pid=$!
+
+        local ready_deadline=$((SECONDS + 30))
+        while [[ ! -f "$ready_file" ]]; do
+            if ! kill -0 "$hold_pid" 2>/dev/null; then
+                wait "$hold_pid" || die "Recovery hold probes failed before readiness"
+                die "Recovery hold probes exited without readiness evidence"
+            fi
+
+            if ((SECONDS >= ready_deadline)); then
+                die "Recovery hold probes did not admit TCP and UDP in time"
+            fi
+
+            sleep 0.25
+        done
+
+        printf '[PASS] Same-runtime TCP and UDP recovery hold is ready\n'
+        printf '[WAIT] Holding both admitted flows through one telemetry interval\n'
+        sleep 12
+    fi
+
     section "Managed transport recovery"
 
     authorize_service_control
@@ -250,19 +289,23 @@ run_acceptance() {
 
     validate_recovery_report "$report_dir/recovery.tap"
 
+    if ((capacity_mode == 1)); then
+        if ! wait "$hold_pid"; then
+            hold_pid=""
+            die "Recovery hold flow did not finish after transport interruption"
+        fi
+        hold_pid=""
+    fi
+
     section "Recovered guest connectivity"
 
     run_guest_checks "$report_dir/guest-recovered.tap"
 
     network_probes recovered
 
-    confirm "Confirm recovered host flow evidence and shutdown probe authorization."
-
     section "Host shutdown preparation"
 
     network_probes shutdown
-
-    confirm "Confirm active UDP evidence and completed graceful host shutdown."
 
     section "Guest shutdown"
 
@@ -279,13 +322,20 @@ run_acceptance() {
 main() {
     section "Preflight"
 
-    if (($# != 2)); then
-        printf 'Usage: %s PROFILE REPORT_DIRECTORY\n' "$0" >&2
+    if (($# < 2 || $# > 3)); then
+        printf 'Usage: %s PROFILE REPORT_DIRECTORY [standard|capacity]\n' "$0" >&2
         exit 2
     fi
 
     profile="$1"
     report_dir="$2"
+    if (($# == 3)); then
+        case "$3" in
+            standard) capacity_mode=0 ;;
+            capacity) capacity_mode=1 ;;
+            *) die "Acceptance mode must be standard or capacity" ;;
+        esac
+    fi
 
     [[ -f "$profile" && -r "$profile" ]] ||
         die "Acceptance profile unavailable"

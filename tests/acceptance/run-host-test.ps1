@@ -582,13 +582,316 @@ try {
         } "Unexpected additional runtime connection"
     }
 
+    function New-CapacityTestSnapshot {
+        param(
+            [DateTimeOffset]$Time,
+            [int]$TCPActive = 1,
+            [int]$UDPActive = 1,
+            [long]$TCPRejected = 1,
+            [long]$UDPRejected = 1,
+            [long]$TCPRequests = 2,
+            [long]$UDPRequests = 2,
+            [int]$RuntimeID = 1
+        )
+
+        $metrics = @()
+        foreach ($protocol in @("tcp", "udp")) {
+            $active = if ($protocol -eq "tcp") { $TCPActive } else { $UDPActive }
+            $rejected = if ($protocol -eq "tcp") { $TCPRejected } else { $UDPRejected }
+
+            $metrics += [PSCustomObject]@{
+                name = "hyperv_connect.flow.active"
+                attributes = [PSCustomObject]@{ protocol = $protocol }
+                value = $active
+            }
+            $metrics += [PSCustomObject]@{
+                name = "hyperv_connect.flow.rejections"
+                attributes = [PSCustomObject]@{
+                    protocol = $protocol
+                    reason = "capacity"
+                }
+                value = $rejected
+            }
+            $requests = if ($protocol -eq "tcp") { $TCPRequests } else { $UDPRequests }
+            $metrics += [PSCustomObject]@{
+                name = "hyperv_connect.flow.requests"
+                attributes = [PSCustomObject]@{ protocol = $protocol }
+                value = $requests
+            }
+        }
+
+        return [PSCustomObject]@{
+            msg = "metrics.snapshot"
+            'runtime.id' = $RuntimeID
+            trigger = "periodic"
+            time = $Time.ToString("o")
+            snapshot = [PSCustomObject]@{ metrics = $metrics }
+        }
+    }
+
+    $capacityBaseTime = [DateTimeOffset]::UtcNow.AddSeconds(-20)
+    $capacityBaseline = [PSCustomObject]@{
+        RuntimeID = "1"
+        Time = $capacityBaseTime
+        TCPRejected = 0
+        UDPRejected = 0
+        TCPRequests = 0
+        UDPRequests = 0
+    }
+    $capacityEvents = @(
+        [PSCustomObject]@{
+            msg = "flow.rejected"
+            'runtime.id' = 1
+            protocol = "tcp"
+            reason = "capacity"
+            time = $capacityBaseTime.AddSeconds(2).ToString("o")
+        }
+        [PSCustomObject]@{
+            msg = "flow.rejected"
+            'runtime.id' = 1
+            protocol = "udp"
+            reason = "capacity"
+            time = $capacityBaseTime.AddSeconds(3).ToString("o")
+        }
+    )
+    $capacitySnapshot = New-CapacityTestSnapshot `
+        -Time $capacityBaseTime.AddSeconds(10)
+    $capacityRecords = @($capacityEvents + $capacitySnapshot)
+
+    $initialBaselineRecords = @(
+        [PSCustomObject]@{ msg = "vm.connected"; 'runtime.id' = 1 }
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "udp"
+            outcome = "idle_timeout"
+            time = $capacityBaseTime.AddSeconds(2).ToString("o")
+        }
+        (New-CapacityTestSnapshot `
+            -Time $capacityBaseTime.AddSeconds(10) `
+            -TCPActive 0 -UDPActive 1 `
+            -TCPRequests 5 -UDPRequests 8)
+    )
+
+    Test-Case "Capture capacity counters after the initial UDP readmission" {
+        $baseline = Get-InitialCapacityBaseline -Records $initialBaselineRecords
+        if (
+            $null -eq $baseline -or
+            $baseline.RuntimeID -ne "1" -or
+            $baseline.TCPActive -ne 0 -or
+            $baseline.UDPActive -ne 1 -or
+            $baseline.UDPRequests -ne 8
+        ) {
+            throw "Unexpected initial capacity baseline."
+        }
+    }
+
+    Test-Case "Reject capacity baseline without post-idle snapshot" {
+        if (Get-InitialCapacityBaseline -Records @($initialBaselineRecords[0], $initialBaselineRecords[1])) {
+            throw "Baseline without a periodic snapshot was accepted."
+        }
+    }
+
+    Test-Case "Reject capacity baseline from the wrong runtime" {
+        $wrongRuntime = @(
+            [PSCustomObject]@{ msg = "vm.connected"; 'runtime.id' = 1 }
+            $initialBaselineRecords[1]
+            (New-CapacityTestSnapshot `
+                -Time $capacityBaseTime.AddSeconds(10) `
+                -TCPActive 0 -UDPActive 1 -RuntimeID 2)
+        )
+
+        if (Get-InitialCapacityBaseline -Records $wrongRuntime) {
+            throw "Wrong-runtime capacity baseline accepted."
+        }
+    }
+
+    Test-Case "Confirm both protocol capacity rejection metrics" {
+        Assert-CapacityEvidence `
+            -Records $capacityRecords `
+            -Baseline $capacityBaseline
+    }
+
+    Test-Case "Reject capacity timeout without host events" {
+        if (Test-CapacityEvidenceReadiness `
+            -Records @($capacitySnapshot) `
+            -Baseline $capacityBaseline) {
+            throw "Timeout-only capacity evidence accepted."
+        }
+    }
+
+    foreach ($variant in @(
+        @{ Name = "Wrong rejection reason"; Events = @(
+            $capacityEvents[0]
+            [PSCustomObject]@{
+                msg = "flow.rejected"
+                'runtime.id' = 1
+                protocol = "udp"
+                reason = "policy"
+                time = $capacityBaseTime.AddSeconds(3).ToString("o")
+            }
+        ) }
+        @{ Name = "Wrong runtime"; Events = @(
+            $capacityEvents[0]
+            [PSCustomObject]@{
+                msg = "flow.rejected"
+                'runtime.id' = 2
+                protocol = "udp"
+                reason = "capacity"
+                time = $capacityBaseTime.AddSeconds(3).ToString("o")
+            }
+        ) }
+    )) {
+        Test-Case "Reject capacity evidence: $($variant.Name)" {
+            if (Test-CapacityEvidenceReadiness `
+                -Records @($variant.Events + $capacitySnapshot) `
+                -Baseline $capacityBaseline) {
+                throw "Invalid capacity evidence accepted."
+            }
+        }
+    }
+
+    Test-Case "Reject capacity snapshot with UDP admission missing" {
+        $partial = New-CapacityTestSnapshot `
+            -Time $capacityBaseTime.AddSeconds(10) -UDPActive 0
+
+        if (Test-CapacityEvidenceReadiness `
+            -Records @($capacityEvents + $partial) `
+            -Baseline $capacityBaseline) {
+            throw "Single-protocol active snapshot accepted."
+        }
+    }
+
+    Test-Case "Require TCP completion and UDP idle readmission evidence" {
+        $readmissionRecords = @(
+            $capacityEvents
+            $capacitySnapshot
+            [PSCustomObject]@{
+                msg = "flow.closed"
+                'runtime.id' = 1
+                protocol = "tcp"
+                outcome = "success"
+                time = $capacityBaseTime.AddSeconds(12).ToString("o")
+            }
+            [PSCustomObject]@{
+                msg = "flow.closed"
+                'runtime.id' = 1
+                protocol = "tcp"
+                outcome = "success"
+                time = $capacityBaseTime.AddSeconds(13).ToString("o")
+            }
+            [PSCustomObject]@{
+                msg = "flow.closed"
+                'runtime.id' = 1
+                protocol = "udp"
+                outcome = "idle_timeout"
+                time = $capacityBaseTime.AddSeconds(14).ToString("o")
+            }
+            (New-CapacityTestSnapshot `
+                -Time $capacityBaseTime.AddSeconds(15) `
+                -UDPRequests 3)
+        )
+
+        Assert-CapacityEvidence `
+            -Records $readmissionRecords `
+            -Baseline $capacityBaseline `
+            -RequireReadmission
+    }
+
+    Test-Case "Reject capacity readmission without completed flows" {
+        Assert-Throws {
+            Assert-CapacityEvidence `
+                -Records @($capacityEvents + $capacitySnapshot) `
+                -Baseline $capacityBaseline `
+                -RequireReadmission
+        } "Missing TCP or UDP capacity readmission evidence"
+    }
+
+    Test-Case "Reject stale capacity snapshot" {
+        $stale = New-CapacityTestSnapshot `
+            -Time $capacityBaseTime.AddSeconds(1)
+
+        if (Test-CapacityEvidenceReadiness `
+            -Records @($capacityEvents + $stale) `
+            -Baseline $capacityBaseline) {
+            throw "Stale capacity snapshot accepted."
+        }
+    }
+
+    $recoveryActiveTime = [DateTimeOffset]::UtcNow.AddSeconds(-5)
+    $capacityRecovery = @(
+        [PSCustomObject]@{ msg = "vm.connected"; 'runtime.id' = 1 }
+        (New-CapacityTestSnapshot -Time $recoveryActiveTime)
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "tcp"
+            outcome = "cancelled"
+            time = $recoveryActiveTime.AddSeconds(3).ToString("o")
+        }
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "udp"
+            outcome = "cancelled"
+            time = $recoveryActiveTime.AddSeconds(3).ToString("o")
+        }
+        [PSCustomObject]@{ msg = "vm.connected"; 'runtime.id' = 2 }
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 2
+            protocol = "tcp"
+            outcome = "success"
+        }
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 2
+            protocol = "tcp"
+            outcome = "success"
+        }
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 2
+            protocol = "udp"
+            outcome = "idle_timeout"
+            sent_datagrams = 1
+            received_datagrams = 1
+        }
+    )
+
+    Test-Case "Recover capacity from simultaneously occupied TCP and UDP flows" {
+        if (-not (Test-RecoveredFlowReadiness `
+            -Records $capacityRecovery -RequireCapacity)) {
+            throw "Capacity recovery evidence was incomplete."
+        }
+    }
+
+    Test-Case "Reject replacement runtime without old UDP cancellation" {
+        $withoutUDP = @(
+            $capacityRecovery | Where-Object {
+                -not (
+                    $_.msg -ceq "flow.closed" -and
+                    $_.'runtime.id' -eq 1 -and
+                    $_.protocol -ceq "udp"
+                )
+            }
+        )
+
+        if (Test-RecoveredFlowReadiness `
+            -Records $withoutUDP -RequireCapacity) {
+            throw "Missing old-runtime UDP cancellation accepted."
+        }
+    }
+
     function New-ShutdownTestSnapshot {
         param(
             [int]$Active,
             [int]$Requests,
             [DateTimeOffset]$Time,
             [string]$Trigger = "periodic",
-            [int]$RuntimeID = 2
+            [int]$RuntimeID = 2,
+            [int]$TCPActive = $Active,
+            [int]$TCPRequests = $Requests
         )
 
         return [PSCustomObject]@{
@@ -611,6 +914,20 @@ try {
                             protocol = "udp"
                         }
                         value = $Requests
+                    }
+                    [PSCustomObject]@{
+                        name = "hyperv_connect.flow.active"
+                        attributes = [PSCustomObject]@{
+                            protocol = "tcp"
+                        }
+                        value = $TCPActive
+                    }
+                    [PSCustomObject]@{
+                        name = "hyperv_connect.flow.requests"
+                        attributes = [PSCustomObject]@{
+                            protocol = "tcp"
+                        }
+                        value = $TCPRequests
                     }
                 )
             }
@@ -636,7 +953,9 @@ try {
         if (
             $baseline.RuntimeID -ne 2 -or
             $baseline.Active -ne 0 -or
-            $baseline.Requests -ne 1
+            $baseline.Requests -ne 1 -or
+            $baseline.TCPActive -ne 0 -or
+            $baseline.TCPRequests -ne 1
         ) {
             throw "Unexpected baseline."
         }
@@ -743,7 +1062,33 @@ try {
         Assert-Throws {
             Get-ShutdownUDPSnapshot `
                 -Records @($beforeProbe + $duplicate)
-        } "Missing or ambiguous UDP metric"
+        } "Missing or ambiguous udp metric"
+    }
+
+    Test-Case "Reject shutdown readiness without active TCP" {
+        $udpOnly = New-ShutdownTestSnapshot `
+            -Active 1 -Requests 2 -Time $now `
+            -TCPActive 0 -TCPRequests 2
+
+        if (Test-ShutdownFlowReadiness `
+            -Records @($beforeProbe + $udpOnly) `
+            -Baseline $baseline `
+            -AuthorizedAfter $authorizedAfter) {
+            throw "UDP-only shutdown flow was accepted."
+        }
+    }
+
+    Test-Case "Reject shutdown readiness with stale TCP request count" {
+        $unexpected = New-ShutdownTestSnapshot `
+            -Active 1 -Requests 2 -Time $now `
+            -TCPActive 1 -TCPRequests 1
+
+        if (Test-ShutdownFlowReadiness `
+            -Records @($beforeProbe + $unexpected) `
+            -Baseline $baseline `
+            -AuthorizedAfter $authorizedAfter) {
+            throw "Unrelated TCP flow was accepted as the shutdown probe."
+        }
     }
 
     $cancelled = [PSCustomObject]@{
@@ -757,6 +1102,13 @@ try {
         received_bytes = 246
     }
 
+    $cancelledTCP = [PSCustomObject]@{
+        msg = "flow.closed"
+        'runtime.id' = 2
+        protocol = "tcp"
+        outcome = "cancelled"
+    }
+
     $finalSnapshot = New-ShutdownTestSnapshot `
         -Active 0 -Requests 2 `
         -Time $now.AddSeconds(1) -Trigger "shutdown"
@@ -764,11 +1116,12 @@ try {
     $finalRecords = @(
         $activeRecords
         $shutdownEvent
+        $cancelledTCP
         $cancelled
         $finalSnapshot
     )
 
-    Test-Case "Complete correlated UDP shutdown evidence" {
+    Test-Case "Complete correlated TCP and UDP shutdown evidence" {
         Assert-ShutdownProbeEvidence `
             -Records $finalRecords `
             -Baseline $baseline
@@ -779,7 +1132,7 @@ try {
             Assert-ShutdownProbeEvidence `
                 -Records @($activeRecords + $shutdownEvent + $finalSnapshot) `
                 -Baseline $baseline
-        } "Unexpected shutdown UDP flow lifecycle"
+        } "Unexpected shutdown TCP or UDP flow lifecycle"
     }
 
     Test-Case "Reject additional closed UDP flow" {
@@ -787,7 +1140,7 @@ try {
             Assert-ShutdownProbeEvidence `
                 -Records @($finalRecords + $cancelled) `
                 -Baseline $baseline
-        } "Unexpected shutdown UDP flow lifecycle"
+        } "Unexpected shutdown TCP or UDP flow lifecycle"
     }
 
     Test-Case "Reject UDP flow closed before shutdown" {
@@ -800,7 +1153,7 @@ try {
                     $finalSnapshot
                 ) `
                 -Baseline $baseline
-        } "UDP probe did not terminate during host shutdown"
+        } "TCP or UDP probe did not terminate during host shutdown"
     }
 
     foreach ($field in @(
@@ -834,7 +1187,7 @@ try {
                 Assert-ShutdownProbeEvidence `
                     -Records $finalRecords `
                     -Baseline $baseline
-                } "UDP probe did not terminate during host shutdown"
+                } "TCP or UDP probe did not terminate during host shutdown"
         } finally {
             $cancelled.outcome = "cancelled"
         }
@@ -845,7 +1198,7 @@ try {
             Assert-ShutdownProbeEvidence `
                 -Records @($activeRecords + $shutdownEvent + $cancelled) `
                 -Baseline $baseline
-        } "Unexpected final UDP shutdown counters"
+        } "Unexpected final TCP or UDP shutdown counters"
     }
 
     Test-Case "Reject residual active UDP flow" {
@@ -856,7 +1209,7 @@ try {
                 Assert-ShutdownProbeEvidence `
                     -Records $finalRecords `
                     -Baseline $baseline
-                } "Unexpected final UDP shutdown counters"
+                } "Unexpected final TCP or UDP shutdown counters"
         } finally {
             $finalSnapshot.snapshot.metrics[0].value = 0
         }
@@ -870,7 +1223,7 @@ try {
                 Assert-ShutdownProbeEvidence `
                     -Records $finalRecords `
                     -Baseline $baseline
-                } "Unexpected final UDP shutdown counters"
+                } "Unexpected final TCP or UDP shutdown counters"
         } finally {
             $finalSnapshot.snapshot.metrics[1].value = 2
         }

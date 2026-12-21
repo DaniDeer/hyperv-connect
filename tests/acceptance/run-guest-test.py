@@ -442,20 +442,17 @@ class GuestSequenceTests(unittest.TestCase):
         "gateway:ready",
         "guest:guest.tap",
         "network:initial",
-        "confirm:initial",
         "authorize:recovery",
         "recovery",
         "guest:guest-recovered.tap",
         "network:recovered",
-        "confirm:recovered",
         "network:shutdown",
-        "confirm:shutdown",
         "authorize:shutdown",
         "service:stop",
         "service:verify",
     ]
 
-    def run_sequence(self, failure=""):
+    def run_sequence(self, failure="", mode="standard"):
         with tempfile.TemporaryDirectory() as directory:
             result = subprocess.run(
                 [
@@ -466,6 +463,10 @@ source "$1"
 
 report_dir="$2"
 failure="$3"
+capacity_mode=0
+if [[ "$4" == "capacity" ]]; then
+    capacity_mode=1
+fi
 
 event() {
     printf 'EVENT:%s\n' "$1"
@@ -494,8 +495,10 @@ run_guest_checks() {
 network_probes() {
     event "network:$1"
 
-    if [[ "$1" == "initial" ]]; then
-        event "confirm:initial"
+    if [[ "$1" == "hold" ]]; then
+        shift
+        [[ "$1" == "--ready-file" ]] || return 99
+        : >"$2"
     fi
 }
 
@@ -511,18 +514,8 @@ authorize_service_control() {
     fi
 }
 
-confirm() {
-    case "$1" in
-        "Confirm recovered"*)
-            event "confirm:recovered"
-            ;;
-        "Confirm active"*)
-            event "confirm:shutdown"
-            ;;
-        *)
-            return 99
-            ;;
-    esac
+sleep() {
+    event "snapshot:wait"
 }
 
 bash() {
@@ -551,6 +544,7 @@ run_acceptance
                     str(ORCHESTRATOR),
                     directory,
                     failure,
+                    mode,
                 ],
                 capture_output=True,
                 text=True,
@@ -573,6 +567,39 @@ run_acceptance
         self.assertIn(
             "PASS: Guest acceptance sequence completed.",
             result.stdout,
+        )
+
+    def test_capacity_sequence_holds_both_flows_before_recovery(self):
+        result, events = self.run_sequence(mode="capacity")
+        expected = [
+            "service:start",
+            "gateway:ready",
+            "guest:guest.tap",
+            "network:initial",
+            "network:capacity",
+            "network:hold",
+            "snapshot:wait",
+            "authorize:recovery",
+            "recovery",
+            "guest:guest-recovered.tap",
+            "network:recovered",
+            "network:shutdown",
+            "authorize:shutdown",
+            "service:stop",
+            "service:verify",
+        ]
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            [event for event in events if event != "snapshot:wait"],
+            [event for event in expected if event != "snapshot:wait"],
+        )
+        hold_index = events.index("network:hold")
+        self.assertTrue(
+            any(
+                index > hold_index and event == "snapshot:wait"
+                for index, event in enumerate(events)
+            )
         )
 
     def assert_failed_sequence(self, failure):
@@ -604,9 +631,6 @@ run_acceptance
     def test_initial_probe_failure_cleanup(self):
         self.assert_failed_sequence("network:initial")
 
-    def test_initial_confirmation_failure_cleanup(self):
-        self.assert_failed_sequence("confirm:initial")
-
     def test_recovery_authorization_failure_cleanup(self):
         self.assert_failed_sequence("authorize:recovery")
 
@@ -622,14 +646,8 @@ run_acceptance
     def test_recovered_probe_failure_cleanup(self):
         self.assert_failed_sequence("network:recovered")
 
-    def test_recovered_confirmation_failure_cleanup(self):
-        self.assert_failed_sequence("confirm:recovered")
-
     def test_shutdown_probe_failure_cleanup(self):
         self.assert_failed_sequence("network:shutdown")
-
-    def test_shutdown_confirmation_failure_cleanup(self):
-        self.assert_failed_sequence("confirm:shutdown")
 
     def test_service_stop_failure(self):
         result, events = self.run_sequence("service:stop")

@@ -160,15 +160,11 @@ configuration. Make a separate guest profile copy named
 authorized endpoints and guest identity. Keep both local
 files outside version control and Nix source snapshots.
 
-The fragment sets the TCP, UDP, HTTP, and DNS limits to
-one (TCP in-flight is two). These limits are test-only.
-The current host/guest orchestrators validate integrity,
-runtime lifecycle, forwarding evidence, recovery, and
-shutdown. They do not yet drive every saturation and
-readmission scenario automatically; perform the specific
-capacity probes in the resource acceptance procedure and
-retain the host evidence. Do not treat selecting this
-fragment alone as capacity acceptance.
+The fragment sets the TCP, UDP, HTTP, and DNS connection
+limits to one (TCP in-flight is two). These limits are
+test-only. Use capacity mode below with the matching host
+configuration. The regular acceptance mode remains
+available and does not require the low-limit fragment.
 
 On the guest, prepare a local acceptance profile:
 
@@ -393,6 +389,81 @@ network checks, and shutdown preparation.
 Do not start a separate guest forwarder or manually
 restart the managed service during the procedure.
 
+### Automated Native Capacity Sequence
+
+Run this mode only with the separate host configuration
+that merges `capacity-resources.example.yaml` and the
+matching `guest-capacity.local.env`. Keep the test limits
+and authorized endpoint policy local and unchanged by the
+orchestrators. The host command requires fresh same-runtime
+capacity rejection events and metrics; a guest-side timeout
+alone does not pass.
+
+On the Windows host, use a unique pair of evidence files:
+
+```powershell
+.\run-host.ps1 `
+    -ConfigPath ".\config.capacity.local.yaml" `
+    -ExpectedRevision "FULL_SOURCE_REVISION" `
+    -HostLog "host-capacity-2026-12-21.log" `
+    -HostFileLog "host-capacity-2026-12-21.jsonl" `
+    -RequireCapacity
+```
+
+Use the actual qualification date in the filenames and
+never reuse existing evidence. The host asks you to start the
+guest orchestrator and waits for initial policy and UDP idle
+evidence. It then captures a fresh per-protocol counter
+baseline from the original runtime after a post-idle snapshot
+confirms the initial UDP readmission. Capacity probes wait for
+that re-admitted UDP flow to expire before making their
+attempts, so baseline counts are not attributed to capacity.
+
+On the NixOS guest, use a new report directory:
+
+```sh
+bash ./run-guest.sh \
+    ./guest-capacity.local.env \
+    ./capacity-2026-12-21 \
+    capacity
+```
+
+The capacity sequence performs authorized TCP and UDP
+admission probes, confirms the extra attempts were rejected
+by same-runtime host events and metric deltas, keeps both
+accepted flows active through a fresh periodic snapshot,
+checks TCP release and readmission, and waits for UDP idle
+expiration before readmission. It also checks the local HTTP
+connection limit and waiting-request admission, DNS TCP
+connection limit and waiting-request admission, and local
+DNS UDP connectivity. Local gateway traffic uses direct
+sockets and `curl --noproxy '*'`; proxy environment variables
+are bypassed only for these local probes.
+
+The guest then holds authorized TCP and UDP flows at once
+while the managed service is interrupted and recovered. The
+host requires cancellation evidence from the original
+runtime and successful forwarding in the replacement runtime.
+During final shutdown, the guest keeps the UDP flow active
+with bounded DNS keepalives while holding TCP. When the host
+orchestrator reports a fresh same-runtime snapshot with both
+protocols active, press Ctrl+C once in the Windows host
+launcher window. Do not interrupt the host orchestrator or
+independent exit observer. The guest observes both flow
+closures and stops its service; the host checks correlated
+cancelled-flow events, final zero-active metrics in both logs,
+and the independent process exit report.
+
+The capacity mode may take several minutes because it waits
+for the configured UDP idle timeout. It validates the
+configured test limits; it is not throughput, long-duration,
+or production maximum-capacity qualification.
+
+The standard sequence remains available by omitting
+`-RequireCapacity` and the third `capacity` argument from
+the corresponding commands above. Do not mix the standard
+configuration with capacity mode.
+
 ### Synchronization Checkpoints
 
 The original automated sequence was successfully qualified
@@ -406,75 +477,23 @@ Both host and guest orchestration completed successfully,
 including correlated UDP shutdown evidence in both
 structured logging sinks.
 
-Enter YES only after the corresponding host confirmation.
-A guest prompt alone does not establish host readiness.
+The operator checkpoints above describe the accepted
+historical runs at revisions `dfb23c0` and `c42c3ed`.
+The current orchestrators no longer ask for YES at each
+phase. They preserve the independent process observer,
+host evidence checks, bounded UDP keepalive, and guest
+service ownership. Start the guest when the host reports
+readiness, then press Ctrl+C only in the host launcher
+when the host orchestrator requests it. Do not interrupt
+the host orchestrator or independent exit observer.
 
-The UDP idle timeout is observed through host evidence,
-not through a fixed operator delay.
-
-The host and guest orchestrators use explicit operator
-confirmation to coordinate acceptance phases.
-
-| Checkpoint | Operator action |
-| --- | --- |
-| Host startup | Start the guest when the host reports readiness |
-| Initial flow evidence | Enter YES in the guest after host confirmation |
-| Recovered flow evidence and inactive UDP baseline | Enter YES in the guest after host authorization |
-| Correlated active shutdown flow | Press Ctrl+C in the host launcher window when the host orchestrator confirms the fresh active-flow snapshot |
-| Final host evidence | Enter YES in the guest after final host PASS |
-
-The initial UDP checkpoint keeps the same guest UDP
-socket open while the host observes the idle timeout.
-
-After confirmation, the guest sends another request
-through that socket before transport recovery.
-
-The recovered flow checkpoint waits for completed
-recovered UDP evidence and a fresh metric snapshot
-with zero active UDP flows before authorizing a new
-shutdown probe.
-
-The guest starts a bounded-rate UDP DNS keepalive probe
-after the host has captured an inactive baseline. The
-same socket remains open and sends one authorized query
-every 15 seconds, below the configured UDP idle timeout.
-The probe stops after a transfer fails. Its output is
-retained in the guest report for diagnosis; it is not
-copied into the host orchestrator.
-
-The host orchestrator requires a fresh snapshot from
-the same runtime showing exactly one new UDP flow and
-one active flow relative to the captured baseline.
-Additional datagrams on that flow do not change the
-flow request counter. Final evidence requires one
-cancelled flow, positive sent and received counts with
-received no greater than sent, and zero active UDP
-flows. A final request may be in flight when shutdown
-cancels the transport.
-
-Request host shutdown promptly when the orchestrator
-reports correlated active UDP shutdown flow readiness.
-The guest's periodic probes keep the flow below the
-configured UDP idle timeout during operator response.
-
-After shutdown, both structured logging sinks must
-contain the matching cancelled UDP flow, its transfer
-counts, zero active UDP flows,
-and no additional UDP requests during the controlled
-shutdown observation window.
-
-This correlation applies to the isolated acceptance
-workload. It does not establish a general-purpose
-per-flow identity mechanism.
-
-Press Ctrl+C only in the host launcher window.
-
-Do not interrupt the host orchestrator or the
-independent exit observer.
-
-The final guest confirmation must only be entered
-after the host orchestrator reports successful
-completion of final structured evidence validation.
+In capacity mode, the host requires both TCP and UDP
+requests and active metrics from a fresh same-runtime
+snapshot before that Ctrl+C action. The guest waits for
+both flows to close and then stops the service it owns.
+Successful completion still requires final host evidence,
+zero active TCP and UDP flows, the independent exit report,
+and the clean guest service state below.
 
 ### Successful Completion
 
@@ -518,8 +537,8 @@ or establish successful public DNS resolution.
 
 ### Failure Handling
 
-Do not confirm a synchronization checkpoint when its
-required evidence is missing or a preceding check fails.
+Do not continue to shutdown authorization when its
+required host evidence is missing or a preceding check fails.
 
 A timeout, unexpected process exit, failed probe,
 invalid report, or failed integrity check invalidates
@@ -994,11 +1013,13 @@ The default observation timeout is five minutes.
 
 Wait for the observer to report READY before proceeding.
 
-Establish an additional bidirectional UDP flow shortly
-before host shutdown.
+The guest orchestrator establishes authorized TCP and UDP
+flows together and keeps the UDP flow active with bounded
+DNS keepalives.
 
-Wait for a periodic metrics.snapshot event reporting
-at least one active UDP flow.
+The host orchestrator requires a fresh same-runtime periodic
+snapshot showing exactly one active TCP and one active UDP
+flow after the new flow request counters advance.
 
 Stop any optional Get-Content -Wait log monitor first.
 
@@ -1013,7 +1034,7 @@ network resources before final telemetry collection.
 Required shutdown evidence includes:
 
 - Ordered runtime shutdown steps.
-- UDP cancellation evidence for a transferred flow.
+- TCP and UDP cancellation evidence for the held flows.
 - Final runtime metric snapshots.
 - Zero active TCP and UDP flows.
 - Zero remaining active runtime handlers.

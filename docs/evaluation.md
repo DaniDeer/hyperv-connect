@@ -2781,12 +2781,54 @@ then the existing independent exit observer validates shutdown.
 This changes acceptance tooling only and does not change
 product runtime behavior.
 
-This candidate has not yet been qualified on Windows/Hyper-V.
-The low-limit resource fragment is provided for a separate
-local host configuration, but the complete native saturation,
-rejection, readmission, and HTTP/DNS capacity sequence remains
-operator-driven and is not claimed as automated acceptance.
-See issue #18 for the remaining acceptance work.
+At that checkpoint this candidate had not yet been qualified on
+Windows/Hyper-V. The following update records the subsequent
+automation work separately; it does not retroactively change the
+native evidence or mark owner-operated qualification complete.
+
+### Automated Capacity Acceptance Candidate
+
+PR #19 extends the existing host and guest orchestrators with an
+optional capacity mode. The normal native acceptance sequence
+remains available without the low-limit resource configuration.
+The capacity path automates the authorized forwarding and local
+service probes, occupied-resource recovery, and dual-protocol
+shutdown. Its regressions validate probe decisions, evidence
+correlation, stale and wrong-runtime rejection, capacity
+readmission, failure cleanup, and evidence preservation.
+
+The host establishes a runtime-specific metric baseline before
+the guest capacity phase. Guest timeout or connection failure is
+only an observation: successful capacity rejection requires
+matching `flow.rejected` events with the `capacity` reason and
+protocol-specific metric deltas from that runtime. A periodic
+snapshot must show TCP and UDP active simultaneously. The
+recovery hold then requires a fresh snapshot immediately before
+the original runtime's cancelled TCP and UDP flows, and verifies
+new forwarding in the replacement runtime.
+
+The shutdown hold keeps UDP alive with bounded DNS keepalives
+while retaining TCP. The host requires new requests and a fresh
+same-runtime snapshot with one active flow for each protocol
+before the operator's single controlled Ctrl+C action. Both
+structured log sinks must contain the correlated cancellations
+and final zero-active metrics; the independent process exit
+observer and clean guest service state remain required.
+
+The capacity probe uses only the configured authorized external
+TCP and UDP endpoints. HTTP and DNS connection checks use direct
+local gateway sockets; local HTTP readiness uses `curl
+--noproxy '*'`. It does not generate additional traffic to
+enterprise endpoints or infer DNS UDP worker or shared lookup
+saturation.
+
+Local deterministic regression and hosted qualification do not
+establish that these scenarios passed on native Windows/Hyper-V.
+The owner must run the capacity commands in the acceptance
+runbook with matching private host and guest profiles, preserve
+the reports, and review exact runtime-correlated evidence before
+accepting issue #18. No throughput, maximum-concurrency, or
+long-duration capacity result is claimed.
 
 ## Decision
 
