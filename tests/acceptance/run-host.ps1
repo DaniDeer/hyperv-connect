@@ -529,6 +529,16 @@ function Test-FreshShutdownSnapshot {
     return ($age -ge 0 -and $age -le 15)
 }
 
+function Test-ShutdownEvidenceInteger {
+    param($Value)
+
+    return (
+        $Value -is [int] -or
+        $Value -is [long] -or
+        $Value -is [uint64]
+    )
+}
+
 function Test-ShutdownFlowReadiness {
     param(
         [object[]]$Records,
@@ -641,7 +651,7 @@ function Assert-ShutdownProbeEvidence {
     }
 
     foreach ($field in @("sent_datagrams", "received_datagrams", "sent_bytes", "received_bytes")) {
-        if (-not (Test-EvidenceInteger $flow.Record.$field) -or $flow.Record.$field -le 0) {
+        if (-not (Test-ShutdownEvidenceInteger $flow.Record.$field) -or $flow.Record.$field -le 0) {
             throw "Invalid shutdown UDP transfer evidence: $field"
         }
     }
