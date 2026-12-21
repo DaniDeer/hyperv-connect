@@ -85,6 +85,38 @@ resources:
 The resource configuration does not modify destination
 authorization or enable external forwarding.
 
+### Upgrade and Rollback Compatibility
+
+The optional resources section extends configuration
+schema version 1.
+
+Existing version-1 configurations without this section
+remain accepted.
+
+Older host implementations reject unknown configuration
+fields, including the resources section.
+
+Preserve strict unknown-field rejection.
+
+Deploy the updated host binary before introducing
+the resources section.
+
+Treat host binaries and their matching configurations
+as a coordinated upgrade and rollback unit.
+
+Before deployment, retain the previous host binary
+and its validated configuration.
+
+During rollback, stop the updated host and restore
+the matching previous binary and configuration before
+restarting the host.
+
+Preserve VM assignments, destination authorization,
+DNS policy, and telemetry settings.
+
+Do not remove unrelated configuration fields or weaken
+network policy to achieve compatibility.
+
 ### External TCP and UDP Admission
 
 Maintain independent TCP session and UDP flow managers.

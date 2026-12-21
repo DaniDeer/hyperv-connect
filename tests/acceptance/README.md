@@ -184,6 +184,37 @@ Do not change organizational network policies, firewall
 rules, VPN settings, or proxy configuration to make
 acceptance pass.
 
+### Resource Configuration Upgrade and Rollback
+
+Before deploying a host version accepting configurable
+runtime resources:
+
+1. Retain the previous host executable and its
+   matching validated configuration.
+2. Preserve their source provenance and integrity evidence.
+3. Deploy the updated host before using the optional
+   resources configuration section.
+4. Verify startup and guest connectivity.
+
+Older host versions reject the resources section as an
+unknown configuration field.
+
+If rollback is required:
+
+1. Stop the updated host and allow runtime cleanup.
+2. Restore the previous executable and its matching
+   configuration without the resources section.
+3. Preserve VM identities, network policy, DNS settings,
+   and telemetry settings.
+4. Start the previous host.
+5. Verify authorized connectivity and policy enforcement.
+
+Do not start an older executable with a configuration
+created exclusively for the updated host.
+
+Keep rollback configuration files local and exclude
+environment-specific configuration from public evidence.
+
 ### Start the Windows Host Orchestrator
 
 Open Windows PowerShell 5.1 in the extracted acceptance
