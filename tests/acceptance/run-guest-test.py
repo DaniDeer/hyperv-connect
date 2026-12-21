@@ -227,6 +227,75 @@ class GuestRecoveryEvidenceTests(unittest.TestCase):
         self.assertNotEqual(self.validate(report).returncode, 0)
 
 
+class NetworkProbeWrapperTests(unittest.TestCase):
+    def invoke_wrapper(self, body):
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1"; report_dir="$2"; ' + body,
+                    "network-probe-wrapper-test",
+                    str(ORCHESTRATOR),
+                    directory,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            log = Path(directory) / "network-hold.log"
+            contents = log.read_text() if log.exists() else ""
+            return result, contents
+
+    def test_ready_file_arguments_reach_probe_and_output_is_live_and_logged(self):
+        result, contents = self.invoke_wrapper(
+            'invoke_network_probes() { printf "ARGS:%s\\n" "$*"; } '
+            '; network_probes hold --ready-file /tmp/hold.ready'
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ARGS:hold --ready-file /tmp/hold.ready", result.stdout)
+        self.assertEqual(contents, "ARGS:hold --ready-file /tmp/hold.ready\n")
+
+    def test_probe_failure_propagates_through_tee(self):
+        result, contents = self.invoke_wrapper(
+            'invoke_network_probes() { printf "probe-output\\n"; return 37; } '
+            '; network_probes hold --ready-file /tmp/hold.ready'
+        )
+
+        self.assertEqual(result.returncode, 37)
+        self.assertIn("probe-output", result.stdout)
+        self.assertEqual(contents, "probe-output\n")
+
+
+class ShutdownAuthorizationTests(unittest.TestCase):
+    def authorize(self, input_text):
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1"; authorize_shutdown_probe',
+                "shutdown-authorization-test",
+                str(ORCHESTRATOR),
+            ],
+            input=input_text,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+
+    def test_exact_yes_authorizes_shutdown_probe(self):
+        result = self.authorize("YES\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_missing_or_invalid_authorization_fails_safely(self):
+        for value in ("", "NO\n", "yes\n"):
+            with self.subTest(value=value):
+                result = self.authorize(value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("network-shutdown", result.stdout)
+
+
 class GuestProfileTests(unittest.TestCase):
     PROFILE = {
         "GUEST_INTERFACE": "hvconnect0",
@@ -446,6 +515,7 @@ class GuestSequenceTests(unittest.TestCase):
         "recovery",
         "guest:guest-recovered.tap",
         "network:recovered",
+        "shutdown-baseline:confirm",
         "network:shutdown",
         "authorize:shutdown",
         "service:stop",
@@ -512,6 +582,10 @@ authorize_service_control() {
     else
         event "authorize:shutdown"
     fi
+}
+
+authorize_shutdown_probe() {
+    event "shutdown-baseline:confirm"
 }
 
 sleep() {
@@ -583,6 +657,7 @@ run_acceptance
             "recovery",
             "guest:guest-recovered.tap",
             "network:recovered",
+            "shutdown-baseline:confirm",
             "network:shutdown",
             "authorize:shutdown",
             "service:stop",
@@ -645,6 +720,9 @@ run_acceptance
 
     def test_recovered_probe_failure_cleanup(self):
         self.assert_failed_sequence("network:recovered")
+
+    def test_shutdown_baseline_authorization_failure_prevents_probe(self):
+        self.assert_failed_sequence("shutdown-baseline:confirm")
 
     def test_shutdown_probe_failure_cleanup(self):
         self.assert_failed_sequence("network:shutdown")

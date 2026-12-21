@@ -222,6 +222,31 @@ function Test-CorrelatedTransportDiagnostic {
         return $false
     }
 
+    # A dependency diagnostic has no runtime.id of its own. Bind it to the
+    # latest established runtime for this service instance at the diagnostic's
+    # position in the event stream, so an older end event cannot match after a
+    # replacement runtime has started.
+    $diagnosticRuntimeID = $null
+    for ($priorIndex = $Index; $priorIndex -ge 0; $priorIndex--) {
+        $prior = $Records[$priorIndex]
+
+        if (
+            $prior.msg -ceq "runtime.transport.established" -and
+            $prior.'service.instance.id' -ceq $record.'service.instance.id'
+        ) {
+            if (-not (Test-EvidenceInteger $prior.'runtime.id')) {
+                return $false
+            }
+
+            $diagnosticRuntimeID = $prior.'runtime.id'
+            break
+        }
+    }
+
+    if ($null -eq $diagnosticRuntimeID) {
+        return $false
+    }
+
     $matches = 0
 
     for ($candidateIndex = 0; $candidateIndex -lt $Records.Count; $candidateIndex++) {
@@ -239,13 +264,24 @@ function Test-CorrelatedTransportDiagnostic {
 
         $establishedRuntimeID = $null
         for ($priorIndex = $candidateIndex; $priorIndex -ge 0; $priorIndex--) {
-            if ($Records[$priorIndex].msg -ceq "runtime.transport.established") {
+            if (
+                $Records[$priorIndex].msg -ceq "runtime.transport.established" -and
+                $Records[$priorIndex].'service.instance.id' -ceq $record.'service.instance.id'
+            ) {
+                if (-not (Test-EvidenceInteger $Records[$priorIndex].'runtime.id')) {
+                    break
+                }
+
                 $establishedRuntimeID = $Records[$priorIndex].'runtime.id'
                 break
             }
         }
 
         if ($establishedRuntimeID -ne $candidate.'runtime.id') {
+            continue
+        }
+
+        if ($candidate.'runtime.id' -ne $diagnosticRuntimeID) {
             continue
         }
 

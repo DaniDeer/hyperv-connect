@@ -185,6 +185,9 @@ def run_external_capacity_probes(args, source):
         udp_dns_exchange(readmitted, args.dns_rcode)
 
     print("[PASS] UDP flow readmitted after idle expiration", flush=True)
+    # Closing the guest socket does not release the host-side flow immediately.
+    # Let that slot expire before the subsequent recovery hold tries to occupy it.
+    wait_for_udp_idle_timeout()
 
 
 def read_exact(sock, size):
@@ -567,6 +570,7 @@ def hold_tcp_udp_flows(
         tcp.settimeout(TIMEOUT)
         tcp.bind((source, 0))
         tcp.connect(tcp_target)
+        tcp.setblocking(False)
 
         udp.settimeout(TIMEOUT)
         udp.bind((source, 0))
@@ -592,16 +596,25 @@ def hold_tcp_udp_flows(
                 "Timed out waiting for held TCP and UDP flows to close",
             )
             now = time.monotonic()
+            poll_timeout = (
+                1.0
+                if udp_failed
+                else min(1.0, max(0.0, next_keepalive - now))
+            )
             ready, _, _ = select.select(
                 [tcp] if not tcp_closed else [],
                 [],
                 [],
-                min(1.0, max(0.0, next_keepalive - now)),
+                poll_timeout,
             )
 
             if ready:
                 try:
-                    tcp_closed = tcp.recv(1, socket.MSG_PEEK) == b""
+                    # The held connection carries no application data. Consume a
+                    # bounded chunk so queued data cannot hide a later FIN forever.
+                    tcp_closed = tcp.recv(65536) == b""
+                except BlockingIOError:
+                    pass
                 except OSError:
                     tcp_closed = True
 

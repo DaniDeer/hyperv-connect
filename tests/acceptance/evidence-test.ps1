@@ -1253,6 +1253,24 @@ try {
             }
 
             if ($event.msg -cne "runtime.transport.ended") {
+                if (
+                    $Variant -ceq "cross_runtime" -and
+                    $event.msg -ceq "runtime.transport.established" -and
+                    $event.'runtime.id' -eq 2
+                ) {
+                    $line
+                    $fields["diagnostic.category"] = "transport_eof"
+                    New-EventJSON `
+                        -Message "dependency.diagnostic" `
+                        -Fields $fields
+                    continue
+                }
+
+                $line
+                continue
+            }
+
+            if ($Variant -ceq "cross_runtime") {
                 $line
                 continue
             }
@@ -1396,6 +1414,7 @@ try {
         "unexpected_transport_error",
         "shutdown_without_request",
         "wrong_runtime",
+        "cross_runtime",
         "runtime_scoped_diagnostic",
         "completed_transport",
         "early",

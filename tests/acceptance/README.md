@@ -368,7 +368,13 @@ An active, transitional, missing, or failed service
 does not satisfy the acceptance preflight.
 
 The orchestrator owns the service lifecycle for the
-duration of the acceptance run.
+duration of the acceptance run. During shutdown preparation,
+the guest pauses at an operator checkpoint. Wait for the
+host's explicit `[READY] Fresh inactive TCP and UDP shutdown
+baseline captured` message, then enter the guest's one-word
+`YES` confirmation. The guest has no direct host signaling
+channel. Any other response stops the run and triggers
+bounded guest cleanup.
 
 ```sh
 bash ./run-guest.sh \
@@ -403,7 +409,7 @@ On the Windows host, use a unique pair of evidence files:
 
 ```powershell
 .\run-host.ps1 `
-    -ConfigPath ".\config.capacity.local.yaml" `
+    -ConfigPath "config.capacity.local.yaml" `
     -ExpectedRevision "FULL_SOURCE_REVISION" `
     -HostLog "host-capacity-2026-12-21.log" `
     -HostFileLog "host-capacity-2026-12-21.jsonl" `
@@ -427,6 +433,21 @@ bash ./run-guest.sh \
     ./capacity-2026-12-21 \
     capacity
 ```
+
+After recovery and the recovered connectivity probes, the
+guest pauses for authorization while the host captures its
+inactive baseline. Wait for the host window to print `[READY]
+Fresh inactive TCP and UDP shutdown baseline captured`, then
+enter `YES` in the guest window. This operator checkpoint
+orders guest admission after a fresh, same-runtime inactive
+host baseline; it is required in both standard and capacity
+modes. The guest cannot independently observe host readiness,
+so entering `YES` before the host's message invalidates the
+intended ordering.
+
+The host may wait up to 90 seconds for that fresh inactive
+baseline, including expiration of a guest UDP flow. Keep both
+orchestrators running during this wait.
 
 The capacity sequence performs authorized TCP and UDP
 admission probes, confirms the extra attempts were rejected
@@ -585,6 +606,15 @@ Use a fresh acceptance directory for a subsequent run.
 Do not overwrite or reuse failed-run evidence.
 
 ### Automated Acceptance Evidence
+
+Historical acceptance evidence is tied to the exact source
+revision, acceptance package, and validator that produced
+it. Validate historical records with those corresponding
+artifacts and rules. The current validator intentionally
+requires classified dependency diagnostics for current
+acceptance; do not weaken it or reinterpret older evidence
+that predates that classification. Preserve historical
+qualification records unchanged.
 
 Preserve the following Windows artifacts:
 

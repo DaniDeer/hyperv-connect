@@ -75,7 +75,7 @@ class CapacityProbeTests(unittest.TestCase):
         ):
             probes.run_external_capacity_probes(args, LOOPBACK)
 
-        self.assertEqual(idle_wait.call_count, 2)
+        self.assertEqual(idle_wait.call_count, 3)
         sleep.assert_called_once_with(probes.CAPACITY_SNAPSHOT_GRACE)
         tcp_probe.assert_called_once_with(args.tcp_allowed[1], LOOPBACK)
         tcp_admitted.close.assert_called_once()
@@ -83,6 +83,50 @@ class CapacityProbeTests(unittest.TestCase):
         udp_readmitted.__enter__.return_value.connect.assert_called_once_with(
             args.udp_allowed,
         )
+
+    def test_udp_readmission_expires_before_next_recovery_phase(self):
+        args = argparse.Namespace(
+            tcp_allowed=[(LOOPBACK, 443), (LOOPBACK, 8443)],
+            udp_allowed=(LOOPBACK, 53),
+            dns_rcode=3,
+        )
+        events = []
+        exchange_count = 0
+
+        def wait_for_idle():
+            events.append("idle")
+
+        def exchange(sock, expected_rcode):
+            nonlocal exchange_count
+            exchange_count += 1
+            events.append("udp")
+            if exchange_count == 2:
+                raise TimeoutError("capacity slot is occupied")
+            return (33, 40)
+
+        sockets = [
+            unittest.mock.MagicMock(),
+            unittest.mock.MagicMock(),
+            unittest.mock.MagicMock(),
+            unittest.mock.MagicMock(),
+            unittest.mock.MagicMock(),
+        ]
+        sockets[2].__enter__.return_value.connect.side_effect = ConnectionResetError()
+
+        with (
+            patch.object(probes.socket, "socket", side_effect=sockets),
+            patch.object(probes, "udp_dns_exchange", side_effect=exchange),
+            patch.object(probes, "wait_for_udp_idle_timeout", side_effect=wait_for_idle),
+            patch.object(probes.time, "sleep"),
+            patch.object(probes.select, "select", return_value=([], [], [])),
+            patch.object(probes, "tcp_probe"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            probes.run_external_capacity_probes(args, LOOPBACK)
+
+        self.assertEqual(events[0], "idle")
+        self.assertEqual(events[-1], "idle")
+        self.assertEqual(events[-2], "udp")
 
     def test_unexpected_tcp_capacity_admission_fails(self):
         args = argparse.Namespace(
@@ -346,6 +390,66 @@ class CapacityProbeTests(unittest.TestCase):
 
             self.assertEqual(ready.read_text(), "pre-existing\n")
 
+        tcp.close.assert_called_once()
+        udp.close.assert_called_once()
+
+    def test_tcp_pending_data_is_drained_before_terminal_close_detection(self):
+        tcp = unittest.mock.MagicMock()
+        udp = unittest.mock.MagicMock()
+        tcp.recv.side_effect = [b"queued-data", b""]
+
+        with (
+            patch.object(probes.socket, "socket", side_effect=[tcp, udp]),
+            patch.object(probes, "udp_dns_exchange", return_value=(33, 40)),
+            patch.object(probes.select, "select", side_effect=[([tcp], [], []), ([tcp], [], [])]),
+            patch.object(probes.time, "monotonic", return_value=0.0),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            result = probes.hold_tcp_udp_flows(
+                (LOOPBACK, 443),
+                (LOOPBACK, 53),
+                LOOPBACK,
+                3,
+                stop_on_tcp_close=True,
+            )
+
+        self.assertEqual(result, (1, 1, 33, 40))
+        tcp.setblocking.assert_called_once_with(False)
+        self.assertEqual(tcp.recv.call_args_list[0].args, (65536,))
+        tcp.close.assert_called_once()
+        udp.close.assert_called_once()
+
+    def test_udp_failure_uses_bounded_select_polling_and_cleanup(self):
+        tcp = unittest.mock.MagicMock()
+        udp = unittest.mock.MagicMock()
+        tcp.recv.side_effect = [BlockingIOError()]
+        clock = iter((0.0,) * 8 + (600.0,))
+
+        with (
+            patch.object(probes.socket, "socket", side_effect=[tcp, udp]),
+            patch.object(
+                probes,
+                "udp_dns_exchange",
+                side_effect=[(33, 40), OSError("udp ended")],
+            ),
+            patch.object(
+                probes.select,
+                "select",
+                side_effect=[([tcp], [], []), ([], [], [])],
+            ) as select_call,
+            patch.object(probes.time, "monotonic", side_effect=lambda: next(clock)),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Timed out waiting"):
+                probes.hold_tcp_udp_flows(
+                    (LOOPBACK, 443),
+                    (LOOPBACK, 53),
+                    LOOPBACK,
+                    3,
+                    keepalive_interval=0,
+                )
+
+        self.assertEqual(select_call.call_args_list[1].args[3], 1.0)
         tcp.close.assert_called_once()
         udp.close.assert_called_once()
 

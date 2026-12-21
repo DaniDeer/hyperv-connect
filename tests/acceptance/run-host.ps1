@@ -1154,7 +1154,7 @@ function Invoke-HostRuntime {
         Wait-AcceptanceCondition `
             -Description "Inactive TCP and UDP shutdown baseline" `
             -Process $observer `
-            -TimeoutSeconds 30 `
+            -TimeoutSeconds 90 `
             -Condition {
                 $records = @(Read-LiveHostEvidence -Path $HostLog)
 
@@ -1180,6 +1180,8 @@ function Invoke-HostRuntime {
         $shutdownAuthorizedAfter = [DateTimeOffset]::UtcNow
 
         Write-Host ""
+        Write-Host "[READY] Fresh inactive TCP and UDP shutdown baseline captured."
+        Write-Host "The guest operator may now authorize the shutdown probes."
         Write-Host "UDP baseline requests: $($shutdownBaseline.Requests)"
         Write-Host "TCP baseline requests: $($shutdownBaseline.TCPRequests)"
         Write-Host "Waiting for simultaneous active TCP and UDP shutdown flows."

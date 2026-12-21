@@ -119,9 +119,20 @@ invoke_network_probes() {
 
 network_probes() {
     local phase="$1"
+    shift
 
-    PYTHONUNBUFFERED=1 invoke_network_probes "$phase" 2>&1 |
+    PYTHONUNBUFFERED=1 invoke_network_probes "$phase" "$@" 2>&1 |
         tee "$report_dir/network-${phase}.log"
+}
+
+authorize_shutdown_probe() {
+    local response
+
+    printf '[WAIT] Guest shutdown probes are paused at the host-baseline checkpoint.\n'
+    printf 'Wait for the host orchestrator to report a fresh inactive TCP and UDP baseline.\n'
+    printf 'Type YES only after the host reports that its shutdown baseline is ready: '
+    IFS= read -r response || die "Shutdown probe authorization was not provided"
+    [[ "$response" == "YES" ]] || die "Shutdown probe authorization must be exactly YES"
 }
 
 validate_guest_report() {
@@ -304,6 +315,8 @@ run_acceptance() {
     network_probes recovered
 
     section "Host shutdown preparation"
+
+    authorize_shutdown_probe
 
     network_probes shutdown
 
