@@ -1219,7 +1219,9 @@ not cover every operating environment or the open limitations
 below.
 
 Flake evaluation additionally covers aarch64-linux.
-Native ARM execution remains unvalidated.
+Native Linux ARM64 verification is covered by hosted CI.
+Native Hyper-V acceptance with an ARM64 guest remains
+unvalidated.
 
 The checks are integrated into the Nix integration
 CI workflow.
