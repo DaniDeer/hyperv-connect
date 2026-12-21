@@ -342,7 +342,8 @@ function Assert-NoLifecycleFailures {
             if (-not $correlated) {
                 throw (
                     "unexpected_lifecycle_failure: " +
-                    "uncorrelated_error_${i}_$($record.'diagnostic.category')"
+                    "uncorrelated_error_${i}_" +
+                    "$($record.msg)_$($record.'diagnostic.category')"
                 )
             }
         }
