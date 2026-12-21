@@ -106,7 +106,9 @@ func (r *Runtime) startServices() error {
 	udpLogger := r.serviceLogger("udp", "udp")
 
 	r.startServiceWorker(udpLogger, func() {
-		buffer := make([]byte, 2048)
+		// Preserve every valid IPv4 UDP payload, including datagrams
+		// that span multiple guest-side IP packets at the configured MTU.
+		buffer := make([]byte, maxIPv4UDPPayload)
 
 		for {
 			n, remote, err := udpConn.ReadFrom(buffer)
