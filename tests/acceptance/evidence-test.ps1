@@ -1348,7 +1348,12 @@ try {
             ) {
                 New-EventJSON `
                     -Message "dependency.diagnostic" `
-                    -Fields @{ dependency = "gvisor-tap-vsock" }
+                    -Fields @{
+                        level = "ERROR"
+                        dependency = "gvisor-tap-vsock"
+                        suppressed_total = 0
+                        "diagnostic.category" = "unrecognized"
+                    }
             }
 
             $event | ConvertTo-Json -Compress -Depth 30
