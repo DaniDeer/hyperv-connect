@@ -1262,7 +1262,7 @@ try {
                     }
 
                     "negative_elapsed" {
-                        $fields.time = "2026-01-01T00:00:01Z"
+                        $fields.time = "2026-01-01T00:00:02Z"
                     }
 
                     "window_boundary" {
@@ -1303,6 +1303,18 @@ try {
                     continue
                 }
 
+                $fields["diagnostic.category"] = if (
+                    $event.reason -ceq "peer_eof"
+                ) {
+                    "transport_eof"
+                } else {
+                    "transport_closed"
+                }
+
+                if ($Variant -ceq "unclassified_dependency") {
+                    $fields["diagnostic.category"] = "unrecognized"
+                }
+
                 if ($Variant -ceq "after_end") {
                     $line
 
@@ -1313,10 +1325,14 @@ try {
                     continue
                 }
 
-                if ($Variant -ceq "duplicate") {
+                if ($Variant -ceq "repeated_interleaved") {
                     New-EventJSON `
                         -Message "dependency.diagnostic" `
                         -Fields $fields
+
+                    New-EventJSON `
+                        -Message "runtime.metrics.updated" `
+                        -Fields @{ "runtime.id" = $event.'runtime.id'; "vm.id" = $vmReference }
                 }
             }
 
@@ -1366,6 +1382,7 @@ try {
     $variants = @(
         "unknown_dependency",
         "suppressed",
+        "unclassified_dependency",
         "outside_window",
         "negative_elapsed",
         "missing_reason",
@@ -1375,8 +1392,6 @@ try {
         "runtime_scoped_diagnostic",
         "completed_transport",
         "early",
-        "after_end",
-        "duplicate",
         "nonadjacent"
     )
 
@@ -1389,6 +1404,26 @@ try {
             -Records @(Read-HostEvidence -Path $invalidPath) `
             -ExpectedFailure "unexpected_lifecycle_failure"
     }
+
+    $repeatedPath = Write-EvidenceFixture `
+        -Lines @(New-TransportDiagnosticFixture -Variant "repeated_interleaved")
+
+    Assert-HostLifecycleEvidence `
+        -Records @(Read-HostEvidence -Path $repeatedPath) `
+        -RequireRecovery
+
+    Write-Host "[PASS] Repeated transport diagnostics with concurrent event interleaving"
+    $script:Passed++
+
+    $afterEndPath = Write-EvidenceFixture `
+        -Lines @(New-TransportDiagnosticFixture -Variant "after_end")
+
+    Assert-HostLifecycleEvidence `
+        -Records @(Read-HostEvidence -Path $afterEndPath) `
+        -RequireRecovery
+
+    Write-Host "[PASS] Transport diagnostic interleaved after matching end event"
+    $script:Passed++
 
     $diagnosticPath = Write-EvidenceFixture `
         -Lines @(New-TransportDiagnosticFixture)

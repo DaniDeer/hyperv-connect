@@ -54,6 +54,10 @@ func newReporter(
 // Suppression accounting describes rate-limited diagnostic
 // events, not failed logging deliveries.
 func (r *reporter) report(level slog.Level) {
+	r.reportCategory(level, "")
+}
+
+func (r *reporter) reportCategory(level slog.Level, category string) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -72,14 +76,18 @@ func (r *reporter) report(level slog.Level) {
 		return
 	}
 
+	attrs := []slog.Attr{slog.Uint64(
+		"suppressed_total",
+		r.suppressed.Load(),
+	)}
+	if category != "" {
+		attrs = append(attrs, slog.String("diagnostic.category", category))
+	}
 	r.logger.LogAttrs(
 		ctx,
 		level,
 		"dependency.diagnostic",
-		slog.Uint64(
-			"suppressed_total",
-			r.suppressed.Load(),
-		),
+		attrs...,
 	)
 }
 

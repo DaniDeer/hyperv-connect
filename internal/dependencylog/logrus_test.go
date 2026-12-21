@@ -117,3 +117,56 @@ func TestDiscardLogrusFormatter(t *testing.T) {
 		t.Fatal("Logrus formatter produced uncontrolled output")
 	}
 }
+
+func TestLogrusHookClassifiesOnlyKnownTransportClosures(t *testing.T) {
+	tests := []struct {
+		name     string
+		message  string
+		category string
+	}{
+		{
+			name:     "EOF",
+			message:  "cannot receive packets from 10.0.0.1:42, disconnecting: EOF",
+			category: "transport_eof",
+		},
+		{
+			name:     "closed connection",
+			message:  "cannot receive packets from 10.0.0.1:42, disconnecting: use of closed network connection",
+			category: "transport_closed",
+		},
+		{
+			name:    "unrelated read failure",
+			message: "cannot receive packets from 10.0.0.1:42, disconnecting: connection reset by peer",
+		},
+		{
+			name:    "different upstream error path",
+			message: "connection failed",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var output bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&output, nil))
+			hook := &logrusHook{
+				reporter: newReporter(logger, "gvisor-tap-vsock"),
+			}
+			entry := logrus.NewEntry(logrus.New())
+			entry.Level = logrus.ErrorLevel
+			entry.Message = test.message
+
+			if err := hook.Fire(entry); err != nil {
+				t.Fatal(err)
+			}
+
+			records := decodeDiagnosticRecords(t, output.String())
+			if len(records) != 1 || records[0].Category != test.category {
+				t.Fatalf("unexpected classification: %+v", records)
+			}
+			if strings.Contains(output.String(), "10.0.0.1") ||
+				strings.Contains(output.String(), test.message) {
+				t.Fatal("raw dependency message or endpoint leaked")
+			}
+		})
+	}
+}

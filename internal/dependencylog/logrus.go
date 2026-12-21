@@ -3,6 +3,7 @@ package dependencylog
 import (
 	"io"
 	"log/slog"
+	"strings"
 
 	"github.com/sirupsen/logrus"
 )
@@ -43,10 +44,41 @@ func (h *logrusHook) Fire(entry *logrus.Entry) error {
 		h.reporter.report(slog.LevelWarn)
 
 	case logrus.ErrorLevel, logrus.FatalLevel, logrus.PanicLevel:
-		h.reporter.report(slog.LevelError)
+		if category := transportTerminationCategory(entry.Message); category != "" {
+			h.reporter.reportCategory(slog.LevelError, category)
+		} else {
+			h.reporter.report(slog.LevelError)
+		}
 	}
 
 	return nil
+}
+
+// transportTerminationCategory recognizes only the pinned gvisor tap
+// Switch.Accept packet-read errors that wrap io.EOF or net.ErrClosed.
+// The message is inspected in memory and is never retained or emitted.
+func transportTerminationCategory(message string) string {
+	const prefix = "cannot receive packets from "
+
+	if !strings.HasPrefix(message, prefix) {
+		return ""
+	}
+
+	remainder := strings.TrimPrefix(message, prefix)
+	separator := ", disconnecting: "
+	index := strings.LastIndex(remainder, separator)
+	if index <= 0 {
+		return ""
+	}
+
+	switch remainder[index+len(separator):] {
+	case "EOF":
+		return "transport_eof"
+	case "use of closed network connection":
+		return "transport_closed"
+	default:
+		return ""
+	}
 }
 
 // discardLogrusFormatter prevents serialization of external
