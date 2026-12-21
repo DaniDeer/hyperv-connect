@@ -34,10 +34,11 @@ requirements are maintained in [Requirements](docs/requirements.md).
 
 ## Project Status
 
-**Initial project baseline – under qualification.**
+**Maintained, qualified single-VM baseline; no versioned release has been published.**
 
-hyperv-connect has completed its initial networking research
-and is transitioning to a maintained project structure.
+The project transition and observability integration are merged
+on `main`. The current baseline is qualified for the documented
+single-VM Windows and NixOS environment and acceptance scope.
 
 The selected implementation uses Hyper-V socket transport,
 an existing userspace networking stack, persistent guest TAP
@@ -89,16 +90,27 @@ Native Hyper-V research acceptance has demonstrated:
 
 These results apply to the qualified research checkpoint.
 
-The transitioned implementation requires its own final native
-Windows and Hyper-V acceptance before establishing the
-initial project baseline.
+The final native observability acceptance was run on
+`c42c3edc0faf447943ab0bbb5146a286b60b7885` (tree
+`cc4802d7527fe02c30c690420457b97c41d1e605`). It recorded
+45 passed, 0 failed, and 8 contract-defined skips. The final
+PR #6 head and merged `main` were subsequently qualified by
+hosted CI; the merged-main workflow `50671966306` passed the
+canonical, Linux ARM64, Windows AMD64, and Nix integration
+jobs and deployed GitHub Pages. The post-native PR head
+change records qualification evidence in documentation.
+
+This qualification does not establish support for every
+network environment or application workload. Known limits
+and pending requirements remain documented in the
+[Architecture](docs/architecture.md),
+[Technology Evaluation](docs/evaluation.md), and
+[Roadmap](docs/roadmap.md).
 
 ### Current Development Priorities
 
-- Complete the project transition and baseline qualification.
-- Integrate the released go-logx logging library.
+- Complete managed host operational qualification.
 - Complete declarative enterprise DNS integration.
-- Qualify managed host and guest runtime operation.
 - Integrate hyperv-connect into the NixOS Developer Platform.
 
 ### Remaining Scope

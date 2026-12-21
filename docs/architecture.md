@@ -177,7 +177,8 @@ policy-controlled external TCP and UDP forwarding,
 native host address resolution, automatic guest IPv4
 configuration, and managed runtime lifecycle.
 
-The initial project baseline remains under qualification.
+The project transition and observability integration are merged
+and qualified on `main` for the acceptance scope recorded below.
 
 ### Implemented Data Path
 
@@ -360,8 +361,10 @@ Manual and managed forwarder operation must not
 run concurrently on the same TAP interface.
 
 The current implementation has passed automated
-configuration evaluation and isolated helper tests.
-Integrated Hyper-V runtime acceptance remains pending.
+configuration evaluation and isolated helper tests. Native
+Hyper-V acceptance for the transitioned implementation is
+recorded in the final observability requalification in
+[Technology Evaluation](evaluation.md).
 
 See [ADR 0006](adr/0006-managed-guest-forwarder-lifecycle.md)
 for the managed lifecycle decision and its limitations.
@@ -669,8 +672,11 @@ authorized datagram transfer, policy rejection, flow
 expiration, byte and datagram accounting, and subsequent
 tuple recovery in the native Hyper-V environment.
 
-The transitioned implementation requires its own final
-native acceptance.
+Native acceptance for the transitioned implementation is
+recorded at source revision `c42c3edc0faf447943ab0bbb5146a286b60b7885`
+and tree `cc4802d7527fe02c30c690420457b97c41d1e605`. See the
+[final requalification record](https://danideer.github.io/hyperv-connect/evaluation/#final-observability-review-requalification)
+for the exact environment and scope.
 
 ### Observability Architecture
 
@@ -1206,12 +1212,16 @@ Go compiler to version 1.26.12.
 All canonical local quality gates and the complete local
 Nix integration checks passed following this update.
 
-Downstream platform integration and real Hyper-V runtime
-acceptance remain pending for the transitioned package
-and host implementation.
+Downstream platform integration remains pending. Real Hyper-V
+runtime acceptance for the transitioned package and host is
+recorded in the final observability requalification; it does
+not cover every operating environment or the open limitations
+below.
 
 Flake evaluation additionally covers aarch64-linux.
-Native ARM execution remains unvalidated.
+Native Linux ARM64 verification is covered by hosted CI.
+Native Hyper-V acceptance with an ARM64 guest remains
+unvalidated.
 
 The checks are integrated into the Nix integration
 CI workflow.
@@ -1260,7 +1270,9 @@ remain subject to further implementation and acceptance.
 ### Known Limitations
 
 - External UDP forwarding is currently limited to IPv4 unicast.
-- Native acceptance of the transitioned implementation remains pending.
+- Native acceptance of the transitioned implementation passed
+  for the recorded scope; subsequent runs must still qualify
+  relevant code and dependency changes.
 - QUIC and HTTP/3 compatibility remain unvalidated.
 - IPv6 packet forwarding is not implemented.
 - Broader DNS protocol support remains open.
@@ -1355,12 +1367,12 @@ Managed guest forwarder process supervision is implemented
 and validated through automated configuration evaluation
 and isolated readiness tests.
 
-The transitioned implementation has passed its complete
-local six-gate quality verification and local Nix
-integration qualification.
-
-Native Windows and Hyper-V acceptance of the transitioned
-implementation remains a separate requirement.
+The transitioned implementation passed its local six-gate
+quality verification, local Nix integration qualification,
+and native Windows and Hyper-V acceptance for the scope
+recorded in [Technology Evaluation](evaluation.md). Merged-main
+workflow `50671966306` passed all hosted validation jobs and
+the GitHub Pages deployment.
 
 Concurrent multi-VM operation, sustained performance,
 broader protocol compatibility, complete operational
