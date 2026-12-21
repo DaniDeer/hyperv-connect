@@ -266,8 +266,21 @@ func TestRollbackCandidate(t *testing.T) {
 }
 ```
 
+Keep the rollback candidate in a separate private
+directory outside the extracted source tree.
+
+Restrict access to the candidate configuration and
+its containing directory.
+
+Do not place environment-specific configuration files,
+credentials, or links to these files inside the
+extracted source tree.
+
+Evaluating a path-based Nix flake may copy the source
+tree into the shared, readable Nix store.
+
 Set HVC_ROLLBACK_CONFIG to the absolute path of the
-locally retained rollback candidate.
+locally retained rollback candidate outside that tree.
 
 Run the configuration-only test from the previous source
 tree:
