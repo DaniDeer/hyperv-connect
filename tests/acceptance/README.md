@@ -498,15 +498,17 @@ Both host and guest orchestration completed successfully,
 including correlated UDP shutdown evidence in both
 structured logging sinks.
 
-The operator checkpoints above describe the accepted
-historical runs at revisions `dfb23c0` and `c42c3ed`.
-The current orchestrators no longer ask for YES at each
-phase. They preserve the independent process observer,
-host evidence checks, bounded UDP keepalive, and guest
-service ownership. Start the guest when the host reports
-readiness, then press Ctrl+C only in the host launcher
-when the host orchestrator requests it. Do not interrupt
-the host orchestrator or independent exit observer.
+Those qualification records describe runs at revisions
+`dfb23c0` and `c42c3ed`; retain their source packages and
+validators when reviewing that evidence. The current
+orchestrators retain the independent process observer, host
+evidence checks, bounded UDP keepalive, and guest service
+ownership. They use one additional guest `YES` checkpoint:
+after recovered probes, wait for the host's fresh inactive
+baseline `[READY]` message before authorizing shutdown
+probes. Then press Ctrl+C only in the host launcher when the
+host orchestrator requests it. Do not interrupt the host
+orchestrator or independent exit observer.
 
 In capacity mode, the host requires both TCP and UDP
 requests and active metrics from a fresh same-runtime
