@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DaniDeer/hyperv-connect/internal/config"
+
 	"github.com/miekg/dns"
 )
 
@@ -36,6 +38,7 @@ func newTestHandler(
 		"gateway.hyperv-connect.test.",
 		net.ParseIP("192.168.127.1"),
 		DefaultLookupTimeout,
+		config.DefaultDNSMaxLookups,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -265,6 +268,7 @@ func TestResolverTimeout(t *testing.T) {
 		"gateway.hyperv-connect.test.",
 		net.ParseIP("192.168.127.1"),
 		20*time.Millisecond,
+		config.DefaultDNSMaxLookups,
 	)
 	if err != nil {
 		t.Fatal(err)

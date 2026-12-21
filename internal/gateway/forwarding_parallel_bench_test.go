@@ -7,6 +7,8 @@ import (
 	"net"
 	"runtime"
 	"testing"
+
+	"github.com/DaniDeer/hyperv-connect/internal/config"
 )
 
 type forwardingBenchmarkWorker struct {
@@ -53,10 +55,10 @@ func benchmarkParallelForwarding(
 	b.Helper()
 
 	workers := runtime.GOMAXPROCS(0) * parallelism
-	limit := maxActive
+	limit := config.DefaultTCPMaxActiveSessions
 
 	if datagram {
-		limit = maxActiveUDPFlows
+		limit = config.DefaultUDPMaxActiveFlows
 	}
 
 	if workers > limit {

@@ -17,6 +17,7 @@ type Config struct {
 	Connections ConnectionConfig         `yaml:"connections"`
 	Policies    map[string]NetworkConfig `yaml:"policies"`
 	Telemetry   TelemetryConfig          `yaml:"telemetry"`
+	Resources   ResourceConfig           `yaml:"resources"`
 }
 
 // NetworkConfig defines independent TCP, UDP and DNS policies.

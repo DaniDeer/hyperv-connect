@@ -49,11 +49,17 @@ func waitForCapacityCondition(
 // TCP and UDP limits, independent protocol admission,
 // TCP capacity recovery, and complete runtime drain.
 func TestIntegratedForwardingCapacity(t *testing.T) {
-	testIntegratedForwardingLifecycle(t, context.Background(), false, newForwardingHostFixture(t))
+	testIntegratedForwardingLifecycle(
+		t, context.Background(), false,
+		newForwardingHostFixture(t), config.ResourceSettings{},
+	)
 }
 
 func TestIntegratedForwardingShutdown(t *testing.T) {
-	testIntegratedForwardingLifecycle(t, context.Background(), true, newForwardingHostFixture(t))
+	testIntegratedForwardingLifecycle(
+		t, context.Background(), true,
+		newForwardingHostFixture(t), config.ResourceSettings{},
+	)
 }
 
 func testIntegratedForwardingLifecycle(
@@ -61,6 +67,7 @@ func testIntegratedForwardingLifecycle(
 	parent context.Context,
 	directShutdown bool,
 	fixture *forwardingHostFixture,
+	resources config.ResourceSettings,
 ) {
 	t.Helper()
 
@@ -69,6 +76,9 @@ func testIntegratedForwardingLifecycle(
 		15*time.Second,
 	)
 	defer cancel()
+
+	tcpLimit := resources.TCPMaxActiveSessions()
+	udpLimit := resources.UDPMaxActiveFlows()
 
 	destination := fixture.destination
 	p := fixture.policy
@@ -113,6 +123,7 @@ func testIntegratedForwardingLifecycle(
 		provider,
 		settings,
 		logger,
+		resources,
 	)
 
 	shutdownComplete := false
@@ -407,30 +418,30 @@ func testIntegratedForwardingLifecycle(
 	t.Log("PASS: Fresh runtime metrics and handler state")
 
 	// Fill all production TCP session slots.
-	for i := 0; i < maxActive; i++ {
+	for i := 0; i < tcpLimit; i++ {
 		openTCP()
 	}
 
-	assertActive(maxActive, 0)
-	assertAttempts(maxActive, 0)
+	assertActive(tcpLimit, 0)
+	assertAttempts(tcpLimit, 0)
 
 	t.Logf(
 		"PASS: TCP capacity reached: %d",
-		maxActive,
+		tcpLimit,
 	)
 
 	// A full TCP manager must not reduce UDP capacity.
-	for i := 0; i < maxActiveUDPFlows; i++ {
+	for i := 0; i < udpLimit; i++ {
 		verifyUDP(openUDP())
 	}
 
-	assertActive(maxActive, maxActiveUDPFlows)
-	assertAttempts(maxActive, maxActiveUDPFlows)
+	assertActive(tcpLimit, udpLimit)
+	assertAttempts(tcpLimit, udpLimit)
 
 	t.Logf(
 		"PASS: Independent capacity: TCP=%d UDP=%d",
-		maxActive,
-		maxActiveUDPFlows,
+		tcpLimit,
+		udpLimit,
 	)
 
 	// Reject one additional TCP session.
@@ -469,8 +480,8 @@ func testIntegratedForwardingLifecycle(
 		},
 	)
 
-	assertActive(maxActive, maxActiveUDPFlows)
-	assertAttempts(maxActive, maxActiveUDPFlows)
+	assertActive(tcpLimit, udpLimit)
+	assertAttempts(tcpLimit, udpLimit)
 
 	t.Log("PASS: TCP capacity rejection")
 
@@ -498,8 +509,8 @@ func testIntegratedForwardingLifecycle(
 
 	_ = rejectedUDP.Close()
 
-	assertActive(maxActive, maxActiveUDPFlows)
-	assertAttempts(maxActive, maxActiveUDPFlows)
+	assertActive(tcpLimit, udpLimit)
+	assertAttempts(tcpLimit, udpLimit)
 
 	t.Log("PASS: UDP capacity rejection")
 	t.Log("PASS: No native delegation for rejected flows")
@@ -523,15 +534,15 @@ func testIntegratedForwardingLifecycle(
 
 	_ = firstTCP.Close()
 
-	assertActive(maxActive-1, maxActiveUDPFlows)
+	assertActive(tcpLimit-1, udpLimit)
 
 	t.Log("PASS: TCP session capacity released")
 
 	// Recover the released slot while UDP remains saturated.
 	recoveredTCP := openTCP()
 
-	assertActive(maxActive, maxActiveUDPFlows)
-	assertAttempts(maxActive+1, maxActiveUDPFlows)
+	assertActive(tcpLimit, udpLimit)
+	assertAttempts(tcpLimit+1, udpLimit)
 
 	verifyTCP(recoveredTCP)
 	verifyUDP(udpConnections[0])
@@ -540,7 +551,7 @@ func testIntegratedForwardingLifecycle(
 	t.Log("PASS: UDP saturation does not prevent TCP recovery")
 
 	// Both scenarios begin with the same active flows.
-	assertActive(maxActive, maxActiveUDPFlows)
+	assertActive(tcpLimit, udpLimit)
 
 	telemetryProvider := r.telemetry
 
@@ -626,7 +637,7 @@ func testIntegratedForwardingLifecycle(
 		}
 	}
 
-	assertAttempts(maxActive+1, maxActiveUDPFlows)
+	assertAttempts(tcpLimit+1, udpLimit)
 
 	expected := []struct {
 		name      string
@@ -638,12 +649,12 @@ func testIntegratedForwardingLifecycle(
 		{
 			"hyperv_connect.flow.requests",
 			"tcp", "", "",
-			int64(maxActive + 2),
+			int64(tcpLimit + 2),
 		},
 		{
 			"hyperv_connect.flow.requests",
 			"udp", "", "",
-			int64(maxActiveUDPFlows + 1),
+			int64(udpLimit + 1),
 		},
 		{
 			"hyperv_connect.flow.rejections",
@@ -668,22 +679,22 @@ func testIntegratedForwardingLifecycle(
 		{
 			"hyperv_connect.flow.completed",
 			"tcp", "outcome", "cancelled",
-			int64(maxActive),
+			int64(tcpLimit),
 		},
 		{
 			"hyperv_connect.flow.completed",
 			"udp", "outcome", "cancelled",
-			int64(maxActiveUDPFlows),
+			int64(udpLimit),
 		},
 		{
 			"hyperv_connect.flow.completed",
 			"tcp", "", "",
-			int64(maxActive + 1),
+			int64(tcpLimit + 1),
 		},
 		{
 			"hyperv_connect.flow.completed",
 			"udp", "", "",
-			int64(maxActiveUDPFlows),
+			int64(udpLimit),
 		},
 	}
 
@@ -737,6 +748,7 @@ func TestIntegratedRuntimeReinitialization(t *testing.T) {
 				parent,
 				true,
 				fixture,
+				config.ResourceSettings{},
 			)
 		}) {
 			return
@@ -748,8 +760,8 @@ func TestIntegratedRuntimeReinitialization(t *testing.T) {
 
 		t.Log("PASS: Shared host context remains active")
 
-		wantTCP := uint64(generation * (maxActive + 1))
-		wantUDP := uint64(generation * maxActiveUDPFlows)
+		wantTCP := uint64(generation * (config.DefaultTCPMaxActiveSessions + 1))
+		wantUDP := uint64(generation * config.DefaultUDPMaxActiveFlows)
 
 		if fixture.tcpProvider.attempts.Load() != wantTCP ||
 			fixture.udpProvider.attempts.Load() != wantUDP {
@@ -770,4 +782,57 @@ func TestIntegratedRuntimeReinitialization(t *testing.T) {
 	t.Log("PASS: Sequential runtime reinitialization")
 	t.Log("PASS: Shared host transport remains operational")
 	t.Log("PASS: Independent runtime lifecycle metrics")
+}
+
+// TestIntegratedConfiguredForwardingCapacity validates independent
+// resource settings across successive runtime generations.
+func TestIntegratedConfiguredForwardingCapacity(t *testing.T) {
+	parent, cancel := context.WithTimeout(
+		context.Background(),
+		30*time.Second,
+	)
+	defer cancel()
+
+	fixture := newForwardingHostFixture(t)
+
+	tests := []struct {
+		name     string
+		tcp      config.ResourceLimit
+		inFlight config.ResourceLimit
+		udp      config.ResourceLimit
+	}{
+		{"generation-1", 2, 1, 3},
+		{"generation-2", 3, 2, 2},
+	}
+
+	for _, tt := range tests {
+		if !t.Run(tt.name, func(t *testing.T) {
+			resources, err := (config.ResourceConfig{
+				TCP: config.TCPResourceConfig{
+					MaxActiveSessions: &tt.tcp,
+					MaxInFlight:       &tt.inFlight,
+				},
+				UDP: config.UDPResourceConfig{
+					MaxActiveFlows: &tt.udp,
+				},
+			}).Compile()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			testIntegratedForwardingLifecycle(
+				t,
+				parent,
+				true,
+				fixture,
+				resources,
+			)
+		}) {
+			return
+		}
+
+		if err := parent.Err(); err != nil {
+			t.Fatalf("shared host context cancelled: %v", err)
+		}
+	}
 }

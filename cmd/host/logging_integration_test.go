@@ -84,6 +84,7 @@ func TestManagedHostRuntimeLoggingLifecycle(t *testing.T) {
 		nil,
 		settings,
 		runtimeLogger,
+		config.ResourceSettings{},
 	)
 
 	safeToCleanup = false

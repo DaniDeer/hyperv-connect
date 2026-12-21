@@ -455,6 +455,7 @@ func TestExternalUDPForwarderIntegration(t *testing.T) {
 		provider,
 		observer,
 		logger,
+		config.ResourceSettings{},
 	); err != nil {
 		t.Fatal(err)
 	}

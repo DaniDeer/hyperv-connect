@@ -22,6 +22,7 @@ func (r *Runtime) startDNS() error {
 		dnsName,
 		net.ParseIP(gatewayIP),
 		dnsproxy.DefaultLookupTimeout,
+		r.resourceSettings.DNSMaxConcurrentLookups(),
 	)
 	if err != nil {
 		cancel()
@@ -44,7 +45,7 @@ func (r *Runtime) startDNS() error {
 		return err
 	}
 
-	tcpListener, err := gonet.ListenTCP(
+	rawTCPListener, err := gonet.ListenTCP(
 		r.stack,
 		address,
 		ipv4.ProtocolNumber,
@@ -55,51 +56,47 @@ func (r *Runtime) startDNS() error {
 		return err
 	}
 
-	newDNSHandler := func(udp bool) dns.Handler {
-		protocol := "tcp"
+	tcpListener := newLimitedTCPListener(
+		rawTCPListener,
+		r.resourceSettings.DNSMaxTCPConnections(),
+	)
 
-		if udp {
-			protocol = "udp"
-		}
+	udpLogger := r.serviceLogger("dns", "udp")
+	tcpLogger := r.serviceLogger("dns", "tcp")
 
-		logger := r.serviceLogger("dns", protocol)
+	udpService := newDNSUDPService(
+		udpConn,
+		handler.Resolve,
+		udpLogger,
+		r.resourceSettings.DNSMaxUDPRequests(),
+	)
 
-		return dns.HandlerFunc(func(
+	tcpServer := &dns.Server{
+		Listener: tcpListener,
+		Handler: dns.HandlerFunc(func(
 			w dns.ResponseWriter,
 			req *dns.Msg,
 		) {
 			response := handler.Resolve(req)
 
-			dnsproxy.PrepareResponse(
-				req,
-				response,
-				udp,
-			)
+			dnsproxy.PrepareResponse(req, response, false)
 
 			if err := w.WriteMsg(response); err != nil {
-				logger.Warn(
+				tcpLogger.Warn(
 					"service.response.failed",
 					slog.String("reason", "write_failed"),
 				)
 			}
-		})
+		}),
 	}
 
-	udpServer := &dns.Server{
-		PacketConn: udpConn,
-		Handler:    newDNSHandler(true),
-	}
+	r.closers = append(r.closers, func(context.Context) {
+		_ = udpConn.Close()
+	})
 
-	tcpServer := &dns.Server{
-		Listener: tcpListener,
-		Handler:  newDNSHandler(false),
-	}
-
-	r.startDNSServer(
-		"udp",
-		udpServer,
-		func() { _ = udpConn.Close() },
-	)
+	r.startServiceWorker(udpLogger, func() error {
+		return udpService.serve(ctx, cancel)
+	})
 
 	r.startDNSServer(
 		"tcp",

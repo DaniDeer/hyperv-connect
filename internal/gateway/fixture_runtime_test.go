@@ -18,14 +18,16 @@ import (
 
 // testRuntimeFixture owns the resources of one test runtime.
 type testRuntimeFixture struct {
-	ctx         context.Context
-	cancel      context.CancelFunc
-	deadline    time.Time
-	runtime     *Runtime
-	guest       net.Conn
-	host        net.Conn
-	workers     sync.WaitGroup
-	quiesceOnce sync.Once
+	ctx          context.Context
+	cancel       context.CancelFunc
+	deadline     time.Time
+	runtime      *Runtime
+	guest        net.Conn
+	host         net.Conn
+	workers      sync.WaitGroup
+	quiesceOnce  sync.Once
+	shutdownOnce sync.Once
+	shutdownErr  error
 }
 
 func newTestRuntimeFixture(
@@ -57,6 +59,21 @@ func newTestRuntimeFixtureWithContext(
 ) *testRuntimeFixture {
 	t.Helper()
 
+	return newTestRuntimeFixtureWithResources(
+		t, ctx, cancel, p, provider, config.ResourceSettings{},
+	)
+}
+
+func newTestRuntimeFixtureWithResources(
+	t testing.TB,
+	ctx context.Context,
+	cancel context.CancelFunc,
+	p policy.Policy,
+	provider transport.Transport,
+	resources config.ResourceSettings,
+) *testRuntimeFixture {
+	t.Helper()
+
 	guest, host := net.Pipe()
 	deadline, _ := ctx.Deadline()
 
@@ -75,7 +92,7 @@ func newTestRuntimeFixtureWithContext(
 			return
 		}
 
-		if err := f.runtime.Shutdown(f.host); err != nil {
+		if err := f.shutdown(); err != nil {
 			t.Errorf("runtime shutdown: %v", err)
 		}
 
@@ -91,6 +108,7 @@ func newTestRuntimeFixtureWithContext(
 		provider,
 		config.TelemetrySettings{},
 		slog.New(slog.DiscardHandler),
+		resources,
 	)
 
 	f.runtime = r
@@ -128,6 +146,15 @@ func newTestRuntimeFixtureWithContext(
 	}
 
 	return f
+}
+
+// shutdown runs production runtime shutdown exactly once.
+func (f *testRuntimeFixture) shutdown() error {
+	f.shutdownOnce.Do(func() {
+		f.shutdownErr = f.runtime.Shutdown(f.host)
+	})
+
+	return f.shutdownErr
 }
 
 // quiesce stops transport activity while retaining telemetry

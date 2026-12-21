@@ -243,6 +243,7 @@ func TestGenericIPv4GatewayIntegration(t *testing.T) {
 		provider,
 		observer,
 		logger,
+		config.ResourceSettings{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -375,6 +376,7 @@ func TestGatewayRuntimeInitialization(t *testing.T) {
 		provider,
 		config.TelemetrySettings{},
 		slog.New(slog.DiscardHandler),
+		config.ResourceSettings{},
 	)
 
 	left, right := net.Pipe()

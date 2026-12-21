@@ -184,6 +184,133 @@ Do not change organizational network policies, firewall
 rules, VPN settings, or proxy configuration to make
 acceptance pass.
 
+### Resource Configuration Upgrade and Rollback
+
+Before deploying a host version accepting configurable
+runtime resources:
+
+1. Retain the previous host executable and its
+   matching validated configuration.
+2. Preserve their source provenance and integrity evidence.
+3. Deploy the updated host before using the optional
+   resources configuration section.
+4. Verify startup and guest connectivity.
+
+Older host versions reject the resources section as an
+unknown configuration field.
+
+If rollback is required:
+
+1. Stop the updated host and allow runtime cleanup.
+2. Preserve a local copy of the current authorized
+   configuration.
+3. Prepare a separate rollback configuration from the
+   current configuration by removing the unsupported
+   resources section.
+4. Preserve current VM identities, network policy, DNS
+   settings, and telemetry settings, including approved
+   changes made after deployment.
+5. Compare against the retained pre-upgrade configuration
+   as a compatibility reference. Do not restore outdated
+   authorization or operational settings.
+6. Validate the candidate configuration using the
+   previous host configuration loader in an isolated
+   non-production environment, as described below.
+7. Confirm acceptance of the previous version's resource
+   admission limitations.
+8. Restore the previous executable and start it with the
+   validated rollback configuration.
+9. Verify authorized connectivity and policy enforcement.
+
+Abort rollback if the previous implementation cannot
+preserve the current security or operational requirements.
+
+Do not start an older executable with a configuration
+created exclusively for the updated host.
+
+Keep rollback configuration files local and exclude
+environment-specific configuration from public evidence.
+
+#### Offline Rollback Configuration Validation
+
+Use an isolated, trusted development environment without
+access to the production Hyper-V service.
+
+Extract the exact source revision corresponding to the
+retained previous executable into a disposable directory.
+Verify the revision against the retained build provenance
+and use its pinned development toolchain.
+
+In that source tree, create a temporary file named
+cmd/host/rollback_candidate_test.go:
+
+```go
+package main
+
+import (
+    "os"
+    "testing"
+)
+
+func TestRollbackCandidate(t *testing.T) {
+    path := os.Getenv("HVC_ROLLBACK_CONFIG")
+    if path == "" {
+        t.Fatal("rollback configuration path is required")
+    }
+
+    if _, err := loadHostConfiguration(path, "", ""); err != nil {
+        t.Fatal("rollback configuration rejected")
+    }
+
+    t.Log("PASS: Previous host configuration loader accepted candidate")
+}
+```
+
+Keep the rollback candidate in a separate private
+directory outside the extracted source tree.
+
+Restrict access to the candidate configuration and
+its containing directory.
+
+Do not place environment-specific configuration files,
+credentials, or links to these files inside the
+extracted source tree.
+
+Evaluating a path-based Nix flake may copy the source
+tree into the shared, readable Nix store.
+
+Set HVC_ROLLBACK_CONFIG to the absolute path of the
+locally retained rollback candidate outside that tree.
+
+Run the configuration-only test from the previous source
+tree:
+
+```sh
+nix develop --no-update-lock-file --command \
+    go test -count=1 -v ./cmd/host \
+    -run '^TestRollbackCandidate$'
+```
+
+Require a successful result before continuing.
+
+This test invokes the previous host configuration loader,
+including strict decoding, policy compilation, telemetry
+validation, and authorized VM assignment checks.
+
+It does not invoke the host entry point, acquire logging
+sinks, or create a Hyper-V service listener.
+
+Launching the previous host executable is not a
+configuration-only validation method: its normal startup
+opens the Hyper-V listener.
+
+Configuration validation does not replace the required
+post-restart connectivity and policy enforcement checks.
+
+Remove the temporary test file and securely retain or
+dispose of local configuration copies. Do not publish
+environment-specific configuration or diagnostic details.
+
 ### Start the Windows Host Orchestrator
 
 Open Windows PowerShell 5.1 in the extracted acceptance

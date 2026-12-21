@@ -14,7 +14,6 @@ const (
 	DefaultLookupTimeout = 5 * time.Second
 	LocalTTL             = 60
 	ResolvedTTL          = 30
-	MaxConcurrentLookups = 32
 )
 
 // Handler serves local records and resolves external
@@ -35,6 +34,7 @@ func NewHandler(
 	localName string,
 	localIP net.IP,
 	timeout time.Duration,
+	maxLookups int,
 ) (*Handler, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("missing context")
@@ -57,13 +57,17 @@ func NewHandler(
 		return nil, fmt.Errorf("invalid DNS lookup timeout")
 	}
 
+	if maxLookups <= 0 {
+		return nil, fmt.Errorf("invalid DNS lookup capacity")
+	}
+
 	return &Handler{
 		ctx:       ctx,
 		resolver:  resolver,
 		localName: dns.CanonicalName(localName),
 		localIP:   append(net.IP(nil), ip...),
 		timeout:   timeout,
-		lookups:   make(chan struct{}, MaxConcurrentLookups),
+		lookups:   make(chan struct{}, maxLookups),
 	}, nil
 }
 

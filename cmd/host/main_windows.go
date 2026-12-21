@@ -301,6 +301,7 @@ func serveHost(
 			t,
 			configuration.Telemetry(),
 			runtimeLogger,
+			configuration.Resources(),
 		)
 		if err != nil {
 			runtimeLogger.Error(

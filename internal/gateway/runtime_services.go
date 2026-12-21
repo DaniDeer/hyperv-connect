@@ -60,12 +60,17 @@ func (r *Runtime) startServiceWorker(
 }
 
 func (r *Runtime) startServices() error {
-	httpListener, err := gonet.ListenTCP(
+	rawHTTPListener, err := gonet.ListenTCP(
 		r.stack, virtualAddress(8080), ipv4.ProtocolNumber,
 	)
 	if err != nil {
 		return err
 	}
+
+	httpListener := newLimitedTCPListener(
+		rawHTTPListener,
+		r.resourceSettings.HTTPMaxConnections(),
+	)
 
 	httpLogger := r.serviceLogger("http", "tcp")
 

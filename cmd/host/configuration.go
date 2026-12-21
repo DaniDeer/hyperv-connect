@@ -13,6 +13,7 @@ import (
 // and their assigned network policies.
 type hostConfiguration struct {
 	telemetry    config.TelemetrySettings
+	resources    config.ResourceSettings
 	assignments  config.Assignments
 	legacyVM     guid.GUID
 	legacyPolicy policy.Policy
@@ -49,6 +50,7 @@ func loadHostConfiguration(
 		return hostConfiguration{
 			assignments: assignments,
 			telemetry:   compiled.Telemetry(),
+			resources:   compiled.Resources(),
 			declarative: true,
 		}, nil
 	}
@@ -113,4 +115,9 @@ func (c hostConfiguration) Count() int {
 // Legacy CLI configuration disables diagnostic output.
 func (c hostConfiguration) Telemetry() config.TelemetrySettings {
 	return c.telemetry
+}
+
+// Resources returns the validated per-runtime resource settings.
+func (c hostConfiguration) Resources() config.ResourceSettings {
+	return c.resources
 }

@@ -65,7 +65,9 @@ No production release is currently available.
 - Policy-controlled external IPv4 UDP unicast forwarding.
 - Native host address resolution through guest DNS services.
 - DNS resolution over TCP and UDP.
-- Bounded TCP and UDP flow admission.
+- Configurable per-runtime TCP and UDP flow admission.
+- Bounded TCP handshake and internal service admission.
+- Shared DNS lookup capacity and managed DHCP processing.
 - UDP flow expiration and subsequent tuple recovery.
 - Managed runtime lifecycle and controlled process shutdown.
 - Automatic transport reconnection.

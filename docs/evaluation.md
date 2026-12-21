@@ -2426,6 +2426,344 @@ remain separate integration activities.
 Previously recorded native and performance evidence
 retains its original source identity.
 
+## Runtime Resource Capacity Hardening
+
+### Objective
+
+Define and qualify configurable runtime resource admission,
+internal service capacity, saturation behavior, and cleanup.
+
+The work addresses
+[issue #13](https://github.com/DaniDeer/hyperv-connect/issues/13).
+
+### Development Baseline
+
+| Property | Value |
+| --- | --- |
+| Development date | 2026-12-21 |
+| Base source revision | `181010a` |
+| Development environment | Linux amd64 |
+| Go version | Go 1.26.12 |
+| Nix version | 2.36.0 |
+| gVisor revision | `v0.0.0-20260924194411-c5fddb1390aa` |
+| Module version changes | None |
+
+The development baseline includes the runtime lifecycle
+accounting implementation merged through PR #16.
+
+Module normalization removed six obsolete checksums after
+replacing the upstream DHCP server dispatch.
+
+The Go module declarations and Nix lock file remain
+unchanged.
+
+### Local Implementation Qualification
+
+| Area | Result |
+| --- | --- |
+| Declarative resource configuration and validation | Passed |
+| Default configuration compatibility | Passed |
+| Host resource configuration propagation | Passed |
+| Configurable TCP session admission | Passed |
+| Configurable UDP flow admission | Passed |
+| Independent TCP and UDP capacity recovery | Passed |
+| Configurable TCP in-flight request limit | Passed |
+| HTTP connection capacity | Passed |
+| DNS TCP connection capacity | Passed |
+| DNS UDP request admission and worker drain | Passed |
+| Shared TCP and UDP DNS lookup capacity | Passed |
+| Local DNS availability during external lookup saturation | Passed |
+| DNS capacity recovery and lookup cancellation | Passed |
+| Managed DHCP request admission | Passed |
+| DHCP lease contract and address-pool exhaustion | Passed |
+| Managed DHCP synchronous service drain | Passed |
+| Combined saturated resource shutdown | Passed |
+| Independent runtime reinitialization | Passed |
+| Complete gateway race-enabled regression | Passed |
+| Native and Windows code qualification | Passed |
+| Security qualification after DHCP replacement | Passed |
+
+### Repeated Integration Qualification
+
+The shared DNS capacity regression passed five
+race-enabled repetitions.
+
+The regression exercised actual gateway DNS services
+over independently connected virtual network stacks.
+
+An admitted lookup over one transport exhausted the
+shared lookup budget for the other transport.
+
+Local gateway DNS resolution remained available.
+
+Lookup capacity recovered after release and an active
+lookup was canceled and drained during shutdown.
+
+The configured TCP in-flight regression passed ten
+race-enabled repetitions after correcting the test
+logging fixture.
+
+The regression used real gVisor TCP connection requests
+and delayed delivery of a server handshake packet.
+
+It verified upstream capacity rejection, successful
+handshake completion, subsequent capacity recovery,
+and independent active TCP session ownership.
+
+The combined resource shutdown regression passed ten
+race-enabled repetitions.
+
+The runtime was shut down while external TCP and UDP
+flows remained active and HTTP and DNS TCP connection
+capacity was saturated.
+
+Successful shutdown included forwarding handler drain,
+internal service worker drain, network stack destruction,
+and telemetry resource release.
+
+The runtime did not cancel its parent context or create
+additional native transport connections during shutdown.
+
+### Qualification Boundaries
+
+These results qualify application-level resource admission
+and runtime ownership for the evaluated scenarios.
+
+The permitted resource configuration maxima are not
+validated maximum throughput or concurrency targets.
+
+Long-duration memory and goroutine stability, upstream
+network stack capacity, maximum configured resource
+consumption, and deployment-specific overload behavior
+require additional measurement.
+
+Native Windows and Hyper-V acceptance must requalify
+the lifecycle and resource capacity changes together.
+
+Previously recorded native acceptance and performance
+results retain their original source identity.
+
+Concurrent multi-VM capacity and isolation remain outside
+the current implementation scope.
+
+The architectural resource contract is recorded in
+[ADR-0010](adr/0010-runtime-resource-capacity.md).
+
+## Native Lifecycle and Resource Capacity Requalification
+
+The integrated lifecycle and resource capacity implementation
+was evaluated on 2026-12-21.
+
+The qualification covers the implementation associated with
+[issue #10](https://github.com/DaniDeer/hyperv-connect/issues/10)
+and [issue #13](https://github.com/DaniDeer/hyperv-connect/issues/13).
+
+### Native Qualification Provenance
+
+| Property | Value |
+| --- | --- |
+| Source revision | `7a3e3069ebf693f405c3e7ee0d888da1c1059f55` |
+| Source state | Clean |
+| Target | Windows amd64 |
+| Go toolchain | Go 1.26.12 |
+| Windows environment | Windows 11 Enterprise, build 26200 |
+| PowerShell | 5.1.26100.10248 |
+| Guest environment | NixOS 26.05, x86_64 |
+| Guest kernel | Linux 6.18.64 |
+| Local canonical implementation qualification | Passed |
+| Hosted CI | Passed |
+
+All native scenarios used the same verified acceptance
+package and existing authorized network profiles.
+
+### Standard Native Acceptance
+
+The standard acceptance sequence used the existing host
+configuration without an explicit resources section.
+
+| Acceptance area | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Windows regression | 9 | 0 | 1 |
+| Final structured host evidence | 13 | 0 | 3 |
+| Initial guest connectivity | 10 | 0 | 2 |
+| Managed transport recovery | 3 | 0 | 0 |
+| Recovered guest connectivity | 10 | 0 | 2 |
+| Total | 45 | 0 | 8 |
+
+The explicit skips match the acceptance contract.
+
+Both host and guest orchestration completed successfully.
+The guest obtained the expected DHCP address and routes
+and verified local services, native DNS, authorized
+forwarding, policy rejection, and UDP idle recovery.
+
+Managed transport recovery was observed within one second.
+
+The final UDP shutdown flow was correlated in both logging
+sinks. The host exited successfully and the managed guest
+service stopped cleanly.
+
+An earlier execution was invalidated by an incorrect
+operator confirmation at the final guest checkpoint.
+Its evidence was preserved, and the complete standard
+sequence was repeated successfully without implementation
+changes.
+
+### Configured Native Resource Capacity
+
+A separate configuration selected deliberately low
+resource limits for controlled admission tests.
+
+| Resource | Configured limit |
+| --- | ---: |
+| TCP active sessions | 1 |
+| TCP in-flight requests | 2 |
+| UDP active flows | 1 |
+| HTTP connections | 1 |
+| DNS TCP connections | 1 |
+| DNS UDP requests | 1 |
+| DNS concurrent lookups | 1 |
+
+These settings are test limits rather than recommended
+production capacity values.
+
+The following native functional scenarios passed:
+
+- Independent TCP and UDP admission.
+- Additional TCP connection rejection at capacity.
+- Additional UDP flow rejection at capacity.
+- Continued operation of the admitted UDP flow.
+- TCP capacity recovery after session completion.
+- UDP capacity recovery after idle expiration.
+- HTTP request admission after connection capacity release.
+- DNS TCP admission after connection capacity release.
+- Continued operation of an admitted DNS TCP connection.
+- Local DNS UDP connectivity.
+
+The controlled forwarding probes produced the following
+metric changes after capturing the existing runtime baseline.
+
+| Metric | TCP | UDP |
+| --- | ---: | ---: |
+| Additional requests | 3 | 3 |
+| Additional capacity rejections | 1 | 1 |
+| Additional successful TCP completions | 2 | Not applicable |
+| Additional UDP idle expirations | Not applicable | 1 |
+
+Both protocol rejections were confirmed by structured
+host evidence with the capacity reason.
+
+An initial HTTP readiness probe inadvertently inherited
+the guest proxy environment. The direct local gateway
+probe subsequently passed without changing the product,
+guest networking, or proxy configuration.
+
+The controlled probe results were evaluated relative to
+the captured forwarding metric baseline.
+
+Deterministic TCP in-flight, DNS UDP worker, and shared
+DNS lookup saturation remain covered by the dedicated
+integration regressions. The native probes do not
+independently establish saturation of those three limits.
+
+### Recovery with Occupied Forwarding Capacity
+
+A managed transport interruption was performed while
+both TCP and UDP resources were occupied.
+
+Both forwarding flows from the interrupted runtime
+completed with the cancelled outcome.
+
+The gateway recovered within an observed two seconds.
+
+The replacement runtime admitted new TCP and UDP flows,
+confirming that forwarding capacity was available again.
+
+The controlled recovery report recorded three passes and
+no failures.
+
+The recovery observations are functional measurements
+rather than statistically qualified latency guarantees.
+
+### Controlled Shutdown under Saturation
+
+A focused native shutdown retest used the same verified
+acceptance package and low resource limits.
+
+Periodic UDP transfers preserved the admitted UDP flow
+until transport shutdown.
+
+| Shutdown observation | Result |
+| --- | --- |
+| TCP flow completion | Cancelled |
+| UDP flow completion | Cancelled |
+| Sent UDP datagrams | 5 |
+| Received UDP datagrams | 5 |
+| Final active TCP flows | 0 |
+| Final active UDP flows | 0 |
+| Matching critical logging evidence | Passed |
+| Hash-bound independent host exit report | Passed |
+| Host exit code | 0 |
+| Guest service state | Inactive, dead, successful |
+| Strict lifecycle evidence correlation | Failed |
+
+The earlier manual shutdown attempt released all
+forwarding resources, but its UDP flow expired before
+the actual host shutdown.
+
+The focused retest established simultaneous active TCP
+and UDP cancellation and complete forwarding drain.
+
+### Remaining Evidence Qualification
+
+The strict lifecycle validator rejected process-scoped
+dependency error diagnostics near transport termination.
+
+The focused retest reproduced a sequence containing two
+gvisor-tap-vsock dependency diagnostics immediately before
+the runtime transport-ended event.
+
+The existing evidence contract requires a matching
+transport-ended event immediately after each individual
+dependency diagnostic.
+
+The host nevertheless completed runtime cleanup, emitted
+matching critical evidence, and exited successfully.
+
+The original dependency error causes remain unverified
+because external diagnostic messages and attributes are
+intentionally excluded from structured host logs.
+
+No forwarding resource leak or unsuccessful host exit
+was demonstrated by these executions.
+
+The functional capacity and shutdown results are recorded
+separately from the failed strict lifecycle evidence check.
+
+The remaining diagnostic classification, evidence
+correlation, and capacity acceptance automation work is
+tracked by [issue #18](https://github.com/DaniDeer/hyperv-connect/issues/18).
+
+The evidence validator was not weakened or modified to
+accept these executions.
+
+### Native Qualification Boundaries
+
+The standard automated native acceptance passed completely.
+
+The additional capacity scenarios established the observed
+functional admission, resource recovery, and shutdown
+behavior. Complete strict lifecycle evidence acceptance
+under native forwarding saturation remains open.
+
+The tested limits do not establish maximum supported
+concurrency, sustained throughput, memory limits, or
+deployment-specific workload capacity.
+
+Native service failure injection, extended resource
+measurement, enterprise DNS and VPN recovery, and
+concurrent multi-VM operation remain separately scoped.
+
 ## Decision
 
 Pending evaluation.

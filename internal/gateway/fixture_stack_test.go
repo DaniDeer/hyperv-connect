@@ -53,7 +53,7 @@ func newTestIPv4Stack(
 	}
 
 	network, err := tcpip.NewSubnet(
-		tcpip.AddrFrom4([4]byte{192, 0, 2, 0}),
+		tcpip.AddrFrom4([4]byte{ip[0], ip[1], ip[2], 0}),
 		tcpip.MaskFromBytes(
 			[]byte{255, 255, 255, 0},
 		),

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DaniDeer/hyperv-connect/internal/config"
+
 	"github.com/miekg/dns"
 )
 
@@ -34,6 +36,7 @@ func TestResolverParentCancellation(t *testing.T) {
 		"gateway.hyperv-connect.test.",
 		net.ParseIP("192.168.127.1"),
 		30*time.Second,
+		config.DefaultDNSMaxLookups,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -70,13 +73,25 @@ func TestResolverParentCancellation(t *testing.T) {
 }
 
 func TestResolverConcurrencyLimit(t *testing.T) {
+	t.Run("default", func(t *testing.T) {
+		testResolverConcurrencyLimit(t, config.DefaultDNSMaxLookups)
+	})
+
+	t.Run("configured", func(t *testing.T) {
+		testResolverConcurrencyLimit(t, 2)
+	})
+}
+
+func testResolverConcurrencyLimit(t *testing.T, limit int) {
+	t.Helper()
+
 	ctx, cancel := context.WithCancel(
 		context.Background(),
 	)
 
 	started := make(
 		chan struct{},
-		MaxConcurrentLookups,
+		limit,
 	)
 
 	var workers sync.WaitGroup
@@ -106,12 +121,13 @@ func TestResolverConcurrencyLimit(t *testing.T) {
 		"gateway.hyperv-connect.test.",
 		net.ParseIP("192.168.127.1"),
 		30*time.Second,
+		limit,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for i := 0; i < MaxConcurrentLookups; i++ {
+	for i := 0; i < limit; i++ {
 		workers.Add(1)
 
 		go func() {
@@ -126,7 +142,7 @@ func TestResolverConcurrencyLimit(t *testing.T) {
 	timeout := time.NewTimer(5 * time.Second)
 	defer timeout.Stop()
 
-	for i := 0; i < MaxConcurrentLookups; i++ {
+	for i := 0; i < limit; i++ {
 		select {
 		case <-started:
 		case <-timeout.C:
