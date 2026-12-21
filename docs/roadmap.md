@@ -172,9 +172,9 @@ accounting and runtime capacity requirements.
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| HVC-DR01.4 | Runtime lifecycle accounting and service failure propagation | Merged; native pending |
-| HVC-DR01.5 | Configurable resource capacity envelope | Locally qualified |
-| HVC-DR01.6 | Integrated native requalification | Pending |
+| HVC-DR01.4 | Runtime lifecycle accounting and service failure propagation | Native functional checks passed |
+| HVC-DR01.5 | Configurable resource capacity envelope | Native capacity scenarios passed |
+| HVC-DR01.6 | Integrated native requalification | Functional checks passed; evidence follow-up open |
 
 #### Lifecycle Accounting
 
@@ -189,7 +189,9 @@ Tracked by [issue #10](https://github.com/DaniDeer/hyperv-connect/issues/10).
 - [x] Qualify real gVisor and DNS service behavior.
 - [x] Document the runtime lifecycle architecture decision.
 - [x] Complete canonical and hosted integration qualification.
-- [ ] Complete native Windows and Hyper-V requalification.
+- [x] Complete native Windows and standard Hyper-V acceptance.
+- [x] Validate managed transport recovery with occupied forwarding resources.
+- [ ] Resolve native shutdown diagnostic evidence correlation.
 
 See [ADR-0009](adr/0009-runtime-lifecycle-accounting.md)
 for the implementation contract and remaining limitations.
@@ -206,13 +208,19 @@ Tracked by [issue #13](https://github.com/DaniDeer/hyperv-connect/issues/13).
 - [x] Qualify saturation and capacity recovery behavior.
 - [x] Qualify combined runtime shutdown under saturation.
 - [x] Document the resource capacity architecture decision.
-- [ ] Complete canonical and hosted integration qualification.
+- [x] Complete canonical and hosted integration qualification.
 - [ ] Qualify representative resource consumption.
-- [ ] Complete native capacity and forwarding qualification.
+- [x] Validate controlled native capacity and forwarding scenarios.
+- [x] Validate native TCP and UDP cancellation under saturation.
+- [ ] Complete strict evidence validation and automate capacity acceptance.
 
 See [ADR-0010](adr/0010-runtime-resource-capacity.md)
 for the resource settings, ownership contract,
 and qualification boundaries.
+
+The remaining native capacity acceptance and shutdown
+diagnostic correlation work is tracked by
+[issue #18](https://github.com/DaniDeer/hyperv-connect/issues/18).
 
 Concurrent multi-VM implementation remains deferred until
 the intended single-VM scope is qualified.
