@@ -12,7 +12,7 @@ var ErrStopping = errors.New("runtime is stopping")
 // for a single transport connection.
 type Runtime struct {
 	ctx    context.Context
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 
 	mu       sync.Mutex
 	stopping bool
@@ -22,7 +22,7 @@ type Runtime struct {
 
 // New creates an independent transport runtime.
 func New(parent context.Context) *Runtime {
-	ctx, cancel := context.WithCancel(parent)
+	ctx, cancel := context.WithCancelCause(parent)
 
 	return &Runtime{
 		ctx:     ctx,
@@ -81,6 +81,13 @@ func (r *Runtime) Acquire() (
 //
 // Stop does not wait for handler cleanup.
 func (r *Runtime) Stop() {
+	r.StopWithCause(nil)
+}
+
+// StopWithCause stops admission and cancels the runtime with
+// the supplied cause. An existing cancellation cause is retained.
+// A nil cause preserves normal Stop semantics.
+func (r *Runtime) StopWithCause(cause error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -89,7 +96,7 @@ func (r *Runtime) Stop() {
 	}
 
 	r.stopping = true
-	r.cancel()
+	r.cancel(cause)
 
 	if r.active == 0 {
 		close(r.drained)

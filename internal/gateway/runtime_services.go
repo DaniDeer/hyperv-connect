@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -31,11 +32,31 @@ func (r *Runtime) startWorker(fn func()) {
 // that the service has already processed network requests.
 func (r *Runtime) startServiceWorker(
 	logger *slog.Logger,
-	fn func(),
+	fn func() error,
 ) {
 	logger.Info("service.started")
 
-	r.startWorker(fn)
+	r.startWorker(func() {
+		err := fn()
+
+		ctx := r.lifecycle.Context()
+		stopping := ctx.Err() != nil
+
+		if !stopping {
+			r.lifecycle.StopWithCause(
+				ErrRuntimeServiceFailure,
+			)
+
+			// A concurrent normal or parent shutdown may
+			// have established the cancellation cause first.
+			stopping = !errors.Is(
+				context.Cause(ctx),
+				ErrRuntimeServiceFailure,
+			)
+		}
+
+		logServiceTermination(logger, stopping, err)
+	})
 }
 
 func (r *Runtime) startServices() error {
@@ -80,14 +101,8 @@ func (r *Runtime) startServices() error {
 		_ = httpListener.Close()
 	})
 
-	r.startServiceWorker(httpLogger, func() {
-		err := httpServer.Serve(httpListener)
-
-		logServiceTermination(
-			httpLogger,
-			r.lifecycle.Context().Err() != nil,
-			err,
-		)
+	r.startServiceWorker(httpLogger, func() error {
+		return httpServer.Serve(httpListener)
 	})
 
 	udpAddress := virtualAddress(9000)
@@ -105,7 +120,7 @@ func (r *Runtime) startServices() error {
 
 	udpLogger := r.serviceLogger("udp", "udp")
 
-	r.startServiceWorker(udpLogger, func() {
+	r.startServiceWorker(udpLogger, func() error {
 		// Preserve every valid IPv4 UDP payload, including datagrams
 		// that span multiple guest-side IP packets at the configured MTU.
 		buffer := make([]byte, maxIPv4UDPPayload)
@@ -113,12 +128,7 @@ func (r *Runtime) startServices() error {
 		for {
 			n, remote, err := udpConn.ReadFrom(buffer)
 			if err != nil {
-				logServiceTermination(
-					udpLogger,
-					r.lifecycle.Context().Err() != nil,
-					err,
-				)
-				return
+				return err
 			}
 
 			udpLogger.Debug("service.request.received")

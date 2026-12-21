@@ -62,11 +62,34 @@ func registerTCPHandler(
 		"192.168.127.1:9443",
 	)
 
+	gate := newTCPCallbackGate(runtime, maxInFlight)
+
 	forwarder := tcp.NewForwarder(
 		s,
 		0,
 		maxInFlight,
 		func(request *tcp.ForwarderRequest) {
+			id := request.ID()
+
+			parent, releaseHandler := gate.begin(id)
+			defer releaseHandler()
+
+			completed := false
+
+			complete := func(sendReset bool) {
+				gate.complete(id, func() {
+					request.Complete(sendReset)
+				})
+
+				completed = true
+			}
+
+			defer func() {
+				if !completed {
+					complete(false)
+				}
+			}()
+
 			requestCtx := context.Background()
 
 			observer.Requested(
@@ -89,16 +112,11 @@ func registerTCPHandler(
 				)
 			}
 
-			parent, releaseHandler, err := runtime.Acquire()
-			if err != nil {
-				request.Complete(false)
+			if parent.Err() != nil {
+				complete(false)
 				reject(observability.RejectShutdown)
 				return
 			}
-
-			defer releaseHandler()
-
-			id := request.ID()
 
 			destination := netip.AddrPortFrom(
 				netip.AddrFrom4(id.LocalAddress.As4()),
@@ -106,14 +124,14 @@ func registerTCPHandler(
 			)
 
 			if !p.AllowsTCP(destination) {
-				request.Complete(true)
+				complete(true)
 				reject(observability.RejectPolicy)
 				return
 			}
 
 			switch mode {
 			case ForwardingAuditOnly:
-				request.Complete(true)
+				complete(true)
 
 				observer.Rejected(
 					requestCtx,
@@ -134,27 +152,27 @@ func registerTCPHandler(
 
 			case ForwardingLocalRelay:
 				if destination != localRelayDestination {
-					request.Complete(true)
+					complete(true)
 					reject(observability.RejectPolicy)
 					return
 				}
 
 			case ForwardingExternalTest:
 				if t == nil {
-					request.Complete(true)
+					complete(true)
 					reject(observability.RejectMode)
 					return
 				}
 
 			default:
-				request.Complete(true)
+				complete(true)
 				reject(observability.RejectMode)
 				return
 			}
 
 			ctx, release, err := sessions.Acquire(parent)
 			if err != nil {
-				request.Complete(true)
+				complete(true)
 
 				if errors.Is(err, session.ErrCapacity) {
 					reject(observability.RejectCapacity)
@@ -168,7 +186,7 @@ func registerTCPHandler(
 			defer release()
 
 			if ctx.Err() != nil {
-				request.Complete(false)
+				complete(false)
 				reject(observability.RejectShutdown)
 				return
 			}
@@ -177,7 +195,7 @@ func registerTCPHandler(
 
 			endpoint, endpointErr := request.CreateEndpoint(&queue)
 			if endpointErr != nil {
-				request.Complete(ctx.Err() == nil)
+				complete(ctx.Err() == nil)
 
 				if ctx.Err() != nil {
 					reject(observability.RejectShutdown)
@@ -236,7 +254,7 @@ func registerTCPHandler(
 
 			if deadline, exists := ctx.Deadline(); exists {
 				if err := conn.SetDeadline(deadline); err != nil {
-					request.Complete(ctx.Err() == nil)
+					complete(ctx.Err() == nil)
 
 					if ctx.Err() != nil {
 						reject(observability.RejectShutdown)
@@ -249,12 +267,12 @@ func registerTCPHandler(
 			}
 
 			if ctx.Err() != nil {
-				request.Complete(false)
+				complete(false)
 				reject(observability.RejectShutdown)
 				return
 			}
 
-			request.Complete(false)
+			complete(false)
 
 			cleanupDone := make(chan struct{})
 
@@ -335,7 +353,9 @@ func registerTCPHandler(
 
 	s.SetTransportProtocolHandler(
 		tcp.ProtocolNumber,
-		forwarder.HandlePacket,
+		func(id stack.TransportEndpointID, pkt *stack.PacketBuffer) bool {
+			return gate.dispatch(id, pkt, forwarder.HandlePacket)
+		},
 	)
 
 	return nil

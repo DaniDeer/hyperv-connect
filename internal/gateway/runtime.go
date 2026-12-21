@@ -121,6 +121,15 @@ func NewRuntime(
 		return runtime, err
 	}
 
+	// Detect service failures already observed during
+	// initialization. Later failures cancel Serve.
+	if cause := context.Cause(runtime.lifecycle.Context()); errors.Is( //nolint:contextcheck // Inspect the cancellation cause of the runtime-owned context.
+		cause,
+		ErrRuntimeServiceFailure,
+	) {
+		return runtime, cause
+	}
+
 	runtime.startPeriodicCollection() //nolint:contextcheck // The periodic worker inherits the runtime lifecycle context.
 
 	return runtime, nil
@@ -139,7 +148,25 @@ func (r *Runtime) runtimeLogger() *slog.Logger {
 }
 
 // Serve handles the transport associated with this runtime.
-func (r *Runtime) Serve(conn net.Conn) error {
+func (r *Runtime) Serve(conn net.Conn) (serveErr error) {
+	// Runtime-owned service failures must not be obscured
+	// by secondary transport closure errors.
+	defer func() {
+		if cause := context.Cause(r.lifecycle.Context()); errors.Is(
+			cause,
+			ErrRuntimeServiceFailure,
+		) {
+			serveErr = cause
+		}
+	}()
+
+	if cause := context.Cause(r.lifecycle.Context()); errors.Is(
+		cause,
+		ErrRuntimeServiceFailure,
+	) {
+		return cause
+	}
+
 	reader := bufio.NewReader(conn)
 
 	transportConn := &bufferedConn{
@@ -204,6 +231,16 @@ func (r *Runtime) Serve(conn net.Conn) error {
 
 	return nil
 }
+
+// ErrRuntimeServiceFailure indicates an unexpected termination
+// of an internal gateway service while the runtime was active.
+//
+// The runtime must be shut down before accepting another
+// transport connection. The error deliberately excludes
+// underlying service and network details.
+var ErrRuntimeServiceFailure = errors.New(
+	"internal gateway service failed",
+)
 
 // ErrRuntimeTelemetryShutdown indicates that network shutdown
 // completed but final runtime telemetry cleanup failed.
