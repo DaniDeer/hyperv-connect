@@ -202,12 +202,27 @@ unknown configuration field.
 If rollback is required:
 
 1. Stop the updated host and allow runtime cleanup.
-2. Restore the previous executable and its matching
-   configuration without the resources section.
-3. Preserve VM identities, network policy, DNS settings,
-   and telemetry settings.
-4. Start the previous host.
-5. Verify authorized connectivity and policy enforcement.
+2. Preserve a local copy of the current authorized
+   configuration.
+3. Prepare a separate rollback configuration from the
+   current configuration by removing the unsupported
+   resources section.
+4. Preserve current VM identities, network policy, DNS
+   settings, and telemetry settings, including approved
+   changes made after deployment.
+5. Compare against the retained pre-upgrade configuration
+   as a compatibility reference. Do not restore outdated
+   authorization or operational settings.
+6. Validate the candidate configuration against the
+   previous host version.
+7. Confirm acceptance of the previous version's resource
+   admission limitations.
+8. Restore the previous executable and start it with the
+   validated rollback configuration.
+9. Verify authorized connectivity and policy enforcement.
+
+Abort rollback if the previous implementation cannot
+preserve the current security or operational requirements.
 
 Do not start an older executable with a configuration
 created exclusively for the updated host.

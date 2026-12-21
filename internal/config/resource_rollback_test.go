@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
@@ -92,4 +93,98 @@ func TestResourceConfigurationRollbackCompatibility(t *testing.T) {
 	t.Log("PASS: Existing configuration accepted")
 	t.Log("PASS: Resource configuration preserves authorization and telemetry")
 	t.Log("PASS: Restored configuration recovers default resource settings")
+}
+
+func TestResourceRollbackPreservesCurrentPolicy(t *testing.T) {
+	previous, err := DecodeCompiled(
+		strings.NewReader(resourceRollbackDocument),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Model authorized changes made after deployment.
+	currentDocument := strings.Replace(
+		resourceRollbackDocument,
+		"destination: 192.0.2.0/24",
+		"destination: 192.0.2.10",
+		1,
+	)
+
+	currentDocument = strings.Replace(
+		currentDocument,
+		"interval: 10s",
+		"interval: 20s",
+		1,
+	)
+
+	current, err := DecodeCompiled(
+		strings.NewReader(
+			currentDocument + resourceRollbackExtension,
+		),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored, err := DecodeCompiled(
+		strings.NewReader(currentDocument),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	permitted := netip.MustParseAddrPort("192.0.2.10:443")
+	revoked := netip.MustParseAddrPort("192.0.2.20:443")
+
+	previousPolicy := testAssignedPolicy(
+		t, previous.Assignments(),
+	)
+
+	currentPolicy := testAssignedPolicy(
+		t, current.Assignments(),
+	)
+
+	restoredPolicy := testAssignedPolicy(
+		t, restored.Assignments(),
+	)
+
+	if !previousPolicy.AllowsTCP(revoked) {
+		t.Fatal("previous policy fixture did not permit revoked destination")
+	}
+
+	if currentPolicy.AllowsTCP(revoked) ||
+		restoredPolicy.AllowsTCP(revoked) {
+		t.Fatal("rollback restored obsolete forwarding permission")
+	}
+
+	if !currentPolicy.AllowsTCP(permitted) ||
+		!restoredPolicy.AllowsTCP(permitted) {
+		t.Fatal("rollback removed current authorized forwarding")
+	}
+
+	if !reflect.DeepEqual(
+		current.Assignments(),
+		restored.Assignments(),
+	) {
+		t.Fatal("rollback changed current VM assignments or policies")
+	}
+
+	if reflect.DeepEqual(
+		previous.Telemetry(),
+		current.Telemetry(),
+	) {
+		t.Fatal("telemetry fixture did not change")
+	}
+
+	if !reflect.DeepEqual(
+		current.Telemetry(),
+		restored.Telemetry(),
+	) {
+		t.Fatal("rollback reverted updated telemetry settings")
+	}
+
+	t.Log("PASS: Revoked forwarding permission remains denied")
+	t.Log("PASS: Current authorized forwarding remains available")
+	t.Log("PASS: Updated operational settings remain preserved")
 }

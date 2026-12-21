@@ -105,14 +105,35 @@ Treat host binaries and their matching configurations
 as a coordinated upgrade and rollback unit.
 
 Before deployment, retain the previous host binary
-and its validated configuration.
+and its validated configuration as a compatibility
+reference.
 
-During rollback, stop the updated host and restore
-the matching previous binary and configuration before
-restarting the host.
+During rollback, stop the updated host and preserve
+the current authorized configuration.
 
-Preserve VM assignments, destination authorization,
-DNS policy, and telemetry settings.
+Prepare a separate rollback configuration from the
+current settings by removing the unsupported resources
+section.
+
+Preserve current VM assignments, destination authorization,
+DNS policy, and telemetry settings, including changes
+approved after the original deployment.
+
+Compare the rollback configuration with the retained
+reference to identify compatibility differences without
+reverting subsequent authorized policy changes.
+
+Validate the rollback configuration against the previous
+host version before restarting with that executable.
+
+Do not restore an outdated configuration wholesale.
+
+Abort rollback if current security or operational
+requirements cannot be preserved.
+
+The previous binary does not implement the new configurable
+resource limits or internal service admission contracts.
+Accept this operational limitation explicitly before rollback.
 
 Do not remove unrelated configuration fields or weaken
 network policy to achieve compatibility.
