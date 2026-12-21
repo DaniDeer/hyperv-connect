@@ -1232,6 +1232,16 @@ try {
                 suppressed_total = 0
             }
 
+            if ($event.msg -ceq "runtime.transport.ended") {
+                $fields["diagnostic.category"] = if (
+                    $event.reason -ceq "peer_eof"
+                ) {
+                    "transport_eof"
+                } else {
+                    "transport_closed"
+                }
+            }
+
             if (
                 $Variant -ceq "early" -and
                 $event.msg -ceq "runtime.transport.established" -and
@@ -1301,14 +1311,6 @@ try {
                 if ($Variant -ceq "early") {
                     $line
                     continue
-                }
-
-                $fields["diagnostic.category"] = if (
-                    $event.reason -ceq "peer_eof"
-                ) {
-                    "transport_eof"
-                } else {
-                    "transport_closed"
                 }
 
                 if ($Variant -ceq "unclassified_dependency") {
