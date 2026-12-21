@@ -632,37 +632,6 @@ try {
 
     $activeRecords = @($beforeProbe + $activeSnapshot)
 
-    $receipt = ConvertFrom-ShutdownReceipt `
-        -Line "SHUTDOWN-READY 1 1 33 123"
-
-    Test-Case "Valid guest shutdown receipt" {
-        if (
-            $receipt.sent_datagrams -ne 1 -or
-            $receipt.received_datagrams -ne 1 -or
-            $receipt.sent_bytes -ne 33 -or
-            $receipt.received_bytes -ne 123
-        ) {
-            throw "Unexpected parsed shutdown receipt."
-        }
-    }
-
-    foreach ($invalid in @(
-        ""
-        "YES"
-        "SHUTDOWN-READY 0 1 33 123"
-        "SHUTDOWN-READY 1 2 33 123"
-        "SHUTDOWN-READY 1 1 0 123"
-        "SHUTDOWN-READY 1 1 33 4097"
-        "SHUTDOWN-READY 1 1 33 123 extra"
-        "shutdown-ready 1 1 33 123"
-    )) {
-        Test-Case "Reject invalid shutdown receipt: $invalid" {
-            Assert-Throws {
-                ConvertFrom-ShutdownReceipt -Line $invalid
-            } "Invalid guest shutdown"
-        }
-    }
-
     Test-Case "Inactive UDP baseline" {
         if (
             $baseline.RuntimeID -ne 2 -or
@@ -740,16 +709,16 @@ try {
         }
     }
 
-    Test-Case "Reject unrelated additional UDP request" {
+    Test-Case "Reject unrelated additional UDP flow" {
         $unexpected = New-ShutdownTestSnapshot `
             -Active 1 -Requests 3 -Time $now
 
-        Assert-Throws {
-            Test-ShutdownFlowReadiness `
-                -Records @($beforeProbe + $unexpected) `
-                -Baseline $baseline `
-                -AuthorizedAfter $authorizedAfter
-        } "Unexpected UDP requests"
+        if (Test-ShutdownFlowReadiness `
+            -Records @($beforeProbe + $unexpected) `
+            -Baseline $baseline `
+            -AuthorizedAfter $authorizedAfter) {
+            throw "Unrelated UDP flow was accepted as the shutdown probe."
+        }
     }
 
     $shutdownEvent = [PSCustomObject]@{
@@ -782,10 +751,10 @@ try {
         'runtime.id' = 2
         protocol = "udp"
         outcome = "cancelled"
-        sent_datagrams = 1
-        received_datagrams = 1
-        sent_bytes = 33
-        received_bytes = 123
+        sent_datagrams = 2
+        received_datagrams = 2
+        sent_bytes = 66
+        received_bytes = 246
     }
 
     $finalSnapshot = New-ShutdownTestSnapshot `
@@ -802,16 +771,14 @@ try {
     Test-Case "Complete correlated UDP shutdown evidence" {
         Assert-ShutdownProbeEvidence `
             -Records $finalRecords `
-            -Baseline $baseline `
-            -Receipt $receipt
+            -Baseline $baseline
     }
 
     Test-Case "Reject missing cancelled UDP flow" {
         Assert-Throws {
             Assert-ShutdownProbeEvidence `
                 -Records @($activeRecords + $shutdownEvent + $finalSnapshot) `
-                -Baseline $baseline `
-                -Receipt $receipt
+                -Baseline $baseline
         } "Unexpected shutdown UDP flow lifecycle"
     }
 
@@ -819,8 +786,7 @@ try {
         Assert-Throws {
             Assert-ShutdownProbeEvidence `
                 -Records @($finalRecords + $cancelled) `
-                -Baseline $baseline `
-                -Receipt $receipt
+                -Baseline $baseline
         } "Unexpected shutdown UDP flow lifecycle"
     }
 
@@ -833,8 +799,7 @@ try {
                     $shutdownEvent
                     $finalSnapshot
                 ) `
-                -Baseline $baseline `
-                -Receipt $receipt
+                -Baseline $baseline
         } "UDP probe did not terminate during host shutdown"
     }
 
@@ -848,14 +813,13 @@ try {
             $original = $cancelled.$field
 
             try {
-                $cancelled.$field = $original + 1
+                $cancelled.$field = 0
 
                 Assert-Throws {
                     Assert-ShutdownProbeEvidence `
                         -Records $finalRecords `
-                        -Baseline $baseline `
-                        -Receipt $receipt
-                } "Shutdown UDP transfer mismatch"
+                        -Baseline $baseline
+                } "Invalid shutdown UDP transfer evidence"
             } finally {
                 $cancelled.$field = $original
             }
@@ -869,9 +833,8 @@ try {
             Assert-Throws {
                 Assert-ShutdownProbeEvidence `
                     -Records $finalRecords `
-                    -Baseline $baseline `
-                    -Receipt $receipt
-            } "UDP probe did not terminate during host shutdown"
+                    -Baseline $baseline
+                } "UDP probe did not terminate during host shutdown"
         } finally {
             $cancelled.outcome = "cancelled"
         }
@@ -881,8 +844,7 @@ try {
         Assert-Throws {
             Assert-ShutdownProbeEvidence `
                 -Records @($activeRecords + $shutdownEvent + $cancelled) `
-                -Baseline $baseline `
-                -Receipt $receipt
+                -Baseline $baseline
         } "Unexpected final UDP shutdown counters"
     }
 
@@ -893,9 +855,8 @@ try {
             Assert-Throws {
                 Assert-ShutdownProbeEvidence `
                     -Records $finalRecords `
-                    -Baseline $baseline `
-                    -Receipt $receipt
-            } "Unexpected final UDP shutdown counters"
+                    -Baseline $baseline
+                } "Unexpected final UDP shutdown counters"
         } finally {
             $finalSnapshot.snapshot.metrics[0].value = 0
         }
@@ -908,9 +869,8 @@ try {
             Assert-Throws {
                 Assert-ShutdownProbeEvidence `
                     -Records $finalRecords `
-                    -Baseline $baseline `
-                    -Receipt $receipt
-            } "Unexpected final UDP shutdown counters"
+                    -Baseline $baseline
+                } "Unexpected final UDP shutdown counters"
         } finally {
             $finalSnapshot.snapshot.metrics[1].value = 2
         }

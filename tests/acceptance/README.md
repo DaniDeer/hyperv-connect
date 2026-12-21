@@ -78,6 +78,7 @@ See the [Project README](../../README.md).
 | `recovery-test.py` | Managed recovery regression tests |
 | `guest-profile.example.env` | Guest acceptance profile template |
 | `host-telemetry.example.yaml` | Host telemetry configuration fragment |
+| `capacity-resources.example.yaml` | Deliberately low resource-limit fragment for isolated capacity tests |
 | `README.md` | Acceptance runbook |
 | `build-info.txt` | Build and dependency metadata |
 | `SHA256SUMS` | Artifact integrity manifest |
@@ -149,6 +150,25 @@ The managed file log must be host-managed.jsonl.
 
 The telemetry fragment is not a standalone host
 configuration.
+
+For native capacity scenarios, create a second host
+configuration from the same authorized configuration and
+merge `capacity-resources.example.yaml`. Keep this low
+limit configuration separate from the normal acceptance
+configuration. Make a separate guest profile copy named
+`guest-capacity.local.env`; retain the same explicitly
+authorized endpoints and guest identity. Keep both local
+files outside version control and Nix source snapshots.
+
+The fragment sets the TCP, UDP, HTTP, and DNS limits to
+one (TCP in-flight is two). These limits are test-only.
+The current host/guest orchestrators validate integrity,
+runtime lifecycle, forwarding evidence, recovery, and
+shutdown. They do not yet drive every saturation and
+readmission scenario automatically; perform the specific
+capacity probes in the resource acceptance procedure and
+retain the host evidence. Do not treat selecting this
+fragment alone as capacity acceptance.
 
 On the guest, prepare a local acceptance profile:
 
@@ -400,8 +420,7 @@ confirmation to coordinate acceptance phases.
 | Host startup | Start the guest when the host reports readiness |
 | Initial flow evidence | Enter YES in the guest after host confirmation |
 | Recovered flow evidence and inactive UDP baseline | Enter YES in the guest after host authorization |
-| Guest shutdown receipt | Paste the complete SHUTDOWN-READY line into the host orchestrator |
-| Correlated active shutdown flow | Press Ctrl+C in the host launcher window |
+| Correlated active shutdown flow | Press Ctrl+C in the host launcher window when the host orchestrator confirms the fresh active-flow snapshot |
 | Final host evidence | Enter YES in the guest after final host PASS |
 
 The initial UDP checkpoint keeps the same guest UDP
@@ -415,34 +434,32 @@ recovered UDP evidence and a fresh metric snapshot
 with zero active UDP flows before authorizing a new
 shutdown probe.
 
-The guest performs one bidirectional UDP DNS transfer
-and reports a shutdown receipt in the following format:
+The guest starts a bounded-rate UDP DNS keepalive probe
+after the host has captured an inactive baseline. The
+same socket remains open and sends one authorized query
+every 15 seconds, below the configured UDP idle timeout.
+The probe stops after a transfer fails. Its output is
+retained in the guest report for diagnosis; it is not
+copied into the host orchestrator.
 
-```text
-SHUTDOWN-READY 1 1 33 123
-```
-
-The four values represent sent datagrams, received
-datagrams, sent bytes, and received bytes.
-
-The byte counts are measured transfer values.
-The example is illustrative; do not enter it manually.
-
-Copy the actual complete receipt line from the guest
-terminal into the waiting Windows host orchestrator
-and press Enter promptly.
-
-The host orchestrator requires exactly one new UDP
-forwarding request and exactly one active UDP flow
-relative to the captured baseline.
+The host orchestrator requires a fresh snapshot from
+the same runtime showing exactly one new UDP flow and
+one active flow relative to the captured baseline.
+Additional datagrams on that flow do not change the
+flow request counter. Final evidence requires one
+cancelled flow, positive sent and received counts with
+received no greater than sent, and zero active UDP
+flows. A final request may be in flight when shutdown
+cancels the transport.
 
 Request host shutdown promptly when the orchestrator
-reports correlated active UDP shutdown flow readiness,
-before the configured UDP idle timeout expires.
+reports correlated active UDP shutdown flow readiness.
+The guest's periodic probes keep the flow below the
+configured UDP idle timeout during operator response.
 
 After shutdown, both structured logging sinks must
-contain the matching cancelled UDP flow, the transfer
-counts from the guest receipt, zero active UDP flows,
+contain the matching cancelled UDP flow, its transfer
+counts, zero active UDP flows,
 and no additional UDP requests during the controlled
 shutdown observation window.
 

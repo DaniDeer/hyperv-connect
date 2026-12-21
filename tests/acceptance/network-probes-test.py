@@ -503,6 +503,8 @@ class NetworkProbeTests(unittest.TestCase):
             LOOPBACK,
             "--udp-allowed",
             f"{target[0]}:{target[1]}",
+            "--shutdown-keepalive-interval",
+            "1",
         ]
 
         with patch.object(probes.sys, "argv", arguments):
@@ -522,19 +524,21 @@ class NetworkProbeTests(unittest.TestCase):
                 self.invoke_shutdown_probe,
             )
 
-        expected = (
-            f"SHUTDOWN-READY 1 1 "
-            f"{len(probes.dns_query(0))} "
-            f"{len(dns_response(0))}"
-        )
-
         receipts = [
             line
             for line in output.getvalue().splitlines()
             if line.startswith("SHUTDOWN-READY")
         ]
 
-        self.assertEqual(receipts, [expected])
+        self.assertEqual(len(receipts), 1)
+        self.assertRegex(
+            receipts[0],
+            r"^SHUTDOWN-READY [1-9][0-9]* [1-9][0-9]* [1-9][0-9]* [1-9][0-9]*$",
+        )
+        self.assertIn(
+            "Shutdown UDP flow ended during host shutdown",
+            output.getvalue(),
+        )
 
     def test_failed_shutdown_has_no_receipt(self):
         output = io.StringIO()
@@ -568,6 +572,7 @@ class NetworkProbeTests(unittest.TestCase):
                     udp_allowed=(LOOPBACK, 53),
                     udp_denied=(LOOPBACK, 54),
                     dns_rcode=3,
+                    shutdown_keepalive_interval=0.01,
                 )
 
                 output = io.StringIO()
@@ -609,11 +614,13 @@ class NetworkProbeTests(unittest.TestCase):
         with (
             patch.object(probes.sys, "argv", arguments),
             patch.object(probes, "udp_dns_probe") as transfer,
+            patch.object(probes, "hold_udp_dns_flow") as hold,
             contextlib.redirect_stdout(output),
         ):
             probes.main()
 
         transfer.assert_not_called()
+        hold.assert_not_called()
         self.assertNotIn(
             "SHUTDOWN-READY",
             output.getvalue(),

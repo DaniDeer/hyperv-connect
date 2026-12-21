@@ -1,0 +1,15 @@
+# Merge this fragment into a separate local host configuration
+# for native capacity acceptance. It is not a standalone config.
+# Keep environment-specific configuration out of this checkout.
+resources:
+  tcp:
+    maxActiveSessions: 1
+    maxInFlight: 2
+  udp:
+    maxActiveFlows: 1
+  http:
+    maxConnections: 1
+  dns:
+    maxTCPConnections: 1
+    maxUDPRequests: 1
+    maxConcurrentLookups: 1

@@ -212,14 +212,15 @@ Tracked by [issue #13](https://github.com/DaniDeer/hyperv-connect/issues/13).
 - [ ] Qualify representative resource consumption.
 - [x] Validate controlled native capacity and forwarding scenarios.
 - [x] Validate native TCP and UDP cancellation under saturation.
-- [ ] Complete strict evidence validation and automate capacity acceptance.
+- [ ] Qualify the updated diagnostic correlation on native Windows/Hyper-V.
+- [ ] Automate the full saturation, rejection, readmission, and service-capacity probe sequence.
 
 See [ADR-0010](adr/0010-runtime-resource-capacity.md)
 for the resource settings, ownership contract,
 and qualification boundaries.
 
-The remaining native capacity acceptance and shutdown
-diagnostic correlation work is tracked by
+The remaining native qualification and capacity-probe
+automation work is tracked by
 [issue #18](https://github.com/DaniDeer/hyperv-connect/issues/18).
 
 Concurrent multi-VM implementation remains deferred until

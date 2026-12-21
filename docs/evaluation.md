@@ -2764,6 +2764,30 @@ Native service failure injection, extended resource
 measurement, enterprise DNS and VPN recovery, and
 concurrent multi-VM operation remain separately scoped.
 
+### Issue #18 Acceptance Tooling Follow-up
+
+The current acceptance-tooling candidate classifies only
+the pinned gvisor-v0.9.1 packet-read EOF/closed forms and
+correlates them by category, runtime, severity, suppression
+state, and a one-second absolute timestamp window. Regression
+fixtures cover repeated and interleaved diagnostics while
+continuing to reject unclassified and unrelated errors.
+
+The shutdown handoff no longer requires copying a guest
+receipt into the host console. The guest keeps its authorized
+UDP DNS flow active with a 15-second probe interval; the host
+requires a fresh post-baseline snapshot from the same runtime,
+then the existing independent exit observer validates shutdown.
+This changes acceptance tooling only and does not change
+product runtime behavior.
+
+This candidate has not yet been qualified on Windows/Hyper-V.
+The low-limit resource fragment is provided for a separate
+local host configuration, but the complete native saturation,
+rejection, readmission, and HTTP/DNS capacity sequence remains
+operator-driven and is not claimed as automated acceptance.
+See issue #18 for the remaining acceptance work.
+
 ## Decision
 
 Pending evaluation.

@@ -307,6 +307,47 @@ def udp_dns_probe(
     return count, count, sent_bytes, received_bytes
 
 
+def hold_udp_dns_flow(
+    target,
+    source,
+    expected_rcode,
+    keepalive_interval=15,
+):
+    sent = 0
+    received = 0
+    sent_bytes = 0
+    received_bytes = 0
+    first_probe = True
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(TIMEOUT)
+        sock.bind((source, 0))
+        sock.connect(target)
+
+        while True:
+            if not first_probe:
+                time.sleep(keepalive_interval)
+
+            first_probe = False
+            transaction_id = secrets.randbits(16)
+            query = dns_query(transaction_id)
+            try:
+                sent_bytes += sock.send(query)
+                sent += 1
+                response = sock.recv(4096)
+                validate_dns_response(
+                    response,
+                    transaction_id,
+                    expected_rcode,
+                )
+                received += 1
+                received_bytes += len(response)
+            except OSError:
+                require(sent > 0 and received > 0, "Shutdown UDP flow never completed a DNS transfer")
+                print("[PASS] Shutdown UDP flow ended during host shutdown", flush=True)
+                return sent, received, sent_bytes, received_bytes
+
+
 def udp_denied_probe(target, source):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.settimeout(TIMEOUT)
@@ -346,6 +387,12 @@ def parse_args():
     parser.add_argument("--udp-allowed", required=True, type=endpoint)
     parser.add_argument("--udp-denied", type=endpoint)
     parser.add_argument("--dns-rcode", type=int, choices=range(16), default=3)
+    parser.add_argument(
+        "--shutdown-keepalive-interval",
+        type=float,
+        default=15,
+        help="Seconds between authorized UDP shutdown-flow probes (1-30)",
+    )
 
     parser.add_argument(
         "--validate-only",
@@ -367,6 +414,9 @@ def parse_args():
 
         if args.udp_denied == args.udp_allowed:
             parser.error("UDP allowed and denied endpoints must differ")
+
+    if not 1 <= args.shutdown_keepalive_interval <= 30:
+        parser.error("shutdown keepalive interval must be between 1 and 30 seconds")
 
     return args
 
@@ -394,15 +444,23 @@ def main():
     if args.phase == "initial":
         udp_denied_probe(args.udp_denied, source)
 
-    transfer = udp_dns_probe(
-        args.udp_allowed,
-        source,
-        count=3 if args.phase == "initial" else 1,
-        expected_rcode=args.dns_rcode,
-        after_transfer=(
-            confirm_idle_timeout if args.phase == "initial" else None
-        ),
-    )
+    if args.phase == "shutdown":
+        transfer = hold_udp_dns_flow(
+            args.udp_allowed,
+            source,
+            args.dns_rcode,
+            getattr(args, "shutdown_keepalive_interval", 15),
+        )
+    else:
+        transfer = udp_dns_probe(
+            args.udp_allowed,
+            source,
+            count=3 if args.phase == "initial" else 1,
+            expected_rcode=args.dns_rcode,
+            after_transfer=(
+                confirm_idle_timeout if args.phase == "initial" else None
+            ),
+        )
 
     print(f"PASS: {args.phase} network probes completed.")
 

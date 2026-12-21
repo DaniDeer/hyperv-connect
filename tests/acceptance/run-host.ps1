@@ -91,6 +91,7 @@ function Get-RequiredAcceptanceArtifacts {
         "run-guest-test.py"
         "guest-profile.example.env"
         "host-telemetry.example.yaml"
+        "capacity-resources.example.yaml"
         "README.md"
         "build-info.txt"
     )
@@ -528,83 +529,6 @@ function Test-FreshShutdownSnapshot {
     return ($age -ge 0 -and $age -le 15)
 }
 
-function ConvertFrom-ShutdownReceipt {
-    param([string]$Line)
-
-    if ($Line -cnotmatch '^SHUTDOWN-READY 1 1 ([1-9][0-9]{0,3}) ([1-9][0-9]{0,3})$') {
-        throw "Invalid guest shutdown receipt."
-    }
-
-    $sent = [int]$Matches[1]
-    $received = [int]$Matches[2]
-
-    if ($sent -gt 4096 -or $received -gt 4096) {
-        throw "Invalid guest shutdown transfer size."
-    }
-
-    return [PSCustomObject]@{
-        sent_datagrams = 1
-        received_datagrams = 1
-        sent_bytes = $sent
-        received_bytes = $received
-    }
-}
-
-function Read-ShutdownReceipt {
-    param(
-        [System.Diagnostics.Process]$Process,
-        [int]$TimeoutSeconds = 300
-    )
-
-    if ([Console]::IsInputRedirected) {
-        throw "Shutdown receipt requires an interactive console."
-    }
-
-    Write-Host "Paste the complete SHUTDOWN-READY line from the guest:"
-
-    $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $line = ""
-
-    while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
-        if ($null -ne $Process -and $Process.HasExited) {
-            throw "Observer exited before guest shutdown receipt."
-        }
-
-        if (-not [Console]::KeyAvailable) {
-            Start-Sleep -Milliseconds 100
-            continue
-        }
-
-        $key = [Console]::ReadKey($true)
-
-        if ($key.Key -eq [ConsoleKey]::Enter) {
-            Write-Host ""
-            return (ConvertFrom-ShutdownReceipt -Line $line)
-        }
-
-        if ($key.Key -eq [ConsoleKey]::Backspace) {
-            if ($line.Length -gt 0) {
-                $line = $line.Substring(0, $line.Length - 1)
-                [Console]::Write("`b `b")
-            }
-
-            continue
-        }
-
-        if (
-            [char]::IsControl($key.KeyChar) -or
-            $line.Length -ge 96
-        ) {
-            throw "Invalid shutdown receipt input."
-        }
-
-        $line += $key.KeyChar
-        [Console]::Write($key.KeyChar)
-    }
-
-    throw "Guest shutdown receipt timeout."
-}
-
 function Test-ShutdownFlowReadiness {
     param(
         [object[]]$Records,
@@ -629,10 +553,9 @@ function Test-ShutdownFlowReadiness {
     }
 
     if (
-        $latest.Requests -lt $Baseline.Requests -or
-        $latest.Requests -gt ($Baseline.Requests + 1)
+        $latest.Requests -le $Baseline.Requests
     ) {
-        throw "Unexpected UDP requests during shutdown probe."
+        return $false
     }
 
     return (
@@ -644,8 +567,7 @@ function Test-ShutdownFlowReadiness {
 function Assert-ShutdownProbeEvidence {
     param(
         [object[]]$Records,
-        [object]$Baseline,
-        [object]$Receipt
+        [object]$Baseline
     )
 
     $baselineIndex = -1
@@ -718,24 +640,20 @@ function Assert-ShutdownProbeEvidence {
         throw "UDP probe did not terminate during host shutdown."
     }
 
-    foreach ($field in @(
-        "sent_datagrams"
-        "received_datagrams"
-        "sent_bytes"
-        "received_bytes"
-    )) {
-        $actual = $flow.Record.$field
-
-        if (
-            ($actual -isnot [int] -and $actual -isnot [long]) -or
-            $actual -ne $Receipt.$field
-        ) {
-            throw "Shutdown UDP transfer mismatch: $field"
+    foreach ($field in @("sent_datagrams", "received_datagrams", "sent_bytes", "received_bytes")) {
+        if (-not (Test-EvidenceInteger $flow.Record.$field) -or $flow.Record.$field -le 0) {
+            throw "Invalid shutdown UDP transfer evidence: $field"
         }
     }
 
     $final = Get-ShutdownUDPSnapshot `
         -Records $Records -Trigger "shutdown"
+
+    if (
+        $flow.Record.received_datagrams -gt $flow.Record.sent_datagrams
+    ) {
+        throw "Shutdown UDP receive count exceeds sent count."
+    }
 
     if (
         $null -eq $final -or
@@ -906,8 +824,6 @@ function Invoke-HostRuntime {
         Write-Host "Confirm YES at the guest shutdown preparation checkpoint." `
             -ForegroundColor Green
 
-        $shutdownReceipt = Read-ShutdownReceipt -Process $observer
-
         Wait-AcceptanceCondition `
             -Description "Correlated active UDP shutdown flow" `
             -Process $observer `
@@ -945,8 +861,7 @@ function Invoke-HostRuntime {
 
             Assert-ShutdownProbeEvidence `
                 -Records $records `
-                -Baseline $shutdownBaseline `
-                -Receipt $shutdownReceipt
+                -Baseline $shutdownBaseline
 
             Write-Host "[PASS] Correlated shutdown UDP evidence: $path"
         }
