@@ -340,7 +340,10 @@ function Assert-NoLifecycleFailures {
                 -ShutdownRequested $shutdownRequested
 
             if (-not $correlated) {
-                throw "unexpected_lifecycle_failure: uncorrelated_error_$i"
+                throw (
+                    "unexpected_lifecycle_failure: " +
+                    "uncorrelated_error_${i}_$($record.'diagnostic.category')"
+                )
             }
         }
 
