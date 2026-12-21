@@ -190,6 +190,7 @@ function Get-EvidenceEventIndex {
 function Test-CorrelatedTransportDiagnostic {
     param(
         [object[]]$Records,
+        [int]$Index,
         $ActiveRuntimeID,
         [bool]$ShutdownRequested
     )
@@ -337,6 +338,7 @@ function Assert-NoLifecycleFailures {
 
             $correlated = Test-CorrelatedTransportDiagnostic `
                 -Records $Records `
+                -Index $i `
                 -ActiveRuntimeID $diagnosticRuntimeID `
                 -ShutdownRequested $shutdownRequested
 
