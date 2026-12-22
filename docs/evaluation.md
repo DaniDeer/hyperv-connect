@@ -2923,6 +2923,47 @@ still fails strict evidence validation and remains the preserved
 historical result. A new owner-operated run is required after
 the correction before native acceptance can be claimed.
 
+### December 22, 2026 Capacity TCP Slot Synchronization Finding
+
+The owner-operated standard Windows/Hyper-V acceptance passed on
+source revision `8d62139a8d5886a0aa64e984f64b8edb1f2c4374` and
+remains the successful standard result. The separate capacity
+acceptance on that revision failed during initial connectivity
+probes: the first authorized TCP connection succeeded, while the
+next connection was rejected with `flow.rejected` reason
+`capacity`. The transport then ended and the guest run failed.
+This capacity attempt is not a passing native qualification.
+
+Inspection of `internal/gateway/tcp_forwarder.go` and
+`internal/session/manager.go` confirmed the release ordering. The
+TCP connection handler logs `flow.closed` in a deferred action;
+its session-release callback is another deferred action that runs
+after the close event. Therefore a subsequent guest connection
+can encounter the configured one-session limit after the close
+log but before the host-side slot is released. The capacity limit
+and production forwarding behavior are unchanged.
+
+Acceptance probes now retry only a refused authorized TCP
+connection, with no more than eight attempts and a ten-second
+deadline. They pass only after a real connection succeeds; other
+socket errors fail immediately. Host validation permits capacity
+rejections only between the corresponding successful TCP probe
+completions in capacity mode. The deliberate saturation event is
+attributed only before the primary held TCP flow completes, so a
+readmission retry cannot satisfy the saturation check. Readmission
+also requires a later same-runtime periodic snapshot with zero
+active TCP sessions and exact request and rejection deltas before
+the occupied recovery hold can qualify. Recovery and shutdown
+holds remain single-attempt probes after their existing barriers.
+
+Deterministic regressions cover delayed release, bounded failure
+when release does not occur, non-capacity socket errors, evidence
+attribution, readmission, and the inactive release snapshot. These
+checks qualify acceptance-tooling behavior only. The capacity
+sequence must be run again on native Windows/Hyper-V before
+capacity acceptance can be claimed. The successful standard
+result and failed capacity evidence are both preserved.
+
 ## Decision
 
 Pending evaluation.

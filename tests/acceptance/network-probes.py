@@ -20,6 +20,10 @@ UDP_IDLE_TIMEOUT = 60
 UDP_IDLE_GRACE = 5
 CAPACITY_SNAPSHOT_GRACE = 12
 HELD_FLOW_TIMEOUT = 600
+TCP_ADMISSION_RELEASE_TIMEOUT = 10
+TCP_ADMISSION_MAX_ATTEMPTS = 8
+TCP_ADMISSION_RETRY_INITIAL = 0.1
+TCP_ADMISSION_RETRY_MAX = 0.5
 DNS_NAME = b"\x07example\x07invalid\x00"
 
 
@@ -49,19 +53,85 @@ def endpoint(value):
         ) from None
 
 
-def tcp_probe(target, source, denied=False):
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(TIMEOUT)
-        sock.bind((source, 0))
+def open_authorized_tcp(target, source, wait_for_release=True):
+    attempts = TCP_ADMISSION_MAX_ATTEMPTS if wait_for_release else 1
+    deadline = (
+        time.monotonic() + TCP_ADMISSION_RELEASE_TIMEOUT
+        if wait_for_release else None
+    )
+    retry_delay = TCP_ADMISSION_RETRY_INITIAL
+    reported_wait = False
 
-        result = sock.connect_ex(target)
+    for attempt in range(attempts):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
-        expected = errno.ECONNREFUSED if denied else 0
+        try:
+            remaining = (
+                max(0.0, deadline - time.monotonic())
+                if deadline is not None else TIMEOUT
+            )
+            if remaining <= 0:
+                raise RuntimeError(
+                    "Timed out waiting for the authorized TCP session slot"
+                )
 
-        require(result == expected, "Unexpected TCP connection result")
+            sock.settimeout(min(TIMEOUT, remaining))
+            sock.bind((source, 0))
+            result = sock.connect_ex(target)
 
-    print("[PASS] TCP policy rejection" if denied else
-          "[PASS] Authorized TCP connection")
+            if result == 0:
+                return sock
+
+            if not wait_for_release or result != errno.ECONNREFUSED:
+                raise RuntimeError("Unexpected TCP connection result")
+
+        except BaseException:
+            sock.close()
+            raise
+
+        sock.close()
+
+        remaining = deadline - time.monotonic()
+        if attempt + 1 >= attempts or remaining <= 0:
+            raise RuntimeError(
+                "Timed out waiting for the authorized TCP session slot"
+            )
+
+        if not reported_wait:
+            print(
+                "[WAIT] Authorized TCP connection was refused; "
+                "waiting briefly for the prior session to release",
+                flush=True,
+            )
+            reported_wait = True
+
+        time.sleep(min(retry_delay, remaining))
+        retry_delay = min(retry_delay * 2, TCP_ADMISSION_RETRY_MAX)
+
+    raise RuntimeError("Timed out waiting for the authorized TCP session slot")
+
+
+def tcp_probe(target, source, denied=False, wait_for_release=True):
+    if denied:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(TIMEOUT)
+            sock.bind((source, 0))
+            result = sock.connect_ex(target)
+            require(
+                result == errno.ECONNREFUSED,
+                "Unexpected TCP connection result",
+            )
+
+        print("[PASS] TCP policy rejection")
+        return
+
+    sock = open_authorized_tcp(
+        target,
+        source,
+        wait_for_release=wait_for_release,
+    )
+    sock.close()
+    print("[PASS] Authorized TCP connection")
 
 
 def udp_echo(target, source):
@@ -561,19 +631,22 @@ def hold_tcp_udp_flows(
     stop_on_tcp_close=False,
     receipt_token=None,
 ):
-    tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    tcp = None
+    udp = None
     sent = 0
     received = 0
     sent_bytes = 0
     received_bytes = 0
 
     try:
-        tcp.settimeout(TIMEOUT)
-        tcp.bind((source, 0))
-        tcp.connect(tcp_target)
+        tcp = open_authorized_tcp(
+            tcp_target,
+            source,
+            wait_for_release=False,
+        )
         tcp.setblocking(False)
 
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         udp.settimeout(TIMEOUT)
         udp.bind((source, 0))
         udp.connect(udp_target)
@@ -654,8 +727,10 @@ def hold_tcp_udp_flows(
                 print("[PASS] Held TCP and UDP flows ended during host shutdown", flush=True)
                 return sent, received, sent_bytes, received_bytes
     finally:
-        tcp.close()
-        udp.close()
+        if tcp is not None:
+            tcp.close()
+        if udp is not None:
+            udp.close()
 
 
 def udp_denied_probe(target, source):

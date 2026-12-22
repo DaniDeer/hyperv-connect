@@ -407,6 +407,16 @@ orchestrators. The host command requires fresh same-runtime
 capacity rejection events and metrics; a guest-side timeout
 alone does not pass.
 
+When a successful TCP probe follows a completed connection,
+the guest permits at most eight connection attempts within a
+ten-second deadline. A refusal is only a reason to retry; the
+probe passes only after a real TCP connection succeeds. Other
+socket errors fail immediately. The host separately requires
+the corresponding successful flow completion. This handles
+the short interval between the gateway logging `flow.closed`
+and releasing its session slot without treating a rejected
+probe as success.
+
 On the Windows host, use a unique pair of evidence files:
 
 ```powershell
@@ -456,7 +466,16 @@ admission probes, confirms the extra attempts were rejected
 by same-runtime host events and metric deltas, keeps both
 accepted flows active through a fresh periodic snapshot,
 checks TCP release and readmission, and waits for UDP idle
-expiration before readmission. It also checks the local HTTP
+expiration before readmission. Capacity-mode TCP retries are
+accepted only between the primary and readmitted successful
+flow completions. The initial intentional saturation rejection
+must precede the primary completion; a readmission retry cannot
+satisfy that evidence. Before starting the recovery hold, the
+host requires a later periodic snapshot with zero active TCP
+sessions and exact request and rejection deltas for the completed
+readmission. The hold and shutdown probes themselves remain
+single-attempt operations after their existing synchronization
+barriers. It also checks the local HTTP
 connection limit and waiting-request admission, DNS TCP
 connection limit and waiting-request admission, and local
 DNS UDP connectivity. Local gateway traffic uses direct

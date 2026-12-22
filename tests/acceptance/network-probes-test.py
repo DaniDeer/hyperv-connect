@@ -3,6 +3,7 @@
 
 import argparse
 import contextlib
+import errno
 import importlib.util
 import io
 from pathlib import Path
@@ -334,6 +335,7 @@ class CapacityProbeTests(unittest.TestCase):
 
     def test_saturated_shutdown_hold_requires_and_closes_both_flows(self):
         tcp = unittest.mock.MagicMock()
+        tcp.connect_ex.return_value = 0
         udp = unittest.mock.MagicMock()
         tcp.recv.return_value = b""
         clock = iter((0.0, 0.0, 1.0, 1.0, 1.0, 1.0))
@@ -375,6 +377,7 @@ class CapacityProbeTests(unittest.TestCase):
 
     def test_recovery_hold_preserves_existing_readiness_evidence(self):
         tcp = unittest.mock.MagicMock()
+        tcp.connect_ex.return_value = 0
         udp = unittest.mock.MagicMock()
 
         with tempfile.TemporaryDirectory() as directory:
@@ -401,6 +404,7 @@ class CapacityProbeTests(unittest.TestCase):
 
     def test_shutdown_receipt_precedes_keepalive_and_counts_later_exchange(self):
         tcp = unittest.mock.MagicMock()
+        tcp.connect_ex.return_value = 0
         udp = unittest.mock.MagicMock()
         tcp.recv.side_effect = [BlockingIOError(), b""]
         clock = iter((0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2))
@@ -428,6 +432,7 @@ class CapacityProbeTests(unittest.TestCase):
 
     def test_tcp_pending_data_is_drained_before_terminal_close_detection(self):
         tcp = unittest.mock.MagicMock()
+        tcp.connect_ex.return_value = 0
         udp = unittest.mock.MagicMock()
         tcp.recv.side_effect = [b"queued-data", b""]
 
@@ -454,6 +459,7 @@ class CapacityProbeTests(unittest.TestCase):
 
     def test_udp_failure_uses_bounded_select_polling_and_cleanup(self):
         tcp = unittest.mock.MagicMock()
+        tcp.connect_ex.return_value = 0
         udp = unittest.mock.MagicMock()
         tcp.recv.side_effect = [BlockingIOError()]
         clock = iter((0.0,) * 8 + (600.0,))
@@ -488,6 +494,7 @@ class CapacityProbeTests(unittest.TestCase):
 
     def test_saturated_shutdown_hold_timeout_closes_owned_flows(self):
         tcp = unittest.mock.MagicMock()
+        tcp.connect_ex.return_value = 0
         udp = unittest.mock.MagicMock()
         clock = iter((0.0, 0.0, 600.0))
 
@@ -511,6 +518,7 @@ class CapacityProbeTests(unittest.TestCase):
 
     def test_udp_setup_failure_closes_admitted_tcp_and_udp_sockets(self):
         tcp = unittest.mock.MagicMock()
+        tcp.connect_ex.return_value = 0
         udp = unittest.mock.MagicMock()
         udp.connect.side_effect = OSError("UDP setup failed")
 
@@ -528,6 +536,28 @@ class CapacityProbeTests(unittest.TestCase):
 
         tcp.close.assert_called_once()
         udp.close.assert_called_once()
+
+    def test_synchronized_hold_does_not_retry_tcp_capacity_rejection(self):
+        tcp = unittest.mock.MagicMock()
+        tcp.connect_ex.return_value = errno.ECONNREFUSED
+        output = io.StringIO()
+
+        with (
+            patch.object(probes.socket, "socket", return_value=tcp),
+            patch.object(probes.time, "sleep") as sleep,
+            contextlib.redirect_stdout(output),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Unexpected TCP"):
+                probes.hold_tcp_udp_flows(
+                    (LOOPBACK, 443),
+                    (LOOPBACK, 53),
+                    LOOPBACK,
+                    3,
+                )
+
+        tcp.close.assert_called_once()
+        sleep.assert_not_called()
+        self.assertNotIn("[PASS]", output.getvalue())
 
     def test_capacity_phase_requires_local_gateway(self):
         arguments = [
@@ -722,6 +752,100 @@ class NetworkProbeTests(unittest.TestCase):
 
             with connection:
                 self.assertEqual(address[0], LOOPBACK)
+
+    def test_authorized_tcp_waits_for_one_session_slot_release(self):
+        now = [0.0]
+        release_at = 0.3
+        attempts = []
+
+        class OneSlotSocket:
+            def settimeout(self, _timeout):
+                pass
+
+            def bind(self, _address):
+                pass
+
+            def connect_ex(self, _target):
+                attempts.append(now[0])
+                if now[0] < release_at:
+                    return errno.ECONNREFUSED
+                return 0
+
+            def close(self):
+                pass
+
+        def sleep(delay):
+            now[0] += delay
+
+        output = io.StringIO()
+        with (
+            patch.object(probes.socket, "socket", side_effect=lambda *_: OneSlotSocket()),
+            patch.object(probes.time, "monotonic", side_effect=lambda: now[0]),
+            patch.object(probes.time, "sleep", side_effect=sleep) as sleep_call,
+            contextlib.redirect_stdout(output),
+        ):
+            probes.tcp_probe((LOOPBACK, 443), LOOPBACK)
+
+        self.assertEqual(len(attempts), 3)
+        self.assertGreaterEqual(attempts[-1], release_at)
+        self.assertEqual(sleep_call.call_count, 2)
+        self.assertIn("[WAIT]", output.getvalue())
+        self.assertEqual(output.getvalue().count("[PASS]"), 1)
+
+    def test_authorized_tcp_release_wait_fails_after_bounded_attempts(self):
+        now = [0.0]
+        attempts = []
+
+        class OccupiedSlotSocket:
+            def settimeout(self, _timeout):
+                pass
+
+            def bind(self, _address):
+                pass
+
+            def connect_ex(self, _target):
+                attempts.append(now[0])
+                return errno.ECONNREFUSED
+
+            def close(self):
+                pass
+
+        def sleep(delay):
+            now[0] += delay
+
+        output = io.StringIO()
+        with (
+            patch.object(probes.socket, "socket", side_effect=lambda *_: OccupiedSlotSocket()),
+            patch.object(probes.time, "monotonic", side_effect=lambda: now[0]),
+            patch.object(probes.time, "sleep", side_effect=sleep),
+            contextlib.redirect_stdout(output),
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "Timed out waiting for the authorized TCP session slot",
+            ):
+                probes.tcp_probe((LOOPBACK, 443), LOOPBACK)
+
+        self.assertEqual(len(attempts), probes.TCP_ADMISSION_MAX_ATTEMPTS)
+        self.assertLessEqual(now[0], probes.TCP_ADMISSION_RELEASE_TIMEOUT)
+        self.assertNotIn("[PASS]", output.getvalue())
+
+    def test_authorized_tcp_does_not_retry_non_capacity_socket_errors(self):
+        sock = unittest.mock.MagicMock()
+        sock.connect_ex.return_value = errno.EHOSTUNREACH
+        output = io.StringIO()
+
+        with (
+            patch.object(probes.socket, "socket", return_value=sock),
+            patch.object(probes.time, "sleep") as sleep,
+            contextlib.redirect_stdout(output),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Unexpected TCP"):
+                probes.tcp_probe((LOOPBACK, 443), LOOPBACK)
+
+        sock.close.assert_called_once()
+        sleep.assert_not_called()
+        self.assertNotIn("[PASS]", output.getvalue())
 
     def test_tcp_denied(self):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:

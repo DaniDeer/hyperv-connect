@@ -518,6 +518,80 @@ try {
         }
     }
 
+    $initialCapacityWait = @(
+        $initial[0]
+        $initial[1]
+        [PSCustomObject]@{
+            msg = "flow.rejected"
+            'runtime.id' = 1
+            protocol = "tcp"
+            reason = "capacity"
+        }
+        $initial[2]
+        $initial[3]
+        $initial[4]
+        $initial[5]
+    )
+
+    Test-Case "Allow bounded initial TCP slot wait only in capacity mode" {
+        if (-not (Test-InitialFlowReadiness `
+            -Records $initialCapacityWait -RequireCapacity)) {
+            throw "Successful TCP admission after session release was rejected."
+        }
+
+        if (Test-InitialFlowReadiness -Records $initialCapacityWait) {
+            throw "Preliminary capacity rejection was accepted in standard mode."
+        }
+    }
+
+    Test-Case "Reject initial TCP capacity rejection before first success" {
+        $records = @(
+            $initial[0]
+            $initialCapacityWait[2]
+            $initial[1]
+            $initial[2]
+            $initial[3]
+            $initial[4]
+            $initial[5]
+        )
+
+        if (Test-InitialFlowReadiness -Records $records -RequireCapacity) {
+            throw "A rejection before the first TCP success was treated as release wait."
+        }
+    }
+
+    Test-Case "Reject initial TCP readmission without eventual success" {
+        $records = @(
+            $initial[0]
+            $initial[1]
+            $initialCapacityWait[2]
+            $initial[3]
+            $initial[4]
+            $initial[5]
+        )
+
+        if (Test-InitialFlowReadiness -Records $records -RequireCapacity) {
+            throw "A failed authorized TCP probe was treated as successful."
+        }
+    }
+
+    Test-Case "Reject excess initial TCP release attempts" {
+        $records = @($initial[0], $initial[1])
+        for ($attempt = 0; $attempt -lt $script:TCPAdmissionMaxAttempts; $attempt++) {
+            $records += [PSCustomObject]@{
+                msg = "flow.rejected"
+                'runtime.id' = 1
+                protocol = "tcp"
+                reason = "capacity"
+            }
+        }
+        $records += @($initial[2], $initial[3], $initial[4], $initial[5])
+
+        if (Test-InitialFlowReadiness -Records $records -RequireCapacity) {
+            throw "Unbounded preliminary capacity rejection evidence was accepted."
+        }
+    }
+
     $recovered = @(
         $initial
 
@@ -550,6 +624,61 @@ try {
     Test-Case "Complete recovered flow readiness" {
         if (-not (Test-RecoveredFlowReadiness -Records $recovered)) {
             throw "Recovered readiness not recognized."
+        }
+    }
+
+    $recoveredCapacityWait = @(
+        $recovered[0..7]
+        [PSCustomObject]@{
+            msg = "flow.rejected"
+            'runtime.id' = 2
+            protocol = "tcp"
+            reason = "capacity"
+        }
+        $recovered[8..9]
+    )
+
+    Test-Case "Allow recovered TCP slot wait only in capacity mode" {
+        if (-not (Test-RecoveredFlowReadiness `
+            -Records $recoveredCapacityWait -RequireCapacity)) {
+            throw "Recovered TCP admission after session release was rejected."
+        }
+
+        if (Test-RecoveredFlowReadiness -Records $recoveredCapacityWait) {
+            throw "Recovered preliminary capacity rejection passed standard mode."
+        }
+    }
+
+    Test-Case "Reject recovered TCP retry without a later successful completion" {
+        $records = @(
+            $recovered[0..7]
+            [PSCustomObject]@{
+                msg = "flow.rejected"
+                'runtime.id' = 2
+                protocol = "tcp"
+                reason = "capacity"
+            }
+            $recovered[9]
+        )
+        if (Test-RecoveredFlowReadiness `
+            -Records $records -RequireCapacity) {
+            throw "Failed recovered TCP retry was treated as successful."
+        }
+    }
+
+    Test-Case "Reject recovered capacity event after successful admission" {
+        $records = @(
+            $recovered
+            [PSCustomObject]@{
+                msg = "flow.rejected"
+                'runtime.id' = 2
+                protocol = "tcp"
+                reason = "capacity"
+            }
+        )
+        if (Test-RecoveredFlowReadiness `
+            -Records $records -RequireCapacity) {
+            throw "Post-admission capacity rejection was accepted."
         }
     }
 
@@ -629,7 +758,7 @@ try {
         }
     }
 
-    $capacityBaseTime = [DateTimeOffset]::UtcNow.AddSeconds(-20)
+    $capacityBaseTime = [DateTimeOffset]::UtcNow.AddSeconds(-40)
     $capacityBaseline = [PSCustomObject]@{
         RuntimeID = "1"
         Time = $capacityBaseTime
@@ -790,6 +919,10 @@ try {
             (New-CapacityTestSnapshot `
                 -Time $capacityBaseTime.AddSeconds(15) `
                 -UDPRequests 3)
+        (New-CapacityTestSnapshot `
+            -Time $capacityBaseTime.AddSeconds(16) `
+            -TCPActive 0 -UDPActive 1 `
+            -TCPRequests 3 -UDPRequests 3)
         )
 
         Assert-CapacityEvidence `
@@ -807,6 +940,216 @@ try {
         } "Missing TCP or UDP capacity readmission evidence"
     }
 
+    $readmissionCapacityRetry = [PSCustomObject]@{
+        msg = "flow.rejected"
+        'runtime.id' = 1
+        protocol = "tcp"
+        reason = "capacity"
+        time = $capacityBaseTime.AddSeconds(12.5).ToString("o")
+    }
+
+    $readmissionWithRetry = @(
+        $capacityEvents
+        $capacitySnapshot
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "tcp"
+            outcome = "success"
+            time = $capacityBaseTime.AddSeconds(12).ToString("o")
+        }
+        $readmissionCapacityRetry
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "tcp"
+            outcome = "success"
+            time = $capacityBaseTime.AddSeconds(13).ToString("o")
+        }
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "udp"
+            outcome = "idle_timeout"
+            time = $capacityBaseTime.AddSeconds(14).ToString("o")
+        }
+        (New-CapacityTestSnapshot `
+            -Time $capacityBaseTime.AddSeconds(15) `
+            -UDPRequests 3 -TCPRequests 3)
+        (New-CapacityTestSnapshot `
+            -Time $capacityBaseTime.AddSeconds(16) `
+            -TCPActive 0 -UDPActive 1 `
+            -TCPRejected 2 -TCPRequests 4 -UDPRequests 3)
+    )
+
+    Test-Case "Separate readmission retry from intentional TCP saturation" {
+        Assert-CapacityEvidence `
+            -Records $readmissionWithRetry `
+            -Baseline $capacityBaseline `
+            -RequireReadmission
+    }
+
+    Test-Case "Require readmission release snapshot for final capacity evidence" {
+        $withoutRelease = @(
+            $readmissionRecords | Where-Object {
+                -not (
+                    $_.msg -ceq "metrics.snapshot" -and
+                    [DateTimeOffset]$_.time -eq $capacityBaseTime.AddSeconds(16)
+                )
+            }
+        )
+        Assert-Throws {
+            Assert-CapacityEvidence `
+                -Records $withoutRelease `
+                -Baseline $capacityBaseline `
+                -RequireReadmission
+        } "Missing inactive TCP session-release snapshot after readmission"
+    }
+
+    Test-Case "Reject preliminary TCP capacity retry as saturation evidence" {
+        $preliminaryOnly = @(
+            $capacityEvents[1]
+            $capacitySnapshot
+            [PSCustomObject]@{
+                msg = "flow.closed"
+                'runtime.id' = 1
+                protocol = "tcp"
+                outcome = "success"
+                time = $capacityBaseTime.AddSeconds(12).ToString("o")
+            }
+            $readmissionCapacityRetry
+            [PSCustomObject]@{
+                msg = "flow.closed"
+                'runtime.id' = 1
+                protocol = "tcp"
+                outcome = "success"
+                time = $capacityBaseTime.AddSeconds(13).ToString("o")
+            }
+        )
+
+        Assert-Throws {
+            Assert-CapacityEvidence `
+                -Records $preliminaryOnly `
+                -Baseline $capacityBaseline `
+                -RequireReadmission
+        } "Missing or ambiguous tcp capacity rejection evidence"
+    }
+
+    Test-Case "Reject TCP capacity rejection after readmission success" {
+        $lateReject = [PSCustomObject]@{
+            msg = "flow.rejected"
+            'runtime.id' = 1
+            protocol = "tcp"
+            reason = "capacity"
+            time = $capacityBaseTime.AddSeconds(14).ToString("o")
+        }
+        $records = @(
+            $capacityEvents
+            $capacitySnapshot
+            [PSCustomObject]@{
+                msg = "flow.closed"
+                'runtime.id' = 1
+                protocol = "tcp"
+                outcome = "success"
+                time = $capacityBaseTime.AddSeconds(12).ToString("o")
+            }
+            [PSCustomObject]@{
+                msg = "flow.closed"
+                'runtime.id' = 1
+                protocol = "tcp"
+                outcome = "success"
+                time = $capacityBaseTime.AddSeconds(13).ToString("o")
+            }
+            $lateReject
+        )
+
+        Assert-Throws {
+            Assert-CapacityEvidence `
+                -Records $records `
+                -Baseline $capacityBaseline `
+                -RequireReadmission
+        } "TCP capacity rejection occurred after successful readmission"
+    }
+
+    Test-Case "Require fresh inactive host evidence after TCP readmission" {
+        $release = Get-CapacityTCPReleaseSnapshot `
+            -Records $readmissionRecords -Baseline $capacityBaseline
+        if (
+            $null -eq $release -or
+            $release.Time -ne $capacityBaseTime.AddSeconds(16)
+        ) {
+            throw "Post-readmission inactive TCP evidence was not recognized."
+        }
+
+        $withoutRelease = @(
+            $readmissionRecords | Where-Object {
+                -not (
+                    $_.msg -ceq "metrics.snapshot" -and
+                    [DateTimeOffset]$_.time -eq $capacityBaseTime.AddSeconds(16)
+                )
+            }
+        )
+        if (Get-CapacityTCPReleaseSnapshot `
+            -Records $withoutRelease -Baseline $capacityBaseline) {
+            throw "Missing session-release evidence was accepted."
+        }
+    }
+
+    Test-Case "Reject an inactive TCP snapshot with stale request counters" {
+        $staleCounters = @(
+            $readmissionRecords | Where-Object {
+                -not (
+                    $_.msg -ceq "metrics.snapshot" -and
+                    [DateTimeOffset]$_.time -eq $capacityBaseTime.AddSeconds(16)
+                )
+            }
+            (New-CapacityTestSnapshot `
+                -Time $capacityBaseTime.AddSeconds(16) `
+                -TCPActive 0 -UDPActive 1 `
+                -TCPRequests 3 -UDPRequests 3)
+        )
+        if (Get-CapacityTCPReleaseSnapshot `
+            -Records $staleCounters -Baseline $capacityBaseline) {
+            throw "Inactive snapshot without readmission counters was accepted."
+        }
+    }
+
+    Test-Case "Reject policy denial during TCP readmission" {
+        $policyRejection = [PSCustomObject]@{
+            msg = "flow.rejected"
+            'runtime.id' = 1
+            protocol = "tcp"
+            reason = "policy"
+            time = $capacityBaseTime.AddSeconds(12.5).ToString("o")
+        }
+        $records = @(
+            $capacityEvents
+            $capacitySnapshot
+            [PSCustomObject]@{
+                msg = "flow.closed"
+                'runtime.id' = 1
+                protocol = "tcp"
+                outcome = "success"
+                time = $capacityBaseTime.AddSeconds(12).ToString("o")
+            }
+            $policyRejection
+            [PSCustomObject]@{
+                msg = "flow.closed"
+                'runtime.id' = 1
+                protocol = "tcp"
+                outcome = "success"
+                time = $capacityBaseTime.AddSeconds(13).ToString("o")
+            }
+        )
+
+        Assert-Throws {
+            Assert-CapacityEvidence `
+                -Records $records `
+                -Baseline $capacityBaseline `
+                -RequireReadmission
+        } "Unexpected TCP policy rejection during capacity qualification"
+    }
+
     Test-Case "Reject stale capacity snapshot" {
         $stale = New-CapacityTestSnapshot `
             -Time $capacityBaseTime.AddSeconds(1)
@@ -821,6 +1164,36 @@ try {
     $recoveryActiveTime = [DateTimeOffset]::UtcNow.AddSeconds(-5)
     $capacityRecovery = @(
         [PSCustomObject]@{ msg = "vm.connected"; 'runtime.id' = 1 }
+        $capacityEvents
+        $capacitySnapshot
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "tcp"
+            outcome = "success"
+            time = $capacityBaseTime.AddSeconds(12).ToString("o")
+        }
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "tcp"
+            outcome = "success"
+            time = $capacityBaseTime.AddSeconds(13).ToString("o")
+        }
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "udp"
+            outcome = "idle_timeout"
+            time = $capacityBaseTime.AddSeconds(14).ToString("o")
+        }
+        (New-CapacityTestSnapshot `
+            -Time $capacityBaseTime.AddSeconds(15) `
+            -UDPRequests 3 -TCPRequests 3)
+        (New-CapacityTestSnapshot `
+            -Time $capacityBaseTime.AddSeconds(16) `
+            -TCPActive 0 -UDPActive 1 `
+            -TCPRequests 3 -UDPRequests 3)
         (New-CapacityTestSnapshot -Time $recoveryActiveTime)
         [PSCustomObject]@{
             msg = "flow.closed"
@@ -861,8 +1234,35 @@ try {
 
     Test-Case "Recover capacity from simultaneously occupied TCP and UDP flows" {
         if (-not (Test-RecoveredFlowReadiness `
-            -Records $capacityRecovery -RequireCapacity)) {
+            -Records $capacityRecovery `
+            -RequireCapacity `
+            -CapacityBaseline $capacityBaseline)) {
             throw "Capacity recovery evidence was incomplete."
+        }
+    }
+
+    Test-Case "Reject recovery hold before host confirms TCP slot release" {
+        $beforeRelease = @(
+            $capacityRecovery | Where-Object {
+                -not (
+                    $_.msg -ceq "metrics.snapshot" -and
+                    [DateTimeOffset]$_.time -eq $recoveryActiveTime
+                )
+            }
+            (New-CapacityTestSnapshot `
+                -Time $capacityBaseTime.AddSeconds(15) `
+                -TCPActive 1 -UDPActive 1 `
+                -TCPRequests 3 -UDPRequests 3)
+            (New-CapacityTestSnapshot `
+                -Time $recoveryActiveTime `
+                -TCPActive 1 -UDPActive 1 `
+                -TCPRequests 3 -UDPRequests 3)
+        )
+        if (Test-RecoveredFlowReadiness `
+            -Records $beforeRelease `
+            -RequireCapacity `
+            -CapacityBaseline $capacityBaseline) {
+            throw "Recovery hold before TCP slot release was accepted."
         }
     }
 
@@ -878,7 +1278,9 @@ try {
         )
 
         if (Test-RecoveredFlowReadiness `
-            -Records $withoutUDP -RequireCapacity) {
+            -Records $withoutUDP `
+            -RequireCapacity `
+            -CapacityBaseline $capacityBaseline) {
             throw "Missing old-runtime UDP cancellation accepted."
         }
     }
