@@ -2,11 +2,18 @@ package dependencylog
 
 import (
 	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"strings"
 	"testing"
 
+	"github.com/containers/gvisor-tap-vsock/pkg/tap"
+	"github.com/containers/gvisor-tap-vsock/pkg/types"
 	"github.com/sirupsen/logrus"
 )
 
@@ -170,3 +177,129 @@ func TestLogrusHookClassifiesOnlyKnownTransportClosures(t *testing.T) {
 		})
 	}
 }
+
+func TestLogrusHookClassifiesPinnedGVisorPacketReadErrors(t *testing.T) {
+	standardLogger := logrus.StandardLogger()
+	previousOutput := standardLogger.Out
+	previousFormatter := standardLogger.Formatter
+	previousHooks := cloneLogrusHooks(standardLogger.Hooks)
+	standardLogger.SetOutput(io.Discard)
+	t.Cleanup(func() {
+		standardLogger.SetOutput(previousOutput)
+		standardLogger.SetFormatter(previousFormatter)
+		standardLogger.ReplaceHooks(previousHooks)
+	})
+
+	closedSocket := &net.OpError{
+		Op:     "read",
+		Net:    "hvsock",
+		Source: testNetAddr("local-vsock-address"),
+		Addr:   testNetAddr("remote-vsock-address"),
+		Err:    fmt.Errorf("socket closed: %w", net.ErrClosed),
+	}
+	if !errors.Is(closedSocket, net.ErrClosed) {
+		t.Fatal("test go-winio-shaped closure does not preserve net.ErrClosed")
+	}
+
+	tests := []struct {
+		name     string
+		prepare  func(*testing.T, net.Conn)
+		readErr  error
+		category string
+	}{
+		{
+			name:     "size framing EOF",
+			category: "transport_eof",
+		},
+		{
+			name:     "packet framing EOF",
+			prepare: func(t *testing.T, peer net.Conn) {
+				t.Helper()
+				go func() {
+					var header [4]byte
+					binary.BigEndian.PutUint32(header[:], 1)
+					_, _ = peer.Write(header[:])
+					_ = peer.Close()
+				}()
+			},
+			category: "transport_eof",
+		},
+		{
+			name:     "size framing go-winio closed socket",
+			readErr:  closedSocket,
+			category: "transport_closed",
+		},
+		{
+			name:    "unrelated framed failure",
+			readErr: errors.New("connection reset by peer"),
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			local, peer := net.Pipe()
+			defer peer.Close()
+
+			var conn net.Conn = local
+			if test.readErr != nil {
+				conn = errorReadConn{Conn: local, err: test.readErr}
+			} else if test.prepare != nil {
+				test.prepare(t, peer)
+			} else {
+				if err := peer.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var output bytes.Buffer
+			reporter := newReporter(
+				slog.New(slog.NewJSONHandler(&output, nil)),
+				"gvisor-tap-vsock",
+			)
+			configureLogrus(standardLogger, reporter)
+
+			// Switch.Accept constructs the pinned gvisor framing wrappers and
+			// emits its error through the same standard Logrus logger used in
+			// production.
+			readErr := tap.NewSwitch(false).Accept(
+				context.Background(),
+				conn,
+				types.QemuProtocol,
+			)
+			reporter.stop()
+			if readErr == nil {
+				t.Fatal("Switch.Accept unexpectedly accepted a closed packet stream")
+			}
+
+			records := decodeDiagnosticRecords(t, output.String())
+			if len(records) != 1 || records[0].Category != test.category {
+				t.Fatalf("unexpected categorized diagnostic for %q: %+v", test.name, records)
+			}
+			if strings.Contains(output.String(), "local-vsock-address") ||
+				strings.Contains(output.String(), "remote-vsock-address") ||
+				strings.Contains(output.String(), readErr.Error()) {
+				t.Fatal("raw dependency message or endpoint leaked")
+			}
+		})
+	}
+}
+
+func cloneLogrusHooks(hooks logrus.LevelHooks) logrus.LevelHooks {
+	clone := make(logrus.LevelHooks, len(hooks))
+	for level, levelHooks := range hooks {
+		clone[level] = append([]logrus.Hook(nil), levelHooks...)
+	}
+	return clone
+}
+
+type testNetAddr string
+
+func (a testNetAddr) Network() string { return "hvsock" }
+func (a testNetAddr) String() string  { return string(a) }
+
+type errorReadConn struct {
+	net.Conn
+	err error
+}
+
+func (c errorReadConn) Read([]byte) (int, error) { return 0, c.err }

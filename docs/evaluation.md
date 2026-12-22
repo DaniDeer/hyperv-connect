@@ -2830,6 +2830,42 @@ the reports, and review exact runtime-correlated evidence before
 accepting issue #18. No throughput, maximum-concurrency, or
 long-duration capacity result is claimed.
 
+### December 22, 2026 Native Diagnostic Classification Finding
+
+The owner-operated Windows/Hyper-V capacity run passed guest
+connectivity, forwarding, policy, UDP idle expiration, managed
+recovery, synchronization, active TCP/UDP shutdown flow checks,
+and guest cleanup. Recovery observation was one second, and the
+independent host exit observer returned zero. Final strict
+lifecycle evidence validation failed because two dependency
+diagnostics lacked `diagnostic.category`; the evidence and its
+failure are preserved unchanged.
+
+Source inspection of the pinned gvisor-tap-vsock v0.9.1 shows
+that `tap.Switch.Accept` wraps receive errors with
+`cannot receive packets from ...`, while its stream and
+non-stream readers wrap framing failures with either
+`cannot read size from socket:` or `cannot read packet from
+socket:`. The pinned Windows go-winio v0.6.4 Hvsock read path
+can additionally expose a `read hvsock source->destination:`
+`net.OpError` around its closed-socket error. The diagnostic
+adapter now recognizes these exact wrapper forms for EOF and
+closed transport, while continuing to emit only a fixed
+category and to reject unrelated causes. It does not expose or
+retain the dependency message or endpoints, and it does not
+change runtime behavior or evidence-validator rules.
+
+Regression coverage runs closed QEMU-framed streams through the
+pinned gvisor `Switch.Accept` path, exercising both size-prefix
+and packet-body EOF construction. It also exercises the
+gvisor framing wrapper with the go-winio closed-socket
+`net.OpError` shape and rejects an unrelated framed read error.
+This verifies the sanitized category record locally; it does
+not replace a new native Windows/Hyper-V acceptance run.
+Therefore the December 22 run remains a failed strict evidence
+acceptance, and native acceptance after this correction remains
+unverified.
+
 ## Decision
 
 Pending evaluation.

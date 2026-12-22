@@ -71,7 +71,31 @@ func transportTerminationCategory(message string) string {
 		return ""
 	}
 
-	switch remainder[index+len(separator):] {
+	packetError := remainder[index+len(separator):]
+	var cause string
+	switch {
+	case strings.HasPrefix(packetError, "cannot read size from socket: "):
+		cause = strings.TrimPrefix(packetError, "cannot read size from socket: ")
+	case strings.HasPrefix(packetError, "cannot read packet from socket: "):
+		cause = strings.TrimPrefix(packetError, "cannot read packet from socket: ")
+	default:
+		cause = packetError
+	}
+
+	if cause != packetError {
+		if cause == "EOF" {
+			return "transport_eof"
+		}
+		if cause == "use of closed network connection" ||
+			isGoWinIOClosedSocketError(cause) {
+			return "transport_closed"
+		}
+		return ""
+	}
+
+	// Retain the original direct forms for supported transports that return
+	// the terminal cause without gvisor's packet framing context.
+	switch packetError {
 	case "EOF":
 		return "transport_eof"
 	case "use of closed network connection":
@@ -79,6 +103,26 @@ func transportTerminationCategory(message string) string {
 	default:
 		return ""
 	}
+}
+
+// isGoWinIOClosedSocketError recognizes the pinned go-winio HvsockConn.Read
+// error shape: net.OpError("read hvsock", source->destination,
+// ErrSocketClosed), where ErrSocketClosed wraps net.ErrClosed. Endpoint
+// strings are checked structurally but are never emitted or retained.
+func isGoWinIOClosedSocketError(message string) bool {
+	const (
+		prefix = "read hvsock "
+		suffix = ": socket closed: use of closed network connection"
+	)
+	if !strings.HasPrefix(message, prefix) || !strings.HasSuffix(message, suffix) {
+		return false
+	}
+
+	addresses := strings.TrimSuffix(strings.TrimPrefix(message, prefix), suffix)
+	separator := strings.Index(addresses, "->")
+	return separator > 0 &&
+		separator+2 < len(addresses) &&
+		!strings.Contains(addresses[separator+2:], "->")
 }
 
 // discardLogrusFormatter prevents serialization of external
