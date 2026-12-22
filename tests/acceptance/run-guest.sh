@@ -9,6 +9,8 @@ service="hyperv-connect.service"
 service_owned=0
 hold_pid=""
 hold_pgid=""
+hold_launching=0
+hold_pending_signal=""
 capacity_mode=0
 
 die() {
@@ -130,6 +132,10 @@ network_probes() {
 start_recovery_hold() {
     local ready_file="$1"
 
+    # Signal handlers defer cancellation until both ownership identifiers are
+    # registered. A DEBUG trap or ordinary scheduling can otherwise deliver a
+    # signal in the fork-to-assignment gap after the background child exists.
+    hold_launching=1
     # shellcheck disable=SC2016
     setsid bash -c '
         set -euo pipefail
@@ -143,6 +149,30 @@ start_recovery_hold() {
     ' recovery-hold "$profile" "$ROOT" "$report_dir" "$ready_file" &
     hold_pid=$!
     hold_pgid=$hold_pid
+    hold_launching=0
+    process_pending_hold_signal
+}
+
+handle_hold_signal() {
+    local signal="$1"
+
+    if ((hold_launching == 1)); then
+        [[ -n "$hold_pending_signal" ]] || hold_pending_signal="$signal"
+        return 0
+    fi
+
+    if [[ "$signal" == INT ]]; then
+        exit 130
+    fi
+    exit 143
+}
+
+process_pending_hold_signal() {
+    local signal="$hold_pending_signal"
+
+    hold_pending_signal=""
+    [[ -n "$signal" ]] || return 0
+    handle_hold_signal "$signal"
 }
 
 stop_owned_hold() {
@@ -509,8 +539,8 @@ main() {
     mkdir -m 700 -- "$report_dir"
 
     trap cleanup EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    trap 'handle_hold_signal INT' INT
+    trap 'handle_hold_signal TERM' TERM
 
     run_acceptance
 }

@@ -365,6 +365,101 @@ class ShutdownAuthorizationTests(unittest.TestCase):
 
 
 class RecoveryHoldOwnershipTests(unittest.TestCase):
+    def run_cancellation_stage(self, stage, signal_name):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bindir = root / "bin"
+            bindir.mkdir()
+            fake_setsid = bindir / "setsid"
+            fake_setsid.write_text("""#!/usr/bin/env bash
+echo "$$" >"$SETSID_PID_FILE"
+: >"$SETSID_READY_FILE"
+exec sleep 60
+""")
+            fake_setsid.chmod(0o755)
+            profile = root / "profile.env"
+            profile.write_text("")
+            env = os.environ.copy()
+            env["PATH"] = f"{bindir}:{env['PATH']}"
+            env["SETSID_PID_FILE"] = str(root / "setsid.pid")
+            env["SETSID_READY_FILE"] = str(root / "setsid.ready")
+            env["SIGNAL_STAGE"] = stage
+            env["SIGNAL_NAME"] = signal_name
+            result = subprocess.run(
+                [
+                    "bash", "-c", r"""
+source "$1"
+ROOT="$(dirname "$1")"
+profile="$2"
+report_dir="$3/reports"
+mkdir "$report_dir"
+service_owned=1
+service_control() { printf 'service-stop\n' >>"$report_dir/events"; }
+guest_service_stopped() { return 0; }
+trap cleanup EXIT
+trap 'handle_hold_signal INT' INT
+trap 'handle_hold_signal TERM' TERM
+
+inject_cancel() {
+    local command="$BASH_COMMAND"
+    local inject=0
+    case "$SIGNAL_STAGE:$command" in
+        pid:'hold_pid=$!'|pgid:'hold_pgid=$hold_pid'|registered:process_pending_hold_signal)
+            inject=1
+            ;;
+    esac
+    ((inject == 1)) || return 0
+    trap - DEBUG
+    if [[ "$SIGNAL_STAGE" == registered ]]; then
+        for _ in {1..100}; do
+            [[ -e "$SETSID_READY_FILE" ]] && break
+            sleep .01
+        done
+        [[ -e "$SETSID_READY_FILE" ]]
+    fi
+    kill -s "$SIGNAL_NAME" "$BASHPID"
+}
+
+if [[ "$SIGNAL_STAGE" == before-launch ]]; then
+    kill -s "$SIGNAL_NAME" "$BASHPID"
+else
+    set -T
+    trap inject_cancel DEBUG
+fi
+start_recovery_hold "$report_dir/ready"
+printf 'acceptance-success\n' >"$report_dir/success"
+""",
+                    "hold-cancellation-stage-test", str(ORCHESTRATOR), str(profile), directory,
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            expected_status = 130 if signal_name == "INT" else 143
+            self.assertEqual(result.returncode, expected_status, result.stderr)
+            events_path = root / "reports/events"
+            self.assertIn("service-stop", events_path.read_text())
+            self.assertFalse((root / "reports/success").exists())
+            child_path = root / "setsid.pid"
+            if child_path.exists():
+                child_pid = int(child_path.read_text())
+                if Path(f"/proc/{child_pid}/stat").exists():
+                    state = Path(f"/proc/{child_pid}/stat").read_text().split()[2]
+                    self.assertEqual(state, "Z", "owned launch child survived cleanup")
+
+    def test_cancellation_before_background_launch_runs_cleanup_without_launch(self):
+        self.run_cancellation_stage("before-launch", "TERM")
+
+    def test_cancellation_between_launch_and_pid_registration_is_deferred(self):
+        self.run_cancellation_stage("pid", "INT")
+
+    def test_cancellation_between_pid_and_process_group_registration_is_deferred(self):
+        self.run_cancellation_stage("pgid", "TERM")
+
+    def test_cancellation_after_registration_before_group_creation_is_processed(self):
+        self.run_cancellation_stage("registered", "INT")
+
     def test_cleanup_terminates_child_before_process_group_is_established(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -565,7 +660,8 @@ service_control() { printf 'service-stop\n' >>"$report_dir/events"; }
 guest_service_stopped() { return 0; }
 mkdir "$report_dir"
 trap cleanup EXIT
-trap 'exit 130' INT
+trap 'handle_hold_signal INT' INT
+trap 'handle_hold_signal TERM' TERM
 start_recovery_hold "$report_dir/ready"
 for _ in {1..100}; do
     [[ -e "$report_dir/ready" && -e "$TEE_PID_FILE" ]] && break
