@@ -1389,8 +1389,8 @@ try {
     }
 
     Test-Case "Host exit while waiting for operator receipt is rejected" {
-        $process = Start-Process -FilePath $env:ComSpec `
-            -ArgumentList @("/c", "exit 0") -PassThru -Wait
+        $process = Start-Process -FilePath (Get-Process -Id $PID).Path `
+            -ArgumentList @("-NoProfile", "-Command", "exit 0") -PassThru -Wait
         Assert-Throws {
             Read-BoundedOperatorReceipt `
                 -Kind ready `
