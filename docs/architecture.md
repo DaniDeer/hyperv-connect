@@ -981,6 +981,20 @@ Dependency adapters preserve bounded diagnostic categories
 and severity information rather than forwarding arbitrary
 dependency messages or structured fields.
 
+For the pinned gvisor-tap-vsock v0.9.1 Logrus adapter,
+only the exact `Switch.Accept` packet-read wrappers ending
+in `EOF` or Go's `use of closed network connection` text
+are labeled `transport_eof` or `transport_closed`.
+The adapter inspects the upstream message in memory, emits
+only the fixed category, and never forwards or retains the
+message or endpoint. All other errors remain unclassified.
+Native evidence accepts a classified diagnostic only
+when it is within one second of a matching interrupted
+transport end for the active runtime (including concurrent
+log ordering); unknown, suppressed, or unrelated errors
+remain failures. This is a narrow acceptance compatibility
+rule, not a general claim that dependency errors are safe.
+
 Rate limiting applies independently to the controlled
 dependency diagnostic reporters. Suppression accounting
 is included in subsequently admitted diagnostic events.

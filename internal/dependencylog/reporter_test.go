@@ -16,6 +16,7 @@ type diagnosticRecord struct {
 	Level      string `json:"level"`
 	Dependency string `json:"dependency"`
 	Suppressed uint64 `json:"suppressed_total"`
+	Category   string `json:"diagnostic.category"`
 }
 
 func decodeDiagnosticRecords(

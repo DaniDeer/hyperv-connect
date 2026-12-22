@@ -1226,10 +1226,27 @@ try {
         foreach ($line in @(New-HostLifecycleFixture)) {
             $event = ConvertFrom-Json -InputObject $line
 
+            if (
+                $Variant -ceq "shutdown_without_request" -and
+                $event.msg -ceq "host.shutdown.requested"
+            ) {
+                continue
+            }
+
             $fields = @{
                 level = "ERROR"
                 dependency = "gvisor-tap-vsock"
                 suppressed_total = 0
+            }
+
+            if ($event.msg -ceq "runtime.transport.ended") {
+                $fields["diagnostic.category"] = if (
+                    $event.reason -ceq "peer_eof"
+                ) {
+                    "transport_eof"
+                } else {
+                    "transport_closed"
+                }
             }
 
             if (
@@ -1243,6 +1260,24 @@ try {
             }
 
             if ($event.msg -cne "runtime.transport.ended") {
+                if (
+                    $Variant -ceq "cross_runtime" -and
+                    $event.msg -ceq "runtime.transport.established" -and
+                    $event.'runtime.id' -eq 2
+                ) {
+                    $line
+                    $fields["diagnostic.category"] = "transport_eof"
+                    New-EventJSON `
+                        -Message "dependency.diagnostic" `
+                        -Fields $fields
+                    continue
+                }
+
+                $line
+                continue
+            }
+
+            if ($Variant -ceq "cross_runtime") {
                 $line
                 continue
             }
@@ -1262,7 +1297,7 @@ try {
                     }
 
                     "negative_elapsed" {
-                        $fields.time = "2026-01-01T00:00:01Z"
+                        $fields.time = "2026-01-01T00:00:02Z"
                     }
 
                     "window_boundary" {
@@ -1303,6 +1338,10 @@ try {
                     continue
                 }
 
+                if ($Variant -ceq "unclassified_dependency") {
+                    $fields["diagnostic.category"] = "unrecognized"
+                }
+
                 if ($Variant -ceq "after_end") {
                     $line
 
@@ -1313,10 +1352,14 @@ try {
                     continue
                 }
 
-                if ($Variant -ceq "duplicate") {
+                if ($Variant -ceq "repeated_interleaved") {
                     New-EventJSON `
                         -Message "dependency.diagnostic" `
                         -Fields $fields
+
+                    New-EventJSON `
+                        -Message "runtime.metrics.updated" `
+                        -Fields @{ "runtime.id" = $event.'runtime.id'; "vm.id" = $vmReference }
                 }
             }
 
@@ -1330,7 +1373,12 @@ try {
             ) {
                 New-EventJSON `
                     -Message "dependency.diagnostic" `
-                    -Fields @{ dependency = "gvisor-tap-vsock" }
+                    -Fields @{
+                        level = "ERROR"
+                        dependency = "gvisor-tap-vsock"
+                        suppressed_total = 0
+                        "diagnostic.category" = "unrecognized"
+                    }
             }
 
             $event | ConvertTo-Json -Compress -Depth 30
@@ -1366,17 +1414,17 @@ try {
     $variants = @(
         "unknown_dependency",
         "suppressed",
+        "unclassified_dependency",
         "outside_window",
         "negative_elapsed",
         "missing_reason",
         "unexpected_transport_error",
         "shutdown_without_request",
         "wrong_runtime",
+        "cross_runtime",
         "runtime_scoped_diagnostic",
         "completed_transport",
         "early",
-        "after_end",
-        "duplicate",
         "nonadjacent"
     )
 
@@ -1389,6 +1437,26 @@ try {
             -Records @(Read-HostEvidence -Path $invalidPath) `
             -ExpectedFailure "unexpected_lifecycle_failure"
     }
+
+    $repeatedPath = Write-EvidenceFixture `
+        -Lines @(New-TransportDiagnosticFixture -Variant "repeated_interleaved")
+
+    Assert-HostLifecycleEvidence `
+        -Records @(Read-HostEvidence -Path $repeatedPath) `
+        -RequireRecovery
+
+    Write-Host "[PASS] Repeated transport diagnostics with concurrent event interleaving"
+    $script:Passed++
+
+    $afterEndPath = Write-EvidenceFixture `
+        -Lines @(New-TransportDiagnosticFixture -Variant "after_end")
+
+    Assert-HostLifecycleEvidence `
+        -Records @(Read-HostEvidence -Path $afterEndPath) `
+        -RequireRecovery
+
+    Write-Host "[PASS] Transport diagnostic interleaved after matching end event"
+    $script:Passed++
 
     $diagnosticPath = Write-EvidenceFixture `
         -Lines @(New-TransportDiagnosticFixture)

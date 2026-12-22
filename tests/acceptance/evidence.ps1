@@ -191,7 +191,6 @@ function Test-CorrelatedTransportDiagnostic {
     param(
         [object[]]$Records,
         [int]$Index,
-        $ActiveRuntimeID,
         [bool]$ShutdownRequested
     )
 
@@ -205,50 +204,112 @@ function Test-CorrelatedTransportDiagnostic {
         $null -ne $record.'vm.id' -or
         -not (Test-EvidenceInteger $record.suppressed_total) -or
         $record.suppressed_total -ne 0 -or
-        $null -eq $ActiveRuntimeID -or
-        ($Index + 1) -ge $Records.Count
+        $record.'diagnostic.category' -cnotin @(
+            "transport_eof",
+            "transport_closed"
+        )
     ) {
         return $false
     }
 
-    $next = $Records[$Index + 1]
-
-    if (
-        $next.msg -cne "runtime.transport.ended" -or
-        $next.level -cne "INFO" -or
-        $next.outcome -cne "interrupted" -or
-        $next.'runtime.id' -ne $ActiveRuntimeID -or
-        $next.'service.instance.id' -cne $record.'service.instance.id'
-    ) {
-        return $false
-    }
-
-    if ($next.reason -cne "peer_eof") {
-        if (
-            -not $ShutdownRequested -or
-            $next.reason -cnotin @(
-                "shutdown_closed",
-                "shutdown_cancelled"
-            )
-        ) {
-            return $false
-        }
-    }
-
-    if ($null -eq $record.time -or $null -eq $next.time) {
+    if ($null -eq $record.time) {
         return $false
     }
 
     try {
-        $elapsed = (
-            ([DateTimeOffset]$next.time) -
-            ([DateTimeOffset]$record.time)
-        ).TotalMilliseconds
+        $diagnosticTime = [DateTimeOffset]$record.time
     } catch {
         return $false
     }
 
-    return ($elapsed -ge 0 -and $elapsed -le 1000)
+    # A dependency diagnostic has no runtime.id of its own. Bind it to the
+    # latest established runtime for this service instance at the diagnostic's
+    # position in the event stream, so an older end event cannot match after a
+    # replacement runtime has started.
+    $diagnosticRuntimeID = $null
+    for ($priorIndex = $Index; $priorIndex -ge 0; $priorIndex--) {
+        $prior = $Records[$priorIndex]
+
+        if (
+            $prior.msg -ceq "runtime.transport.established" -and
+            $prior.'service.instance.id' -ceq $record.'service.instance.id'
+        ) {
+            if (-not (Test-EvidenceInteger $prior.'runtime.id')) {
+                return $false
+            }
+
+            $diagnosticRuntimeID = $prior.'runtime.id'
+            break
+        }
+    }
+
+    if ($null -eq $diagnosticRuntimeID) {
+        return $false
+    }
+
+    $matches = 0
+
+    for ($candidateIndex = 0; $candidateIndex -lt $Records.Count; $candidateIndex++) {
+        $candidate = $Records[$candidateIndex]
+
+        if (
+            $candidate.msg -cne "runtime.transport.ended" -or
+            $candidate.level -cne "INFO" -or
+            $candidate.outcome -cne "interrupted" -or
+            -not (Test-EvidenceInteger $candidate.'runtime.id') -or
+            $candidate.'service.instance.id' -cne $record.'service.instance.id'
+        ) {
+            continue
+        }
+
+        $establishedRuntimeID = $null
+        for ($priorIndex = $candidateIndex; $priorIndex -ge 0; $priorIndex--) {
+            if (
+                $Records[$priorIndex].msg -ceq "runtime.transport.established" -and
+                $Records[$priorIndex].'service.instance.id' -ceq $record.'service.instance.id'
+            ) {
+                if (-not (Test-EvidenceInteger $Records[$priorIndex].'runtime.id')) {
+                    break
+                }
+
+                $establishedRuntimeID = $Records[$priorIndex].'runtime.id'
+                break
+            }
+        }
+
+        if ($establishedRuntimeID -ne $candidate.'runtime.id') {
+            continue
+        }
+
+        if ($candidate.'runtime.id' -ne $diagnosticRuntimeID) {
+            continue
+        }
+
+        if ($record.'diagnostic.category' -ceq "transport_eof") {
+            if ($candidate.reason -cne "peer_eof") {
+                continue
+            }
+        } elseif (
+            -not $ShutdownRequested -or
+            $candidate.reason -cnotin @("shutdown_closed", "shutdown_cancelled")
+        ) {
+            continue
+        }
+
+        try {
+            $elapsed = [Math]::Abs((
+                ([DateTimeOffset]$candidate.time) - $diagnosticTime
+            ).TotalMilliseconds)
+        } catch {
+            continue
+        }
+
+        if ($elapsed -le 1000) {
+            $matches++
+        }
+    }
+
+    return ($matches -eq 1)
 }
 
 function Assert-NoLifecycleFailures {
@@ -267,7 +328,6 @@ function Assert-NoLifecycleFailures {
         "logging.diagnostics"
     )
 
-    $activeRuntimeID = $null
     $shutdownRequested = $false
 
     for ($i = 0; $i -lt $Records.Count; $i++) {
@@ -277,24 +337,8 @@ function Assert-NoLifecycleFailures {
             throw "unexpected_lifecycle_failure"
         }
 
-        if ($record.level -ceq "ERROR") {
-            $correlated = Test-CorrelatedTransportDiagnostic `
-                -Records $Records `
-                -Index $i `
-                -ActiveRuntimeID $activeRuntimeID `
-                -ShutdownRequested $shutdownRequested
-
-            if (-not $correlated) {
-                throw "unexpected_lifecycle_failure"
-            }
-        }
-
         if ($record.msg -ceq "host.shutdown.requested") {
             $shutdownRequested = $true
-        }
-
-        if ($record.msg -ceq "runtime.transport.established") {
-            $activeRuntimeID = $record.'runtime.id'
         }
 
         if ($record.msg -ceq "runtime.transport.ended") {
@@ -323,7 +367,21 @@ function Assert-NoLifecycleFailures {
                 }
             }
 
-            $activeRuntimeID = $null
+        }
+
+        if ($record.level -ceq "ERROR") {
+            $correlated = Test-CorrelatedTransportDiagnostic `
+                -Records $Records `
+                -Index $i `
+                -ShutdownRequested $shutdownRequested
+
+            if (-not $correlated) {
+                throw (
+                    "unexpected_lifecycle_failure: " +
+                    "uncorrelated_error_${i}_" +
+                    "$($record.msg)_$($record.'diagnostic.category')"
+                )
+            }
         }
 
         $hasRuntime = $null -ne (

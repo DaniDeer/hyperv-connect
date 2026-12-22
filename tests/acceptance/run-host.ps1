@@ -7,11 +7,14 @@ param(
 
     [string]$HostLog = "host-acceptance.log",
 
-    [string]$HostFileLog = "host-managed.jsonl"
+    [string]$HostFileLog = "host-managed.jsonl",
+
+    [switch]$RequireCapacity
 )
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+$script:TCPAdmissionMaxAttempts = 8
 
 function Assert-LocalFilename {
     param([string]$Name)
@@ -91,6 +94,7 @@ function Get-RequiredAcceptanceArtifacts {
         "run-guest-test.py"
         "guest-profile.example.env"
         "host-telemetry.example.yaml"
+        "capacity-resources.example.yaml"
         "README.md"
         "build-info.txt"
     )
@@ -334,7 +338,10 @@ function Wait-AcceptanceCondition {
 }
 
 function Test-InitialFlowReadiness {
-    param([object[]]$Records)
+    param(
+        [object[]]$Records,
+        [switch]$RequireCapacity
+    )
 
     $runtime = @(
         $Records | Where-Object {
@@ -370,8 +377,51 @@ function Test-InitialFlowReadiness {
             }
         )
 
-        if ($rejected.Count -eq 0) {
+        if ($rejected.Count -ne 1) {
             return $false
+        }
+    }
+
+    $tcpSuccessIndexes = @()
+    $tcpCapacityIndexes = @()
+
+    for ($index = 0; $index -lt $runtime.Count; $index++) {
+        $record = $runtime[$index]
+
+        if (
+            $record.msg -ceq "flow.closed" -and
+            $record.protocol -ceq "tcp" -and
+            $record.outcome -ceq "success"
+        ) {
+            $tcpSuccessIndexes += $index
+        } elseif (
+            $record.msg -ceq "flow.rejected" -and
+            $record.protocol -ceq "tcp" -and
+            $record.reason -ceq "capacity"
+        ) {
+            $tcpCapacityIndexes += $index
+        }
+    }
+
+    if ($RequireCapacity -and $tcp.Count -ne 2) {
+        return $false
+    }
+
+    if ($tcpCapacityIndexes.Count -gt 0) {
+        if (
+            -not $RequireCapacity -or
+            $tcpSuccessIndexes.Count -lt 2 -or
+            $tcpCapacityIndexes.Count -ge $script:TCPAdmissionMaxAttempts
+        ) {
+            return $false
+        }
+
+        foreach ($index in $tcpCapacityIndexes) {
+            if (
+                $index -ge $tcpSuccessIndexes[1]
+            ) {
+                return $false
+            }
         }
     }
 
@@ -403,8 +453,150 @@ function Get-RecoveredRuntimeRecords {
     }
 }
 
+function Get-CapacitySaturationSnapshot {
+    param(
+        [object[]]$runtime,
+        [object]$Baseline,
+        [DateTimeOffset]$primaryTCPClosedTime,
+        [switch]$RequireFreshSnapshot
+    )
+
+    $qualifying = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "metrics.snapshot" -and
+            $_.trigger -ceq "periodic" -and
+            [DateTimeOffset]$_.time -gt $Baseline.Time -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "active") -eq 1 -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "udp" -Name "active") -eq 1 -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "requests") -eq ($Baseline.TCPRequests + 2) -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "udp" -Name "requests") -eq ($Baseline.UDPRequests + 2) -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "rejections" -Reason "capacity") -eq ($Baseline.TCPRejected + 1) -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "udp" -Name "rejections" -Reason "capacity") -eq ($Baseline.UDPRejected + 1) -and
+            ([DateTimeOffset]$_.time -lt $primaryTCPClosedTime) -and
+            (
+                -not $RequireFreshSnapshot -or
+                (([DateTimeOffset]::UtcNow - [DateTimeOffset]$_.time).TotalSeconds -ge 0 -and
+                    ([DateTimeOffset]::UtcNow - [DateTimeOffset]$_.time).TotalSeconds -le 15)
+            )
+        }
+    )
+
+
+    if ($qualifying.Count -gt 0) {
+        return $qualifying[-1]
+    }
+}
+
+function Get-CapacityTCPReleaseSnapshot {
+    param(
+        [object[]]$Records,
+        [object]$Baseline
+    )
+
+    $runtime = @(
+        $Records | Where-Object {
+            $_.PSObject.Properties["runtime.id"] -and
+            $_.'runtime.id' -eq $Baseline.RuntimeID
+        }
+    )
+    $successIndexes = @()
+    $successTimes = @()
+    $capacityIndexes = @()
+
+    for ($index = 0; $index -lt $runtime.Count; $index++) {
+        $record = $runtime[$index]
+        if ($record.msg -notin @("flow.closed", "flow.rejected", "metrics.snapshot")) {
+            continue
+        }
+
+        if (-not $record.PSObject.Properties["time"]) {
+            return
+        }
+
+        if ([DateTimeOffset]$record.time -le $Baseline.Time) {
+            continue
+        }
+
+        if (
+            $record.msg -ceq "flow.closed" -and
+            $record.protocol -ceq "tcp" -and
+            $record.outcome -ceq "success"
+        ) {
+            $successIndexes += $index
+            $successTimes += [DateTimeOffset]$record.time
+        } elseif (
+            $record.msg -ceq "flow.rejected" -and
+            $record.protocol -ceq "tcp" -and
+            $record.reason -ceq "capacity"
+        ) {
+            $capacityIndexes += $index
+        }
+    }
+
+    if ($successIndexes.Count -ne 2) {
+        return
+    }
+
+    $saturationSnapshot = Get-CapacitySaturationSnapshot `
+        -Runtime $runtime `
+        -Baseline $Baseline `
+        -PrimaryTCPClosedTime $successTimes[0]
+
+    if ($null -eq $saturationSnapshot) {
+        return
+    }
+
+    $saturationIndex = [Array]::IndexOf($runtime, $saturationSnapshot)
+    if ($saturationIndex -lt 0) {
+        return
+    }
+
+    $saturationRejections = @(
+        $capacityIndexes | Where-Object { $_ -lt $saturationIndex }
+    )
+    $readmissionRetries = @(
+        $capacityIndexes | Where-Object { $_ -gt $saturationIndex }
+    )
+
+    if (
+        $saturationRejections.Count -ne 1 -or
+        $readmissionRetries.Count -ge $script:TCPAdmissionMaxAttempts -or
+        @($readmissionRetries | Where-Object {
+            $_ -ge $successIndexes[1]
+        }).Count -gt 0
+    ) {
+        return
+    }
+    $expectedRequests = $Baseline.TCPRequests + 3 + $readmissionRetries.Count
+    $expectedRejections = $Baseline.TCPRejected + 1 + $readmissionRetries.Count
+    $snapshots = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "metrics.snapshot" -and
+            $_.trigger -ceq "periodic" -and
+            [DateTimeOffset]$_.time -gt $successTimes[1] -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "active") -eq 0 -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "requests") -eq $expectedRequests -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "rejections" -Reason "capacity") -eq $expectedRejections
+        }
+    )
+
+    if ($snapshots.Count -eq 0) {
+        return
+    }
+
+    $snapshot = $snapshots[-1]
+    return [PSCustomObject]@{
+        Time = [DateTimeOffset]$snapshot.time
+        Record = $snapshot
+    }
+}
+
 function Test-RecoveredFlowReadiness {
-    param([object[]]$Records)
+    param(
+        [object[]]$Records,
+        [switch]$RequireCapacity,
+        [object]$CapacityBaseline
+    )
 
     $runtime = @(
         Get-RecoveredRuntimeRecords -Records $Records
@@ -428,7 +620,473 @@ function Test-RecoveredFlowReadiness {
         }
     )
 
-    return ($tcp.Count -ge 2 -and $udp.Count -ge 1)
+    if ($tcp.Count -lt 2 -or $udp.Count -lt 1) {
+        return $false
+    }
+
+    if (-not $RequireCapacity) {
+        $capacityRejections = @(
+            $runtime | Where-Object {
+                $_.msg -ceq "flow.rejected" -and
+                $_.protocol -ceq "tcp" -and
+                $_.reason -ceq "capacity"
+            }
+        )
+
+        return ($capacityRejections.Count -eq 0)
+    }
+
+    $connections = @(
+        $Records | Where-Object {
+            $_.msg -ceq "vm.connected"
+        }
+    )
+
+    if ($connections.Count -ne 2) {
+        throw "Unexpected runtime connection count."
+    }
+
+    if ($tcp.Count -ne 2) {
+        return $false
+    }
+
+    $tcpCapacityIndexes = @()
+    $tcpSuccessIndexes = @()
+    $tcpPolicyRejections = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "flow.rejected" -and
+            $_.protocol -ceq "tcp" -and
+            $_.reason -ceq "policy"
+        }
+    )
+
+    for ($index = 0; $index -lt $runtime.Count; $index++) {
+        $record = $runtime[$index]
+
+        if (
+            $record.msg -ceq "flow.closed" -and
+            $record.protocol -ceq "tcp" -and
+            $record.outcome -ceq "success"
+        ) {
+            $tcpSuccessIndexes += $index
+        } elseif (
+            $record.msg -ceq "flow.rejected" -and
+            $record.protocol -ceq "tcp" -and
+            $record.reason -ceq "capacity"
+        ) {
+            $tcpCapacityIndexes += $index
+        }
+    }
+
+    if (
+        $tcpPolicyRejections.Count -ne 0 -or
+        $tcpCapacityIndexes.Count -ge $script:TCPAdmissionMaxAttempts
+    ) {
+        return $false
+    }
+
+    foreach ($index in $tcpCapacityIndexes) {
+        if (
+            $index -ge $tcpSuccessIndexes[1]
+        ) {
+            return $false
+        }
+    }
+
+    $previousRuntimeID = $connections[0].'runtime.id'
+    $previousRuntime = @(
+        $Records | Where-Object {
+            $_.PSObject.Properties["runtime.id"] -and
+            $_.'runtime.id' -eq $previousRuntimeID
+        }
+    )
+
+    $capacityRelease = $null
+    if ($null -ne $CapacityBaseline) {
+        $capacityRelease = Get-CapacityTCPReleaseSnapshot `
+            -Records $Records -Baseline $CapacityBaseline
+        if ($null -eq $capacityRelease) {
+            return $false
+        }
+    }
+
+    $previousActive = @(
+        $previousRuntime | Where-Object {
+            $_.msg -ceq "metrics.snapshot" -and
+            $_.trigger -ceq "periodic" -and
+            (
+                $null -eq $capacityRelease -or
+                [DateTimeOffset]$_.time -gt $capacityRelease.Time
+            ) -and
+            (Get-ShutdownFlowCounter -Snapshot $_ -Protocol "tcp" -Name "active") -eq 1 -and
+            (Get-ShutdownFlowCounter -Snapshot $_ -Protocol "udp" -Name "active") -eq 1
+        }
+    )
+
+    $cancelledTCP = @(
+        $previousRuntime | Where-Object {
+            $_.msg -ceq "flow.closed" -and
+            $_.protocol -ceq "tcp" -and
+            $_.outcome -ceq "cancelled"
+        }
+    )
+
+    $cancelledUDP = @(
+        $previousRuntime | Where-Object {
+            $_.msg -ceq "flow.closed" -and
+            $_.protocol -ceq "udp" -and
+            $_.outcome -ceq "cancelled"
+        }
+    )
+
+    if ($previousActive.Count -lt 1 -or $cancelledTCP.Count -lt 1 -or $cancelledUDP.Count -lt 1) {
+        return $false
+    }
+
+    $firstCancellation = @($cancelledTCP + $cancelledUDP) |
+        Sort-Object { [DateTimeOffset]$_.time } |
+        Select-Object -First 1
+    $activeBeforeCancellation = @(
+        $previousActive | Where-Object {
+            [DateTimeOffset]$_.time -le [DateTimeOffset]$firstCancellation.time -and
+            ([DateTimeOffset]$firstCancellation.time - [DateTimeOffset]$_.time).TotalSeconds -le 15
+        }
+    )
+
+    return ($activeBeforeCancellation.Count -ge 1)
+}
+
+function Get-ShutdownFlowCounter {
+    param(
+        [object]$Snapshot,
+        [string]$Protocol,
+        [string]$Name
+    )
+
+    $points = @(
+        $Snapshot.snapshot.metrics | Where-Object {
+            $_.name -ceq "hyperv_connect.flow.$Name" -and
+            $_.attributes.protocol -ceq $Protocol
+        }
+    )
+
+    if ($points.Count -ne 1) {
+        throw "Missing or ambiguous $Protocol metric: $Name"
+    }
+
+    $value = $points[0].value
+    if (
+        ($value -isnot [int] -and $value -isnot [long]) -or
+        $value -lt 0
+    ) {
+        throw "Invalid $Protocol metric: $Name"
+    }
+
+    return [long]$value
+}
+
+function Get-CapacityMetric {
+    param(
+        [object]$Snapshot,
+        [string]$Protocol,
+        [string]$Name,
+        [string]$Reason
+    )
+
+    $points = @(
+        $Snapshot.snapshot.metrics | Where-Object {
+            $_.name -ceq "hyperv_connect.flow.$Name" -and
+            $_.attributes.protocol -ceq $Protocol -and
+            (-not $Reason -or $_.attributes.reason -ceq $Reason)
+        }
+    )
+
+    if ($points.Count -eq 0) {
+        return [long]0
+    }
+
+    if ($points.Count -ne 1) {
+        throw "Missing or ambiguous $Protocol capacity metric: $Name/$Reason"
+    }
+
+    $value = $points[0].value
+    if (
+        ($value -isnot [int] -and $value -isnot [long]) -or
+        $value -lt 0
+    ) {
+        throw "Invalid $Protocol capacity metric: $Name/$Reason"
+    }
+
+    return [long]$value
+}
+
+function Get-CapacitySnapshot {
+    param(
+        [object[]]$Records,
+        [string]$RuntimeID
+    )
+
+    $snapshots = @(
+        $Records | Where-Object {
+            $_.PSObject.Properties["runtime.id"] -and
+            $_.'runtime.id' -eq $RuntimeID -and
+            $_.msg -ceq "metrics.snapshot" -and
+            $_.trigger -ceq "periodic"
+        }
+    )
+
+    if ($snapshots.Count -eq 0) {
+        return
+    }
+
+    $snapshot = $snapshots[-1]
+    return [PSCustomObject]@{
+        RuntimeID = $RuntimeID
+        Time = [DateTimeOffset]$snapshot.time
+        TCPActive = Get-CapacityMetric -Snapshot $snapshot -Protocol "tcp" -Name "active"
+        UDPActive = Get-CapacityMetric -Snapshot $snapshot -Protocol "udp" -Name "active"
+        TCPRequests = Get-CapacityMetric -Snapshot $snapshot -Protocol "tcp" -Name "requests"
+        UDPRequests = Get-CapacityMetric -Snapshot $snapshot -Protocol "udp" -Name "requests"
+        TCPRejected = Get-CapacityMetric -Snapshot $snapshot -Protocol "tcp" -Name "rejections" -Reason "capacity"
+        UDPRejected = Get-CapacityMetric -Snapshot $snapshot -Protocol "udp" -Name "rejections" -Reason "capacity"
+        Record = $snapshot
+    }
+}
+
+function Get-InitialCapacityBaseline {
+    param([object[]]$Records)
+
+    $connections = @(
+        $Records | Where-Object { $_.msg -ceq "vm.connected" }
+    )
+
+    if ($connections.Count -ne 1) {
+        return
+    }
+
+    $runtimeID = $connections[0].'runtime.id'
+    $idle = @(
+        $Records | Where-Object {
+            $_.PSObject.Properties["runtime.id"] -and
+            $_.'runtime.id' -eq $runtimeID -and
+            $_.msg -ceq "flow.closed" -and
+            $_.protocol -ceq "udp" -and
+            $_.outcome -ceq "idle_timeout"
+        }
+    ) | Select-Object -Last 1
+
+    if ($null -eq $idle) {
+        return
+    }
+
+    $snapshot = Get-CapacitySnapshot -Records $Records -RuntimeID $runtimeID
+    if (
+        -not (Test-FreshShutdownSnapshot -Snapshot $snapshot) -or
+        $snapshot.Time -le [DateTimeOffset]$idle.time -or
+        $snapshot.TCPActive -ne 0 -or
+        $snapshot.UDPActive -ne 1
+    ) {
+        return
+    }
+
+    return $snapshot
+}
+
+function Assert-CapacityEvidence {
+    param(
+        [object[]]$Records,
+        [object]$Baseline,
+        [switch]$RequireFreshSnapshot,
+        [switch]$RequireReadmission
+    )
+
+    $runtime = @(
+        $Records | Where-Object {
+            $_.PSObject.Properties["runtime.id"] -and
+            $_.'runtime.id' -eq $Baseline.RuntimeID
+        }
+    )
+    $events = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "flow.rejected" -and
+            $_.reason -ceq "capacity" -and
+            [DateTimeOffset]$_.time -gt $Baseline.Time
+        }
+    )
+
+    $udpCapacityEvents = @(
+        $events | Where-Object { $_.protocol -ceq "udp" }
+    )
+    if ($udpCapacityEvents.Count -ne 1) {
+        throw "Missing or ambiguous udp capacity rejection evidence."
+    }
+
+    $tcpCapacityIndexes = @()
+    $tcpSuccessIndexes = @()
+    $tcpSuccessTimes = @()
+    $tcpPolicyRejections = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "flow.rejected" -and
+            $_.protocol -ceq "tcp" -and
+            $_.reason -ceq "policy" -and
+            [DateTimeOffset]$_.time -gt $Baseline.Time
+        }
+    )
+
+    for ($index = 0; $index -lt $runtime.Count; $index++) {
+        $record = $runtime[$index]
+        if ([DateTimeOffset]$record.time -le $Baseline.Time) {
+            continue
+        }
+
+        if (
+            $record.msg -ceq "flow.closed" -and
+            $record.protocol -ceq "tcp" -and
+            $record.outcome -ceq "success"
+        ) {
+            $tcpSuccessIndexes += $index
+            $tcpSuccessTimes += [DateTimeOffset]$record.time
+        } elseif (
+            $record.msg -ceq "flow.rejected" -and
+            $record.protocol -ceq "tcp" -and
+            $record.reason -ceq "capacity"
+        ) {
+            $tcpCapacityIndexes += $index
+        }
+    }
+
+    if ($tcpPolicyRejections.Count -ne 0) {
+        throw "Unexpected TCP policy rejection during capacity qualification."
+    }
+
+    if ($tcpCapacityIndexes.Count -eq 0) {
+        throw "Missing or ambiguous tcp capacity rejection evidence."
+    }
+
+    $primaryTCPClosedTime = if ($tcpSuccessTimes.Count -gt 0) {
+        $tcpSuccessTimes[0]
+    } else {
+        [DateTimeOffset]::MaxValue
+    }
+
+    $saturationSnapshot = Get-CapacitySaturationSnapshot `
+        -Runtime $runtime `
+        -Baseline $Baseline `
+        -PrimaryTCPClosedTime $primaryTCPClosedTime `
+        -RequireFreshSnapshot:$RequireFreshSnapshot
+
+    if ($null -eq $saturationSnapshot) {
+        throw "No same-runtime metric snapshot confirms both protocols active after capacity rejection."
+    }
+
+    $saturationIndex = [Array]::IndexOf($runtime, $saturationSnapshot)
+
+    if ($saturationIndex -lt 0) {
+        throw "Missing or ambiguous tcp capacity rejection evidence."
+    }
+
+    $saturationTCPRejections = @(
+        $tcpCapacityIndexes | Where-Object { $_ -lt $saturationIndex }
+    )
+    $readmissionTCPRejections = @(
+        $tcpCapacityIndexes | Where-Object { $_ -gt $saturationIndex }
+    )
+
+    if (
+        $saturationTCPRejections.Count -ne 1 -or
+        [DateTimeOffset]$runtime[$saturationTCPRejections[0]].time -gt
+            [DateTimeOffset]$saturationSnapshot.time
+    ) {
+        throw "Missing or ambiguous tcp capacity rejection evidence."
+    }
+
+    if (
+        [Array]::IndexOf($runtime, $udpCapacityEvents[0]) -ge $saturationIndex -or
+        [DateTimeOffset]$udpCapacityEvents[0].time -gt
+            [DateTimeOffset]$saturationSnapshot.time
+    ) {
+        throw "Missing or ambiguous udp capacity rejection evidence."
+    }
+
+    if ($readmissionTCPRejections.Count -ge $script:TCPAdmissionMaxAttempts) {
+        throw "Too many preliminary TCP readmission rejections."
+    }
+
+    if (
+        $tcpSuccessIndexes.Count -gt 1 -and
+        @($readmissionTCPRejections | Where-Object {
+            $_ -ge $tcpSuccessIndexes[1]
+        }).Count -gt 0
+    ) {
+        throw "TCP capacity rejection occurred after successful readmission."
+    }
+
+    if ($RequireReadmission) {
+        $tcpSuccess = @(
+            $runtime | Where-Object {
+                $_.msg -ceq "flow.closed" -and
+                $_.protocol -ceq "tcp" -and
+                $_.outcome -ceq "success" -and
+                [DateTimeOffset]$_.time -gt $Baseline.Time
+            }
+        )
+        $udpExpired = @(
+            $runtime | Where-Object {
+                $_.msg -ceq "flow.closed" -and
+                $_.protocol -ceq "udp" -and
+                $_.outcome -ceq "idle_timeout" -and
+                [DateTimeOffset]$_.time -gt $Baseline.Time
+            }
+        )
+        $udpReadmissionSnapshot = @(
+            $runtime | Where-Object {
+                $_.msg -ceq "metrics.snapshot" -and
+                $_.trigger -ceq "periodic" -and
+                [DateTimeOffset]$_.time -gt $Baseline.Time -and
+                (Get-CapacityMetric -Snapshot $_ -Protocol "udp" -Name "requests") -ge ($Baseline.UDPRequests + 3)
+            }
+        )
+
+        if (
+            $tcpSuccess.Count -ne 2 -or
+            $udpExpired.Count -lt 1 -or
+            $udpReadmissionSnapshot.Count -lt 1
+        ) {
+            throw "Missing TCP or UDP capacity readmission evidence."
+        }
+
+        if ($null -eq (Get-CapacityTCPReleaseSnapshot `
+            -Records $Records -Baseline $Baseline)) {
+            throw "Missing inactive TCP session-release snapshot after readmission."
+        }
+    }
+
+    Write-Host "[PASS] TCP and UDP capacity rejection and simultaneous active metrics"
+}
+
+function Test-CapacityEvidenceReadiness {
+    param(
+        [object[]]$Records,
+        [object]$Baseline
+    )
+
+    try {
+        Assert-CapacityEvidence `
+            -Records $Records `
+            -Baseline $Baseline `
+            -RequireFreshSnapshot
+        return $true
+    } catch {
+        if ($_.Exception.Message -like "No same-runtime metric snapshot*") {
+            return $false
+        }
+
+        if ($_.Exception.Message -like "Missing * capacity rejection evidence.") {
+            return $false
+        }
+
+        throw
+    }
 }
 
 function Get-ShutdownUDPCounter {
@@ -437,27 +1095,8 @@ function Get-ShutdownUDPCounter {
         [string]$Name
     )
 
-    $points = @(
-        $Snapshot.snapshot.metrics | Where-Object {
-            $_.name -ceq "hyperv_connect.flow.$Name" -and
-            $_.attributes.protocol -ceq "udp"
-        }
-    )
-
-    if ($points.Count -ne 1) {
-        throw "Missing or ambiguous UDP metric: $Name"
-    }
-
-    $value = $points[0].value
-
-    if (
-        ($value -isnot [int] -and $value -isnot [long]) -or
-        $value -lt 0
-    ) {
-        throw "Invalid UDP metric: $Name"
-    }
-
-    return [long]$value
+    return Get-ShutdownFlowCounter `
+        -Snapshot $Snapshot -Protocol "udp" -Name $Name
 }
 
 function Get-ShutdownUDPSnapshot {
@@ -490,6 +1129,10 @@ function Get-ShutdownUDPSnapshot {
             -Snapshot $latest -Name "active"
         Requests = Get-ShutdownUDPCounter `
             -Snapshot $latest -Name "requests"
+        TCPActive = Get-ShutdownFlowCounter `
+            -Snapshot $latest -Protocol "tcp" -Name "active"
+        TCPRequests = Get-ShutdownFlowCounter `
+            -Snapshot $latest -Protocol "tcp" -Name "requests"
     }
 }
 
@@ -528,89 +1171,119 @@ function Test-FreshShutdownSnapshot {
     return ($age -ge 0 -and $age -le 15)
 }
 
-function ConvertFrom-ShutdownReceipt {
-    param([string]$Line)
+function Test-ShutdownEvidenceInteger {
+    param($Value)
 
-    if ($Line -cnotmatch '^SHUTDOWN-READY 1 1 ([1-9][0-9]{0,3}) ([1-9][0-9]{0,3})$') {
-        throw "Invalid guest shutdown receipt."
+    return (
+        $Value -is [int] -or
+        $Value -is [long] -or
+        $Value -is [uint64]
+    )
+}
+
+function ConvertFrom-ShutdownReceipt {
+    param([string]$Line, [string]$Kind)
+
+    $pattern = if ($Kind -ceq "ready") {
+        '^SHUTDOWN-READY ([a-f0-9]{32}) ([1-9][0-9]*) ([1-9][0-9]*) ([1-9][0-9]*) ([1-9][0-9]*)$'
+    } else {
+        '^GUEST-ACCEPTED ([a-f0-9]{32}) ([1-9][0-9]*) ([1-9][0-9]*) ([1-9][0-9]*) ([1-9][0-9]*)$'
     }
 
-    $sent = [int]$Matches[1]
-    $received = [int]$Matches[2]
-
-    if ($sent -gt 4096 -or $received -gt 4096) {
-        throw "Invalid guest shutdown transfer size."
+    if ($Line -cnotmatch $pattern) {
+        throw "Invalid guest $Kind receipt."
     }
 
     return [PSCustomObject]@{
-        sent_datagrams = 1
-        received_datagrams = 1
-        sent_bytes = $sent
-        received_bytes = $received
+        Kind = $Kind
+        Token = $Matches[1]
+        SentDatagrams = [long]$Matches[2]
+        ReceivedDatagrams = [long]$Matches[3]
+        SentBytes = [long]$Matches[4]
+        ReceivedBytes = [long]$Matches[5]
     }
 }
 
-function Read-ShutdownReceipt {
+function Read-BoundedOperatorReceipt {
     param(
+        [string]$Kind,
+        [string]$ExpectedToken,
         [System.Diagnostics.Process]$Process,
-        [int]$TimeoutSeconds = 300
+        [int]$TimeoutSeconds = 300,
+        [scriptblock]$InputProvider
     )
 
-    if ([Console]::IsInputRedirected) {
-        throw "Shutdown receipt requires an interactive console."
-    }
-
-    Write-Host "Paste the complete SHUTDOWN-READY line from the guest:"
-
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $line = ""
+    $line = New-Object System.Text.StringBuilder
 
     while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         if ($null -ne $Process -and $Process.HasExited) {
-            throw "Observer exited before guest shutdown receipt."
+            throw "Host process exited while waiting for guest $Kind receipt."
         }
 
-        if (-not [Console]::KeyAvailable) {
-            Start-Sleep -Milliseconds 100
-            continue
-        }
-
-        $key = [Console]::ReadKey($true)
-
-        if ($key.Key -eq [ConsoleKey]::Enter) {
-            Write-Host ""
-            return (ConvertFrom-ShutdownReceipt -Line $line)
-        }
-
-        if ($key.Key -eq [ConsoleKey]::Backspace) {
-            if ($line.Length -gt 0) {
-                $line = $line.Substring(0, $line.Length - 1)
-                [Console]::Write("`b `b")
+        if ($null -ne $InputProvider) {
+            $provided = & $InputProvider
+            if ($null -ne $provided) {
+                $receipt = ConvertFrom-ShutdownReceipt -Line ([string]$provided) -Kind $Kind
+                if ($receipt.Token -cne $ExpectedToken) {
+                    throw "Guest $Kind receipt does not match the current host nonce."
+                }
+                return $receipt
             }
-
+            Start-Sleep -Milliseconds 10
             continue
         }
 
-        if (
-            [char]::IsControl($key.KeyChar) -or
-            $line.Length -ge 96
-        ) {
-            throw "Invalid shutdown receipt input."
+        if ([Console]::KeyAvailable) {
+            $key = [Console]::ReadKey($true)
+            if (
+                $key.Key -eq [System.ConsoleKey]::Z -and
+                ($key.Modifiers -band [System.ConsoleModifiers]::Control)
+            ) {
+                throw "Operator receipt input ended before a complete line."
+            }
+            if ($key.Key -eq [System.ConsoleKey]::Enter) {
+                Write-Host ""
+                $receipt = ConvertFrom-ShutdownReceipt -Line $line.ToString() -Kind $Kind
+                if ($receipt.Token -cne $ExpectedToken) {
+                    throw "Guest $Kind receipt does not match the current host nonce."
+                }
+                return $receipt
+            }
+            if ($key.Key -eq [System.ConsoleKey]::Backspace) {
+                if ($line.Length -gt 0) {
+                    $line.Length = $line.Length - 1
+                    Write-Host "`b `b" -NoNewline
+                }
+            } elseif (-not [char]::IsControl($key.KeyChar)) {
+                [void]$line.Append($key.KeyChar)
+                Write-Host $key.KeyChar -NoNewline
+            }
+        } else {
+            Start-Sleep -Milliseconds 100
         }
-
-        $line += $key.KeyChar
-        [Console]::Write($key.KeyChar)
     }
 
-    throw "Guest shutdown receipt timeout."
+    throw "Timed out waiting for guest $Kind receipt."
 }
 
 function Test-ShutdownFlowReadiness {
     param(
         [object[]]$Records,
         [object]$Baseline,
-        [DateTimeOffset]$AuthorizedAfter
+        [DateTimeOffset]$AuthorizedAfter,
+        [object]$GuestReceipt
     )
+
+    if (
+        $null -eq $GuestReceipt -or
+        $GuestReceipt.Kind -cne "ready" -or
+        $GuestReceipt.Token -notmatch '^[a-f0-9]{32}$' -or
+        $GuestReceipt.SentDatagrams -ne 1 -or
+        $GuestReceipt.ReceivedDatagrams -ne 1
+    ) {
+        return $false
+    }
 
     Assert-ShutdownRuntimeAvailable -Records $Records
 
@@ -629,15 +1302,16 @@ function Test-ShutdownFlowReadiness {
     }
 
     if (
-        $latest.Requests -lt $Baseline.Requests -or
-        $latest.Requests -gt ($Baseline.Requests + 1)
+        $latest.Requests -le $Baseline.Requests
     ) {
-        throw "Unexpected UDP requests during shutdown probe."
+        return $false
     }
 
     return (
         $latest.Active -eq 1 -and
-        $latest.Requests -eq ($Baseline.Requests + 1)
+        $latest.TCPActive -eq 1 -and
+        $latest.Requests -eq ($Baseline.Requests + 1) -and
+        $latest.TCPRequests -eq ($Baseline.TCPRequests + 1)
     )
 }
 
@@ -645,12 +1319,14 @@ function Assert-ShutdownProbeEvidence {
     param(
         [object[]]$Records,
         [object]$Baseline,
-        [object]$Receipt
+        [object]$GuestReady,
+        [object]$GuestCompletion
     )
 
     $baselineIndex = -1
     $shutdownIndex = -1
-    $closed = @()
+    $closedTCP = @()
+    $closedUDP = @()
 
     for ($index = 0; $index -lt $Records.Count; $index++) {
         $record = $Records[$index]
@@ -681,7 +1357,9 @@ function Assert-ShutdownProbeEvidence {
 
             if (
                 (Get-ShutdownUDPCounter -Snapshot $record -Name "active") -ne 0 -or
-                (Get-ShutdownUDPCounter -Snapshot $record -Name "requests") -ne $Baseline.Requests
+                (Get-ShutdownUDPCounter -Snapshot $record -Name "requests") -ne $Baseline.Requests -or
+                (Get-ShutdownFlowCounter -Snapshot $record -Protocol "tcp" -Name "active") -ne 0 -or
+                (Get-ShutdownFlowCounter -Snapshot $record -Protocol "tcp" -Name "requests") -ne $Baseline.TCPRequests
             ) {
                 throw "Shutdown metric baseline mismatch."
             }
@@ -689,14 +1367,17 @@ function Assert-ShutdownProbeEvidence {
             $baselineIndex = $index
         }
 
-        if (
-            $baselineIndex -ge 0 -and
-            $record.msg -ceq "flow.closed" -and
-            $record.protocol -ceq "udp"
-        ) {
-            $closed += [PSCustomObject]@{
-                Index = $index
-                Record = $record
+        if ($baselineIndex -ge 0 -and $record.msg -ceq "flow.closed") {
+            if ($record.protocol -ceq "tcp") {
+                $closedTCP += [PSCustomObject]@{
+                    Index = $index
+                    Record = $record
+                }
+            } elseif ($record.protocol -ceq "udp") {
+                $closedUDP += [PSCustomObject]@{
+                    Index = $index
+                    Record = $record
+                }
             }
         }
     }
@@ -704,47 +1385,83 @@ function Assert-ShutdownProbeEvidence {
     if (
         $baselineIndex -lt 0 -or
         $shutdownIndex -le $baselineIndex -or
-        $closed.Count -ne 1
+        $closedTCP.Count -ne 1 -or
+        $closedUDP.Count -ne 1
     ) {
-        throw "Unexpected shutdown UDP flow lifecycle."
+        throw "Unexpected shutdown TCP or UDP flow lifecycle."
     }
 
-    $flow = $closed[0]
+    $tcpFlow = $closedTCP[0]
+    $udpFlow = $closedUDP[0]
 
     if (
-        $flow.Index -le $shutdownIndex -or
-        $flow.Record.outcome -cne "cancelled"
+        $null -eq $GuestReady -or
+        $GuestReady.Kind -cne "ready" -or
+        $null -eq $GuestCompletion -or
+        $GuestCompletion.Kind -cne "complete" -or
+        $GuestReady.Token -cne $GuestCompletion.Token -or
+        $GuestReady.SentDatagrams -ne 1 -or
+        $GuestReady.ReceivedDatagrams -ne 1 -or
+        $GuestCompletion.SentDatagrams -lt $GuestReady.SentDatagrams -or
+        $GuestCompletion.ReceivedDatagrams -lt $GuestReady.ReceivedDatagrams -or
+        $GuestCompletion.SentBytes -lt $GuestReady.SentBytes -or
+        $GuestCompletion.ReceivedBytes -lt $GuestReady.ReceivedBytes
     ) {
-        throw "UDP probe did not terminate during host shutdown."
+        throw "Missing or inconsistent guest-origin shutdown receipts."
     }
 
-    foreach ($field in @(
-        "sent_datagrams"
-        "received_datagrams"
-        "sent_bytes"
-        "received_bytes"
-    )) {
-        $actual = $flow.Record.$field
+    if (
+        $tcpFlow.Index -le $shutdownIndex -or
+        $tcpFlow.Record.outcome -cne "cancelled" -or
+        $udpFlow.Index -le $shutdownIndex -or
+        $udpFlow.Record.outcome -cne "cancelled"
+    ) {
+        throw "TCP or UDP probe did not terminate during host shutdown."
+    }
 
-        if (
-            ($actual -isnot [int] -and $actual -isnot [long]) -or
-            $actual -ne $Receipt.$field
-        ) {
-            throw "Shutdown UDP transfer mismatch: $field"
+    foreach ($field in @("sent_datagrams", "received_datagrams", "sent_bytes", "received_bytes")) {
+        if (-not (Test-ShutdownEvidenceInteger $udpFlow.Record.$field) -or $udpFlow.Record.$field -le 0) {
+            throw "Invalid shutdown UDP transfer evidence: $field"
         }
     }
 
     $final = Get-ShutdownUDPSnapshot `
         -Records $Records -Trigger "shutdown"
 
+    if ($udpFlow.Record.received_datagrams -gt $udpFlow.Record.sent_datagrams) {
+        throw "Shutdown UDP receive count exceeds sent count."
+    }
+
+    foreach ($pair in @(
+        @{ Host = [long]$udpFlow.Record.sent_datagrams; Guest = $GuestCompletion.SentDatagrams; Name = "sent datagrams" }
+        @{ Host = [long]$udpFlow.Record.received_datagrams; Guest = $GuestCompletion.ReceivedDatagrams; Name = "received datagrams" }
+    )) {
+        if (
+            $pair.Host -lt [Math]::Max(0, ($pair.Guest - 1)) -or
+            $pair.Host -gt ($pair.Guest + 1)
+        ) {
+            throw "Shutdown UDP $($pair.Name) do not match guest completion evidence."
+        }
+    }
+    foreach ($pair in @(
+        @{ Host = [long]$udpFlow.Record.sent_bytes; Guest = $GuestCompletion.SentBytes; Name = "sent bytes" }
+        @{ Host = [long]$udpFlow.Record.received_bytes; Guest = $GuestCompletion.ReceivedBytes; Name = "received bytes" }
+    )) {
+        if ([Math]::Abs($pair.Host - $pair.Guest) -gt 4096) {
+            throw "Shutdown UDP $($pair.Name) do not match guest completion evidence."
+        }
+    }
+
     if (
         $null -eq $final -or
         $final.RuntimeID -ne $Baseline.RuntimeID -or
         $final.Time -lt $Baseline.Time -or
         $final.Active -ne 0 -or
-        $final.Requests -ne ($Baseline.Requests + 1)
+        $final.TCPActive -ne 0 -or
+        $final.Requests -ne ($Baseline.Requests + 1) -or
+        $final.TCPRequests -ne ($Baseline.TCPRequests + 1)
     ) {
-        throw "Unexpected final UDP shutdown counters."
+        throw "Unexpected final TCP or UDP shutdown counters."
     }
 }
 
@@ -852,13 +1569,45 @@ function Invoke-HostRuntime {
                 $records = @(Read-LiveHostEvidence -Path $HostLog)
 
                 return (
-                    Test-InitialFlowReadiness -Records $records
+                    Test-InitialFlowReadiness `
+                        -Records $records `
+                        -RequireCapacity:$RequireCapacity
                 )
             }
 
         Write-Host ""
-        Write-Host "Confirm YES at the initial guest checkpoint." `
-            -ForegroundColor Green
+
+        if ($RequireCapacity) {
+            $capacityBaselineState = @{ Snapshot = $null }
+
+            Wait-AcceptanceCondition `
+                -Description "Fresh forwarding capacity baseline after initial probes" `
+                -Process $observer `
+                -TimeoutSeconds 30 `
+                -Condition {
+                    $records = @(Read-LiveHostEvidence -Path $HostLog)
+                    $snapshot = Get-InitialCapacityBaseline -Records $records
+                    if ($null -eq $snapshot) {
+                        return $false
+                    }
+
+                    $capacityBaselineState.Snapshot = $snapshot
+                    return $true
+                }
+
+            $capacityBaseline = $capacityBaselineState.Snapshot
+
+            Wait-AcceptanceCondition `
+                -Description "Same-runtime TCP and UDP capacity rejection evidence" `
+                -Process $observer `
+                -TimeoutSeconds 90 `
+                -Condition {
+                    $records = @(Read-LiveHostEvidence -Path $HostLog)
+                    return Test-CapacityEvidenceReadiness `
+                        -Records $records `
+                        -Baseline $capacityBaseline
+                }
+        }
 
         Wait-AcceptanceCondition `
             -Description "Recovered TCP and completed UDP flow evidence" `
@@ -868,16 +1617,19 @@ function Invoke-HostRuntime {
                 $records = @(Read-LiveHostEvidence -Path $HostLog)
 
                 return (
-                    Test-RecoveredFlowReadiness -Records $records
+                    Test-RecoveredFlowReadiness `
+                        -Records $records `
+                        -RequireCapacity:$RequireCapacity `
+                        -CapacityBaseline $(if ($RequireCapacity) { $capacityBaseline } else { $null })
                 )
             }
 
         $shutdownState = @{ Baseline = $null }
 
         Wait-AcceptanceCondition `
-            -Description "Inactive UDP shutdown baseline" `
+            -Description "Inactive TCP and UDP shutdown baseline" `
             -Process $observer `
-            -TimeoutSeconds 30 `
+            -TimeoutSeconds 90 `
             -Condition {
                 $records = @(Read-LiveHostEvidence -Path $HostLog)
 
@@ -888,6 +1640,7 @@ function Invoke-HostRuntime {
                 if (
                     -not (Test-FreshShutdownSnapshot -Snapshot $snapshot) -or
                     $snapshot.Active -ne 0 -or
+                    $snapshot.TCPActive -ne 0 -or
                     $snapshot.Requests -lt 1
                 ) {
                     return $false
@@ -899,19 +1652,29 @@ function Invoke-HostRuntime {
             }
 
         $shutdownBaseline = $shutdownState.Baseline
-        $shutdownAuthorizedAfter = [DateTimeOffset]::UtcNow
+        $shutdownToken = [Guid]::NewGuid().ToString("N")
 
         Write-Host ""
+        Write-Host "[READY] Fresh inactive TCP and UDP shutdown baseline captured."
+        Write-Host "Copy this nonce into the guest when it requests shutdown authorization: $shutdownToken"
         Write-Host "UDP baseline requests: $($shutdownBaseline.Requests)"
-        Write-Host "Confirm YES at the guest shutdown preparation checkpoint." `
-            -ForegroundColor Green
+        Write-Host "TCP baseline requests: $($shutdownBaseline.TCPRequests)"
+        Write-Host "Waiting up to 300 seconds for the guest's validated-flow readiness receipt."
+        Write-Host "Paste the complete SHUTDOWN-READY receipt from the guest window now."
 
-        $shutdownReceipt = Read-ShutdownReceipt -Process $observer
+        $guestReady = Read-BoundedOperatorReceipt `
+            -Kind "ready" `
+            -ExpectedToken $shutdownToken `
+            -Process $observer `
+            -TimeoutSeconds 300
+        $shutdownAuthorizedAfter = [DateTimeOffset]::UtcNow
+
+        Write-Host "[PASS] Guest readiness receipt accepted; waiting up to 30 seconds for same-runtime active TCP and UDP evidence."
 
         Wait-AcceptanceCondition `
-            -Description "Correlated active UDP shutdown flow" `
+            -Description "Correlated active TCP and UDP shutdown flows" `
             -Process $observer `
-            -TimeoutSeconds 15 `
+            -TimeoutSeconds 30 `
             -Condition {
                 $records = @(Read-LiveHostEvidence -Path $HostLog)
 
@@ -919,7 +1682,8 @@ function Invoke-HostRuntime {
                     Test-ShutdownFlowReadiness `
                         -Records $records `
                         -Baseline $shutdownBaseline `
-                        -AuthorizedAfter $shutdownAuthorizedAfter
+                        -AuthorizedAfter $shutdownAuthorizedAfter `
+                        -GuestReceipt $guestReady
                 )
             }
 
@@ -940,22 +1704,33 @@ function Invoke-HostRuntime {
 
         Assert-FinalHostReport -Hashes $Hashes
 
+        Write-Host "Paste the GUEST-ACCEPTED completion receipt from the guest window (300-second limit)."
+        $guestCompletion = Read-BoundedOperatorReceipt `
+            -Kind "complete" `
+            -ExpectedToken $shutdownToken `
+            -TimeoutSeconds 300
+
         foreach ($path in @($HostLog, $HostFileLog)) {
             $records = @(Read-LiveHostEvidence -Path $path)
+
+            if ($RequireCapacity) {
+                Assert-CapacityEvidence `
+                    -Records $records `
+                    -Baseline $capacityBaseline `
+                    -RequireReadmission
+            }
 
             Assert-ShutdownProbeEvidence `
                 -Records $records `
                 -Baseline $shutdownBaseline `
-                -Receipt $shutdownReceipt
+                -GuestReady $guestReady `
+                -GuestCompletion $guestCompletion
 
-            Write-Host "[PASS] Correlated shutdown UDP evidence: $path"
+            Write-Host "[PASS] Correlated shutdown TCP and UDP evidence: $path"
         }
 
         Write-Host ""
-        Write-Host "Confirm YES at the final guest checkpoint." `
-            -ForegroundColor Green
-
-        Write-Host "PASS: Host acceptance sequence completed."
+        Write-Host "PASS: Host and guest shutdown acceptance evidence completed."
     } catch {
         Write-Warning "Host acceptance did not complete successfully."
         Write-Warning "Preserve all generated acceptance evidence."

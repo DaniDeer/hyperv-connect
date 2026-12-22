@@ -2764,6 +2764,340 @@ Native service failure injection, extended resource
 measurement, enterprise DNS and VPN recovery, and
 concurrent multi-VM operation remain separately scoped.
 
+### Issue #18 Acceptance Tooling Follow-up
+
+The current acceptance-tooling candidate classifies only
+the pinned gvisor-v0.9.1 packet-read EOF/closed forms and
+correlates them by category, runtime, severity, suppression
+state, and a one-second absolute timestamp window. Regression
+fixtures cover repeated and interleaved diagnostics while
+continuing to reject unclassified and unrelated errors.
+
+The shutdown handoff no longer requires copying a guest
+receipt into the host console. The guest keeps its authorized
+UDP DNS flow active with a 15-second probe interval; the host
+requires a fresh post-baseline snapshot from the same runtime,
+then the existing independent exit observer validates shutdown.
+This changes acceptance tooling only and does not change
+product runtime behavior.
+
+At that checkpoint this candidate had not yet been qualified on
+Windows/Hyper-V. The following update records the subsequent
+automation work separately; it does not retroactively change the
+native evidence or mark owner-operated qualification complete.
+
+### Automated Capacity Acceptance Candidate
+
+PR #19 extends the existing host and guest orchestrators with an
+optional capacity mode. The normal native acceptance sequence
+remains available without the low-limit resource configuration.
+The capacity path automates the authorized forwarding and local
+service probes, occupied-resource recovery, and dual-protocol
+shutdown. Its regressions validate probe decisions, evidence
+correlation, stale and wrong-runtime rejection, capacity
+readmission, failure cleanup, and evidence preservation.
+
+The host establishes a runtime-specific metric baseline before
+the guest capacity phase. Guest timeout or connection failure is
+only an observation: successful capacity rejection requires
+matching `flow.rejected` events with the `capacity` reason and
+protocol-specific metric deltas from that runtime. A periodic
+snapshot must show TCP and UDP active simultaneously. The
+recovery hold then requires a fresh snapshot immediately before
+the original runtime's cancelled TCP and UDP flows, and verifies
+new forwarding in the replacement runtime.
+
+The shutdown hold keeps UDP alive with bounded DNS keepalives
+while retaining TCP. The host requires new requests and a fresh
+same-runtime snapshot with one active flow for each protocol
+before the operator's single controlled Ctrl+C action. Both
+structured log sinks must contain the correlated cancellations
+and final zero-active metrics; the independent process exit
+observer and clean guest service state remain required.
+
+The capacity probe uses only the configured authorized external
+TCP and UDP endpoints. HTTP and DNS connection checks use direct
+local gateway sockets; local HTTP readiness uses `curl
+--noproxy '*'`. It does not generate additional traffic to
+enterprise endpoints or infer DNS UDP worker or shared lookup
+saturation.
+
+Local deterministic regression and hosted qualification do not
+establish that these scenarios passed on native Windows/Hyper-V.
+The owner must run the capacity commands in the acceptance
+runbook with matching private host and guest profiles, preserve
+the reports, and review exact runtime-correlated evidence before
+accepting issue #18. No throughput, maximum-concurrency, or
+long-duration capacity result is claimed.
+
+### December 22, 2026 Native Diagnostic Classification Finding
+
+The owner-operated Windows/Hyper-V capacity run passed guest
+connectivity, forwarding, policy, UDP idle expiration, managed
+recovery, synchronization, active TCP/UDP shutdown flow checks,
+and guest cleanup. Recovery observation was one second, and the
+independent host exit observer returned zero. Final strict
+lifecycle evidence validation failed because two dependency
+diagnostics lacked `diagnostic.category`; the evidence and its
+failure are preserved unchanged.
+
+Source inspection of the pinned gvisor-tap-vsock v0.9.1 shows
+that `tap.Switch.Accept` wraps receive errors with
+`cannot receive packets from ...`, while its stream and
+non-stream readers wrap framing failures with either
+`cannot read size from socket:` or `cannot read packet from
+socket:`. The pinned Windows go-winio v0.6.4 Hvsock read path
+can additionally expose a `read hvsock source->destination:`
+`net.OpError` around its closed-socket error. The diagnostic
+adapter now recognizes these exact wrapper forms for EOF and
+closed transport, while continuing to emit only a fixed
+category and to reject unrelated causes. It does not expose or
+retain the dependency message or endpoints, and it does not
+change runtime behavior or evidence-validator rules.
+
+The December 22 owner-operated diagnostic then established a
+second go-winio v0.6.4 shutdown form. `HvsockConn.Read` calls
+`WSARecv`; its Windows errno is wrapped by
+`os.NewSyscallError("wsarecv", errno)`, then by a `read hvsock`
+`net.OpError`. In this host shutdown, the errno was
+`WSAECONNABORTED`, with the observed Windows text
+`An established connection was aborted by the software in your
+host machine.` The classifier recognizes only this exact
+`read hvsock ...: wsarecv:` terminal text and maps it to the
+existing `transport_closed` category. This is a closed transport
+outcome, not a new lifecycle success category. Other WSA text,
+syscall names, framing errors, and malformed endpoint structure
+remain unclassified.
+
+`transport_closed` does not independently establish a successful
+shutdown. Acceptance still requires the explicit host shutdown
+request, a matching shutdown transport-end reason, same service
+instance and runtime interval, and the existing diagnostic
+correlation window. A regression now removes the shutdown
+request from the evidence fixture and requires lifecycle
+validation to reject it.
+
+Regression coverage runs closed QEMU-framed streams through the
+pinned gvisor `Switch.Accept` path, exercising both size-prefix
+and packet-body EOF construction. It also exercises the
+gvisor framing wrapper with the go-winio closed-socket
+`net.OpError` shape and rejects an unrelated framed read error.
+This verifies the sanitized category record locally; it does
+not replace a new native Windows/Hyper-V acceptance run.
+The December 22 run remains a failed strict evidence acceptance
+under the source revision used for that run. This focused
+correction has not been re-executed on native Windows/Hyper-V;
+native acceptance after the correction remains unverified.
+
+### Local and Hosted Qualification Boundary
+
+The focused dependency diagnostic test was executed locally on
+Linux AMD64 with the flake-provided Go 1.26.12 toolchain:
+
+- `go test -mod=readonly -race -count=50 -timeout=180s ./internal/dependencylog` passed.
+- `go test -mod=readonly -race -count=3 -timeout=180s ./...` passed.
+- `go vet -mod=readonly ./...` passed.
+
+Acceptance orchestration regressions were also run locally. The
+guest orchestrator suite, including mixed-signal registration and
+repeated-signal cleanup cases, passed 75 tests. Network probes,
+network performance, and recovery suites passed 40, 7, and 13
+tests respectively. These are local Linux tests, not native
+Windows/Hyper-V acceptance.
+
+The rootless Cloud container could evaluate the flake using
+Nix portable 2.20.6, but could not execute the full local
+`nix develop` workflow. Its `/nix/store` mount is unavailable:
+Bubblewrap could not create the user map, Proot reported that
+`ptrace` is not implemented, and the Nix devShell builder could
+not resolve its absolute `/nix/store/.../bash` path. This is an
+environment limitation, not a passing local canonical gate.
+The hosted Canonical Quality Gate and native Windows AMD64,
+Linux ARM64, and Nix Integration jobs provide those hosted
+results; their final-head workflow is recorded in the PR.
+
+Neither hosted Windows AMD64 tests nor this local Linux
+qualification establishes Windows/Hyper-V networking. The
+owner-operated native run that exposed the missing categories
+still fails strict evidence validation and remains the preserved
+historical result. A new owner-operated run is required after
+the correction before native acceptance can be claimed.
+
+### December 22, 2026 Capacity TCP Slot Synchronization Finding
+
+The owner-operated standard Windows/Hyper-V acceptance passed on
+source revision `8d62139a8d5886a0aa64e984f64b8edb1f2c4374` and
+remains the successful standard result. The separate capacity
+acceptance on that revision failed during initial connectivity
+probes: the first authorized TCP connection succeeded, while the
+next connection was rejected with `flow.rejected` reason
+`capacity`. The transport then ended and the guest run failed.
+This capacity attempt is not a passing native qualification.
+
+Inspection of `internal/gateway/tcp_forwarder.go` and
+`internal/session/manager.go` confirmed the release ordering. The
+TCP connection handler logs `flow.closed` in a deferred action;
+its session-release callback is another deferred action that runs
+after the close event. Therefore a subsequent guest connection
+can encounter the configured one-session limit after the close
+log but before the host-side slot is released. The capacity limit
+and production forwarding behavior are unchanged.
+
+The initial acceptance-tooling correction introduced bounded
+retries for refused authorized TCP connections. Subsequent
+controlled review restricted these retries explicitly to
+subsequent authorized TCP probes in the initial and recovered
+capacity phases, with no more than eight attempts and a
+ten-second deadline. Standard-mode probes and the first authorized
+TCP probe remain single-attempt operations. A real successful
+connection is required; other socket errors fail immediately.
+
+Host validation distinguishes intentional saturation from
+readmission retries using same-runtime saturation evidence and
+exact metric deltas rather than relying exclusively on concurrent
+flow completion ordering. A readmission retry cannot satisfy the
+intentional saturation requirement.
+
+Readmission requires successful connection and completion
+evidence, followed by a fresh same-runtime periodic snapshot
+with zero active TCP sessions and exact request and rejection
+deltas. The inactive metric is evidence of observed flow state,
+not an independent guarantee of session-slot ownership.
+Policy rejection, recovery hold, and shutdown hold probes remain
+single-attempt operations.
+
+Deterministic regressions cover delayed release, bounded failure
+when release does not occur, non-capacity socket errors, evidence
+attribution, readmission, and the inactive release snapshot. These
+checks qualify acceptance-tooling behavior only. The capacity
+sequence must be run again on native Windows/Hyper-V before
+capacity acceptance can be claimed. The successful standard
+result and failed capacity evidence are both preserved.
+
+### December 22, 2026 Recovery Hold Synchronization Finding
+
+The owner-operated native standard acceptance passed on
+source revision `63c04066d9855ed8a1034b99e461e7336b64e852`,
+with source tree `99c85efbfc6e20f85158a85136302e60373ace1c`.
+
+The subsequent capacity acceptance on the same revision
+successfully exercised bounded TCP readmission retries,
+TCP and UDP policy rejection, simultaneous forwarding
+capacity rejection, TCP and UDP readmission, HTTP connection
+capacity, DNS TCP connection capacity, and local DNS UDP
+connectivity.
+
+The original runtime recorded simultaneous active TCP and
+UDP flows before managed transport interruption. Both flows
+were cancelled and runtime cleanup completed. The guest
+observed gateway interruption and recovery, with recovery
+reported after one second.
+
+Despite successful gateway recovery, the guest did not
+advance to its recovered connectivity checks. The host
+validator timed out while waiting for recovered TCP
+completion and UDP flow evidence.
+
+The original runtime's active-flow snapshot preceded
+cancellation by approximately 7.8 seconds. The replacement
+runtime recorded one active UDP flow, no TCP requests, and
+35 sent datagrams when the owner subsequently stopped the
+host. This evidence is consistent with the original guest
+UDP hold continuing to send keepalives after transport
+recovery.
+
+Source inspection identified the guest orchestration gap.
+After managed recovery, the orchestrator waited for the
+original hold process to terminate. The recovery hold
+depended on TCP EOF or socket failure to initiate completion.
+A guest TCP socket that did not observe transport closure
+could therefore leave the hold running while its UDP
+socket remained usable after reconnection.
+
+The capacity attempt failed strict native acceptance and
+must not be treated as a completed qualification. During
+operator cancellation, automatic guest service cleanup
+also failed because non-interactive sudo required a
+password. The owner subsequently stopped the guest service
+manually and confirmed its inactive, dead, successful state.
+
+The corrective acceptance-tooling changes introduce an
+explicit release and acknowledgement barrier after verified
+transport interruption and before service restart on the
+successful managed recovery path. The acknowledgement is
+written only after successful closure of both locally owned
+hold sockets. The acknowledgement wait is bounded.
+
+Deterministic regressions exercise missing TCP EOF, early
+TCP EOF, successful socket release, failed socket closure,
+missing or malformed acknowledgement, stale evidence,
+failure restoration, and guest sequence ordering.
+
+Production networking behavior, resource limits, host
+evidence validation, dependency declarations, and CI
+requirements remain unchanged.
+
+The correction requires subsequent native standard and
+capacity qualification. Local regression success alone
+does not establish native Hyper-V acceptance.
+
+### December 22, 2026 Hyper-V Socket Write Closure Finding
+
+The owner-operated native standard and capacity acceptance
+runs on source revision
+`86f074c553612c908dd079d6e26a21c9d13715bd`
+both reached their controlled shutdown checkpoints.
+
+The capacity run confirmed the previously corrected recovery
+hold synchronization. Recovered TCP connectivity and UDP DNS
+transfers succeeded, and the host validated the corresponding
+same-runtime forwarding evidence.
+
+Both acceptance runs established simultaneous active TCP and
+UDP shutdown flows. Runtime cleanup completed, the host
+recorded its stopped event, and independent process observers
+reported exit code zero.
+
+However, both runs failed strict lifecycle evidence validation.
+Each recorded an unclassified gvisor-tap-vsock error immediately
+after the host shutdown request, followed by a classified
+transport closure and the corresponding runtime end event.
+
+A separate temporary diagnostic executable was built from an
+isolated worktree without modifying the development branch.
+With simultaneous active TCP and UDP flows, this executable
+reproduced the previously unclassified diagnostic.
+
+The sanitized error structure was a Hyper-V socket write
+operation reporting a closed socket and the standard Go
+closed-network-connection error.
+
+Inspection of the pinned go-winio v0.6.4 and
+gvisor-tap-vsock v0.9.1 sources confirmed the distinction
+between transmit and receive diagnostic paths.
+The receive path wraps its errors with packet-read context,
+whereas the transmit path logs the returned error directly.
+
+The corrective dependency logging change recognizes the
+observed write closure shape as the existing `transport_closed`
+category. It requires the expected operation, transport,
+terminal error text, and structurally separated non-empty
+endpoint strings. Endpoint identities are not emitted.
+
+The existing receive classification and strict lifecycle
+evidence validation remain unchanged. A classified closure
+does not independently establish a successful shutdown.
+
+The positive regression failed before implementation while
+all nine negative cases passed. After implementation all ten
+cases passed. The complete dependency logging race suite
+also passed with 50 repetitions.
+
+These regressions establish classifier behavior, not native
+Windows/Hyper-V acceptance. Both original native runs remain
+failed strict acceptance results. New native qualification
+is required after the correction.
+
 ## Decision
 
 Pending evaluation.

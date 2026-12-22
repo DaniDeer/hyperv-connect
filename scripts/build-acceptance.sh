@@ -89,6 +89,7 @@ cp tests/acceptance/host.ps1 \
     tests/acceptance/run-host-test.ps1 \
     tests/acceptance/guest-profile.example.env \
     tests/acceptance/host-telemetry.example.yaml \
+    tests/acceptance/capacity-resources.example.yaml \
     tests/acceptance/README.md \
     "$package/"
 
@@ -150,6 +151,7 @@ echo "=== Generate and verify checksums ==="
         run-host-test.ps1 \
         guest-profile.example.env \
         host-telemetry.example.yaml \
+        capacity-resources.example.yaml \
         README.md \
         build-info.txt \
         >SHA256SUMS
