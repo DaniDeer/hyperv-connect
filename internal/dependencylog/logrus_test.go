@@ -202,37 +202,15 @@ func TestLogrusHookClassifiesPinnedGVisorPacketReadErrors(t *testing.T) {
 	}
 
 	tests := []struct {
-		name     string
-		prepare  func(*testing.T, net.Conn)
-		readErr  error
-		category string
+		name       string
+		packetBody bool
+		readErr    error
+		category   string
 	}{
-		{
-			name:     "size framing EOF",
-			category: "transport_eof",
-		},
-		{
-			name:     "packet framing EOF",
-			prepare:  func(t *testing.T, peer net.Conn) {
-				t.Helper()
-				go func() {
-					var header [4]byte
-					binary.BigEndian.PutUint32(header[:], 1)
-					_, _ = peer.Write(header[:])
-					_ = peer.Close()
-				}()
-			},
-			category: "transport_eof",
-		},
-		{
-			name:     "size framing go-winio closed socket",
-			readErr:  closedSocket,
-			category: "transport_closed",
-		},
-		{
-			name:    "unrelated framed failure",
-			readErr: errors.New("connection reset by peer"),
-		},
+		{"size framing EOF", false, nil, "transport_eof"},
+		{"packet framing EOF", true, nil, "transport_eof"},
+		{"size framing go-winio closed socket", false, closedSocket, "transport_closed"},
+		{"unrelated framed failure", false, errors.New("connection reset by peer"), ""},
 	}
 
 	for _, test := range tests {
@@ -243,8 +221,13 @@ func TestLogrusHookClassifiesPinnedGVisorPacketReadErrors(t *testing.T) {
 			var conn net.Conn = local
 			if test.readErr != nil {
 				conn = errorReadConn{Conn: local, err: test.readErr}
-			} else if test.prepare != nil {
-				test.prepare(t, peer)
+			} else if test.packetBody {
+				go func() {
+					var header [4]byte
+					binary.BigEndian.PutUint32(header[:], 1)
+					_, _ = peer.Write(header[:])
+					_ = peer.Close()
+				}()
 			} else {
 				if err := peer.Close(); err != nil {
 					t.Fatal(err)
