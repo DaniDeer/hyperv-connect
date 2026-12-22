@@ -1005,9 +1005,13 @@ try {
             throw "Guest readiness receipt was not parsed correctly."
         }
         Assert-Throws {
-            ConvertFrom-ShutdownReceipt `
-                -Line "SHUTDOWN-READY 00000000000000000000000000000000 1 1 33 123" `
-                -Kind ready
+            Read-BoundedOperatorReceipt `
+                -Kind ready `
+                -ExpectedToken $readyReceipt.Token `
+                -TimeoutSeconds 1 `
+                -InputProvider {
+                    "SHUTDOWN-READY 00000000000000000000000000000000 1 1 33 123"
+                }
         } "does not match"
         Assert-Throws {
             ConvertFrom-ShutdownReceipt `

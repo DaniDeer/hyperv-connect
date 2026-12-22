@@ -96,6 +96,7 @@ wait_for_gateway() {
 invoke_network_probes() {
     local phase="$1"
     shift
+    local dns_rcode="${DNS_RCODE:-3}"
 
     local local_capacity_args=()
     if [[ "$phase" == "capacity" ]]; then
@@ -114,7 +115,7 @@ invoke_network_probes() {
         --udp-echo "$UDP_ECHO" \
         --udp-allowed "$UDP_ALLOWED" \
         --udp-denied "$UDP_DENIED" \
-        --dns-rcode "$DNS_RCODE" \
+        --dns-rcode "$dns_rcode" \
         "${local_capacity_args[@]}" "$@"
 }
 

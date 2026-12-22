@@ -304,6 +304,25 @@ class NetworkProbeWrapperTests(unittest.TestCase):
         self.assertIn("probe-output", result.stdout)
         self.assertEqual(contents, "probe-output\n")
 
+    def test_hold_probe_uses_default_dns_rcode_when_profile_omits_it(self):
+        result, contents = self.invoke_wrapper(
+            'GUEST_ADDRESS=192.0.2.2/24; '
+            'TCP_ALLOWED_1=192.0.2.10:8080; '
+            'TCP_ALLOWED_2=192.0.2.20:9090; '
+            'TCP_DENIED=192.0.2.53:53; '
+            'UDP_ECHO=192.0.2.1:9000; '
+            'UDP_ALLOWED=192.0.2.54:53; '
+            'UDP_DENIED=192.0.2.53:53; '
+            'unset DNS_RCODE; '
+            'python3() { printf "ARGS:%s\\n" "$*"; } '
+            '; network_probes hold --ready-file /tmp/hold.ready'
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--dns-rcode 3", result.stdout)
+        self.assertIn("--ready-file /tmp/hold.ready", result.stdout)
+        self.assertEqual(contents, result.stdout)
+
 
 class ShutdownAuthorizationTests(unittest.TestCase):
     def authorize(self, input_text, timeout="300"):
