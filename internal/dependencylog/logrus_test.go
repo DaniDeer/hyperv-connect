@@ -334,3 +334,96 @@ type errorReadConn struct {
 }
 
 func (c errorReadConn) Read([]byte) (int, error) { return 0, c.err }
+
+func TestLogrusHookClassifiesPinnedHvsockWriteClosure(t *testing.T) {
+	closedSocket := &net.OpError{
+		Op:     "write",
+		Net:    "hvsock",
+		Source: testNetAddr("local-vsock:local-service"),
+		Addr:   testNetAddr("remote-vsock:remote-service"),
+		Err:    fmt.Errorf("socket closed: %w", net.ErrClosed),
+	}
+
+	if !errors.Is(closedSocket, net.ErrClosed) {
+		t.Fatal("test write closure does not preserve net.ErrClosed")
+	}
+
+	tests := []struct {
+		name     string
+		message  string
+		category string
+	}{
+		{
+			name:     "pinned Hyper-V socket write closure",
+			message:  closedSocket.Error(),
+			category: "transport_closed",
+		},
+		{
+			name:    "unrelated write failure",
+			message: "write hvsock local-vsock->remote-vsock: connection reset by peer",
+		},
+		{
+			name:    "different transport",
+			message: "write tcp local-vsock->remote-vsock: socket closed: use of closed network connection",
+		},
+		{
+			name:    "unexpected operation",
+			message: "read hvsock local-vsock->remote-vsock: socket closed: use of closed network connection",
+		},
+		{
+			name:    "missing address separator",
+			message: "write hvsock local-vsock: socket closed: use of closed network connection",
+		},
+		{
+			name:    "missing source address",
+			message: "write hvsock ->remote-vsock: socket closed: use of closed network connection",
+		},
+		{
+			name:    "missing destination address",
+			message: "write hvsock local-vsock->: socket closed: use of closed network connection",
+		},
+		{
+			name:    "ambiguous addresses",
+			message: "write hvsock local-vsock->remote-vsock->other-vsock: socket closed: use of closed network connection",
+		},
+		{
+			name:    "unexpected prefix",
+			message: "unrelated: " + closedSocket.Error(),
+		},
+		{
+			name:    "unexpected suffix",
+			message: closedSocket.Error() + ": additional failure",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var output bytes.Buffer
+
+			logger := slog.New(slog.NewJSONHandler(&output, nil))
+			hook := &logrusHook{
+				reporter: newReporter(logger, "gvisor-tap-vsock"),
+			}
+
+			entry := logrus.NewEntry(logrus.New())
+			entry.Level = logrus.ErrorLevel
+			entry.Message = test.message
+
+			if err := hook.Fire(entry); err != nil {
+				t.Fatal(err)
+			}
+
+			records := decodeDiagnosticRecords(t, output.String())
+
+			if len(records) != 1 || records[0].Category != test.category {
+				t.Fatalf("unexpected classification: %+v", records)
+			}
+
+			if strings.Contains(output.String(), test.message) ||
+				strings.Contains(output.String(), "local-vsock") ||
+				strings.Contains(output.String(), "remote-vsock") {
+				t.Fatal("raw dependency message or endpoint leaked")
+			}
+		})
+	}
+}

@@ -3041,6 +3041,63 @@ The correction requires subsequent native standard and
 capacity qualification. Local regression success alone
 does not establish native Hyper-V acceptance.
 
+### December 22, 2026 Hyper-V Socket Write Closure Finding
+
+The owner-operated native standard and capacity acceptance
+runs on source revision
+`86f074c553612c908dd079d6e26a21c9d13715bd`
+both reached their controlled shutdown checkpoints.
+
+The capacity run confirmed the previously corrected recovery
+hold synchronization. Recovered TCP connectivity and UDP DNS
+transfers succeeded, and the host validated the corresponding
+same-runtime forwarding evidence.
+
+Both acceptance runs established simultaneous active TCP and
+UDP shutdown flows. Runtime cleanup completed, the host
+recorded its stopped event, and independent process observers
+reported exit code zero.
+
+However, both runs failed strict lifecycle evidence validation.
+Each recorded an unclassified gvisor-tap-vsock error immediately
+after the host shutdown request, followed by a classified
+transport closure and the corresponding runtime end event.
+
+A separate temporary diagnostic executable was built from an
+isolated worktree without modifying the development branch.
+With simultaneous active TCP and UDP flows, this executable
+reproduced the previously unclassified diagnostic.
+
+The sanitized error structure was a Hyper-V socket write
+operation reporting a closed socket and the standard Go
+closed-network-connection error.
+
+Inspection of the pinned go-winio v0.6.4 and
+gvisor-tap-vsock v0.9.1 sources confirmed the distinction
+between transmit and receive diagnostic paths.
+The receive path wraps its errors with packet-read context,
+whereas the transmit path logs the returned error directly.
+
+The corrective dependency logging change recognizes the
+observed write closure shape as the existing `transport_closed`
+category. It requires the expected operation, transport,
+terminal error text, and structurally separated non-empty
+endpoint strings. Endpoint identities are not emitted.
+
+The existing receive classification and strict lifecycle
+evidence validation remain unchanged. A classified closure
+does not independently establish a successful shutdown.
+
+The positive regression failed before implementation while
+all nine negative cases passed. After implementation all ten
+cases passed. The complete dependency logging race suite
+also passed with 50 repetitions.
+
+These regressions establish classifier behavior, not native
+Windows/Hyper-V acceptance. Both original native runs remain
+failed strict acceptance results. New native qualification
+is required after the correction.
+
 ## Decision
 
 Pending evaluation.

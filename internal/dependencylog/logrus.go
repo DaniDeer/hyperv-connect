@@ -55,9 +55,13 @@ func (h *logrusHook) Fire(entry *logrus.Entry) error {
 }
 
 // transportTerminationCategory recognizes only the pinned gvisor tap
-// Switch.Accept packet-read errors that wrap io.EOF or net.ErrClosed.
+// packet-read and Hyper-V socket write termination errors.
 // The message is inspected in memory and is never retained or emitted.
 func transportTerminationCategory(message string) string {
+	if isGoWinIOWriteClosedError(message) {
+		return "transport_closed"
+	}
+
 	const prefix = "cannot receive packets from "
 
 	if !strings.HasPrefix(message, prefix) {
@@ -103,6 +107,28 @@ func transportTerminationCategory(message string) string {
 	default:
 		return ""
 	}
+}
+
+// isGoWinIOWriteClosedError recognizes the pinned go-winio closed-socket
+// write error emitted directly by gvisor tap's packet transmission path.
+// Other write errors remain unclassified.
+func isGoWinIOWriteClosedError(message string) bool {
+	const prefix = "write hvsock "
+	const suffix = ": socket closed: use of closed network connection"
+
+	addresses, ok := strings.CutPrefix(message, prefix)
+	if !ok {
+		return false
+	}
+
+	addresses, ok = strings.CutSuffix(addresses, suffix)
+	if !ok {
+		return false
+	}
+
+	local, remote, ok := strings.Cut(addresses, "->")
+	return ok && local != "" && remote != "" &&
+		!strings.Contains(remote, "->")
 }
 
 // isGoWinIOTransportClosedError recognizes terminal errors from the pinned
