@@ -1051,7 +1051,7 @@ try {
             (New-CapacityTestSnapshot `
                 -Time $capacityBaseTime.AddSeconds(16) `
                 -TCPActive 0 -UDPActive 1 `
-                -TCPRequests 3 -UDPRequests 3)
+                -TCPRequests 2 -UDPRequests 3)
         )
         if (Get-CapacityTCPReleaseSnapshot `
             -Records $staleCounters -Baseline $capacityBaseline) {
