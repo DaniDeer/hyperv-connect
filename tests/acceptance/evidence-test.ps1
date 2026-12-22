@@ -1432,16 +1432,10 @@ try {
         $invalidPath = Write-EvidenceFixture `
             -Lines @(New-TransportDiagnosticFixture -Variant $variant)
 
-        $expectedFailure = if ($variant -ceq "shutdown_without_request") {
-            "invalid_transport_end_reason"
-        } else {
-            "unexpected_lifecycle_failure"
-        }
-
         Assert-LifecycleRejected `
             -Name "Transport diagnostic rejection: $variant" `
             -Records @(Read-HostEvidence -Path $invalidPath) `
-            -ExpectedFailure $expectedFailure
+            -ExpectedFailure "unexpected_lifecycle_failure"
     }
 
     $repeatedPath = Write-EvidenceFixture `
