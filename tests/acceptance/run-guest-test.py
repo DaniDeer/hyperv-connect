@@ -326,6 +326,40 @@ class NetworkProbeWrapperTests(unittest.TestCase):
         self.assertEqual(contents, result.stdout)
 
 
+    def test_tcp_release_wait_argument_is_capacity_phase_only(self):
+        for capacity in (0, 1):
+            for phase in (
+                "initial", "recovered", "capacity", "hold", "shutdown",
+            ):
+                with self.subTest(capacity=capacity, phase=phase):
+                    result, _ = self.invoke_wrapper(
+                        'GUEST_ADDRESS=192.0.2.2/24; '
+                        'TCP_ALLOWED_1=192.0.2.10:8080; '
+                        'TCP_ALLOWED_2=192.0.2.20:9090; '
+                        'TCP_DENIED=192.0.2.53:53; '
+                        'UDP_ECHO=192.0.2.1:9000; '
+                        'UDP_ALLOWED=192.0.2.54:53; '
+                        'UDP_DENIED=192.0.2.53:53; '
+                        'GATEWAY_IP=192.0.2.1; '
+                        'TEST_FQDN=gateway.example; '
+                        'EXPECTED_IPV4=192.0.2.1; '
+                        f'capacity_mode={capacity}; '
+                        'python3() { printf "ARGS:%s\\n" "$*"; } '
+                        f'; invoke_network_probes {phase}'
+                    )
+
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
+                    expected = bool(
+                        capacity and phase in ("initial", "recovered")
+                    )
+
+                    self.assertEqual(
+                        "--wait-for-tcp-release" in result.stdout.split(),
+                        expected,
+                    )
+
+
 class ShutdownAuthorizationTests(unittest.TestCase):
     def authorize(self, input_text, timeout="300"):
         environment = os.environ.copy()

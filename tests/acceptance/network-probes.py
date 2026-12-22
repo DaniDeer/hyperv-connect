@@ -53,7 +53,7 @@ def endpoint(value):
         ) from None
 
 
-def open_authorized_tcp(target, source, wait_for_release=True):
+def open_authorized_tcp(target, source, wait_for_release=False):
     attempts = TCP_ADMISSION_MAX_ATTEMPTS if wait_for_release else 1
     deadline = (
         time.monotonic() + TCP_ADMISSION_RELEASE_TIMEOUT
@@ -111,7 +111,7 @@ def open_authorized_tcp(target, source, wait_for_release=True):
     raise RuntimeError("Timed out waiting for the authorized TCP session slot")
 
 
-def tcp_probe(target, source, denied=False, wait_for_release=True):
+def tcp_probe(target, source, denied=False, wait_for_release=False):
     if denied:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(TIMEOUT)
@@ -245,7 +245,7 @@ def run_external_capacity_probes(args, source):
         tcp.close()
         udp.close()
 
-    tcp_probe(args.tcp_allowed[1], source)
+    tcp_probe(args.tcp_allowed[1], source, wait_for_release=True)
     print("[PASS] TCP capacity released and readmitted", flush=True)
     wait_for_udp_idle_timeout()
 
@@ -775,6 +775,11 @@ def parse_args():
     parser.add_argument("--expected-ipv4", type=ipaddress.IPv4Address)
     parser.add_argument("--ready-file")
     parser.add_argument("--receipt-token")
+    parser.add_argument(
+        "--wait-for-tcp-release",
+        action="store_true",
+        help="Permit bounded TCP readmission retries between capacity probes",
+    )
     parser.add_argument("--udp-denied", type=endpoint)
     parser.add_argument("--dns-rcode", type=int, choices=range(16), default=3)
     parser.add_argument(
@@ -790,6 +795,9 @@ def parse_args():
         help="Validate probe configuration without network operations",
     )
     args = parser.parse_args()
+
+    if args.wait_for_tcp_release and args.phase not in ("initial", "recovered"):
+        parser.error("TCP release wait requires initial or recovered probes")
 
     if args.phase in ("initial", "capacity", "recovered", "hold", "shutdown"):
         if len(set(args.tcp_allowed)) < 2:
@@ -837,8 +845,12 @@ def main():
         udp_echo(args.udp_echo, source)
 
     if args.phase in ("initial", "recovered"):
-        for target in args.tcp_allowed:
-            tcp_probe(target, source)
+        for index, target in enumerate(args.tcp_allowed):
+            tcp_probe(
+                target,
+                source,
+                wait_for_release=args.wait_for_tcp_release and index > 0,
+            )
 
     if args.phase == "initial":
         tcp_probe(args.tcp_denied, source, denied=True)

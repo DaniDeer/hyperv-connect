@@ -466,16 +466,22 @@ admission probes, confirms the extra attempts were rejected
 by same-runtime host events and metric deltas, keeps both
 accepted flows active through a fresh periodic snapshot,
 checks TCP release and readmission, and waits for UDP idle
-expiration before readmission. Capacity-mode TCP retries are
-accepted only between the primary and readmitted successful
-flow completions. The initial intentional saturation rejection
-must precede the primary completion; a readmission retry cannot
-satisfy that evidence. Before starting the recovery hold, the
-host requires a later periodic snapshot with zero active TCP
-sessions and exact request and rejection deltas for the completed
-readmission. The hold and shutdown probes themselves remain
-single-attempt operations after their existing synchronization
-barriers. It also checks the local HTTP
+expiration before readmission. Standard-mode authorized TCP
+probes remain single-attempt operations. In capacity mode, only the subsequent authorized
+TCP probes in the initial and recovered phases may retry a
+refused connection within the bounded readmission deadline.
+The first authorized connection, policy rejection probes,
+and synchronized hold and shutdown probes remain single-attempt
+operations.
+
+Host evidence distinguishes intentional saturation from
+readmission retries using a qualifying same-runtime saturation
+snapshot and exact metric deltas. Concurrent flow completion
+ordering does not independently establish admission or slot
+release. Successful readmission requires a real connection,
+completed flow evidence, and a later same-runtime periodic
+snapshot with zero active TCP sessions and exact request and
+rejection deltas. It also checks the local HTTP
 connection limit and waiting-request admission, DNS TCP
 connection limit and waiting-request admission, and local
 DNS UDP connectivity. Local gateway traffic uses direct

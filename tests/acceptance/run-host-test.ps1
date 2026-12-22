@@ -544,7 +544,7 @@ try {
         }
     }
 
-    Test-Case "Reject initial TCP capacity rejection before first success" {
+    Test-Case "Accept delayed first TCP completion during capacity readmission" {
         $records = @(
             $initial[0]
             $initialCapacityWait[2]
@@ -555,8 +555,27 @@ try {
             $initial[5]
         )
 
+        if (-not (Test-InitialFlowReadiness -Records $records -RequireCapacity)) {
+            throw "Concurrent TCP completion ordering rejected valid capacity evidence."
+        }
+
+        if (Test-InitialFlowReadiness -Records $records) {
+            throw "Concurrent capacity rejection passed standard acceptance."
+        }
+    }
+
+    Test-Case "Reject early TCP capacity rejection without two successful completions" {
+        $records = @(
+            $initial[0]
+            $initialCapacityWait[2]
+            $initial[1]
+            $initial[3]
+            $initial[4]
+            $initial[5]
+        )
+
         if (Test-InitialFlowReadiness -Records $records -RequireCapacity) {
-            throw "A rejection before the first TCP success was treated as release wait."
+            throw "Incomplete TCP evidence was accepted after early rejection."
         }
     }
 
@@ -934,6 +953,57 @@ try {
             -RequireReadmission
     }
 
+    $readmissionBeforeClose = @(
+        $readmissionWithRetry[0..2]
+        [PSCustomObject]@{
+            msg = "flow.rejected"
+            'runtime.id' = 1
+            protocol = "tcp"
+            reason = "capacity"
+            time = $capacityBaseTime.AddSeconds(11.5).ToString("o")
+        }
+        $readmissionWithRetry[3]
+        $readmissionWithRetry[5..($readmissionWithRetry.Count - 1)]
+    )
+
+    Test-Case "Accept TCP readmission retry before primary flow completion" {
+        Assert-CapacityEvidence `
+            -Records $readmissionBeforeClose `
+            -Baseline $capacityBaseline `
+            -RequireReadmission
+
+        $release = Get-CapacityTCPReleaseSnapshot `
+            -Records $readmissionBeforeClose `
+            -Baseline $capacityBaseline
+
+        if (
+            $null -eq $release -or
+            $release.Time -ne $capacityBaseTime.AddSeconds(16)
+        ) {
+            throw "Release evidence omitted an early readmission retry."
+        }
+    }
+
+    Test-Case "Reject ambiguous TCP saturation before qualifying snapshot" {
+        $records = @(
+            $capacityEvents
+            [PSCustomObject]@{
+                msg = "flow.rejected"
+                'runtime.id' = 1
+                protocol = "tcp"
+                reason = "capacity"
+                time = $capacityBaseTime.AddSeconds(4).ToString("o")
+            }
+            $capacitySnapshot
+        )
+
+        Assert-Throws {
+            Assert-CapacityEvidence `
+                -Records $records `
+                -Baseline $capacityBaseline
+        } "Missing or ambiguous tcp capacity rejection evidence"
+    }
+
     Test-Case "Require readmission release snapshot for final capacity evidence" {
         $withoutRelease = @(
             $readmissionRecords | Where-Object {
@@ -1198,6 +1268,30 @@ try {
 
         if (Test-RecoveredFlowReadiness -Records $capacityRecoveryWait) {
             throw "Recovered preliminary capacity rejection passed standard mode."
+        }
+    }
+
+    Test-Case "Accept delayed recovered TCP completion during capacity readmission" {
+        $records = @(
+            $capacityRecovery[0..12]
+            [PSCustomObject]@{
+                msg = "flow.rejected"
+                'runtime.id' = 2
+                protocol = "tcp"
+                reason = "capacity"
+            }
+            $capacityRecovery[13..15]
+        )
+
+        if (-not (Test-RecoveredFlowReadiness `
+            -Records $records `
+            -RequireCapacity `
+            -CapacityBaseline $capacityBaseline)) {
+            throw "Concurrent recovered TCP completion ordering was rejected."
+        }
+
+        if (Test-RecoveredFlowReadiness -Records $records) {
+            throw "Concurrent recovered capacity rejection passed standard acceptance."
         }
     }
 

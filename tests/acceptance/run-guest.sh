@@ -112,6 +112,11 @@ invoke_network_probes() {
         )
     fi
 
+    local tcp_release_args=()
+    if ((capacity_mode == 1)) && [[ "$phase" == "initial" || "$phase" == "recovered" ]]; then
+        tcp_release_args=(--wait-for-tcp-release)
+    fi
+
     python3 -B "$ROOT/network-probes.py" "$phase" \
         --source "${GUEST_ADDRESS%/*}" \
         --tcp-allowed "$TCP_ALLOWED_1" \
@@ -121,7 +126,7 @@ invoke_network_probes() {
         --udp-allowed "$UDP_ALLOWED" \
         --udp-denied "$UDP_DENIED" \
         --dns-rcode "$dns_rcode" \
-        "${local_capacity_args[@]}" "$@"
+        "${local_capacity_args[@]}" "${tcp_release_args[@]}" "$@"
 }
 
 network_probes() {

@@ -78,7 +78,9 @@ class CapacityProbeTests(unittest.TestCase):
 
         self.assertEqual(idle_wait.call_count, 3)
         sleep.assert_called_once_with(probes.CAPACITY_SNAPSHOT_GRACE)
-        tcp_probe.assert_called_once_with(args.tcp_allowed[1], LOOPBACK)
+        tcp_probe.assert_called_once_with(
+            args.tcp_allowed[1], LOOPBACK, wait_for_release=True,
+        )
         tcp_admitted.close.assert_called_once()
         udp_admitted.close.assert_called_once()
         udp_readmitted.__enter__.return_value.connect.assert_called_once_with(
@@ -753,6 +755,28 @@ class NetworkProbeTests(unittest.TestCase):
             with connection:
                 self.assertEqual(address[0], LOOPBACK)
 
+    def test_standard_tcp_refusal_is_not_retried(self):
+        sock = unittest.mock.MagicMock()
+        sock.connect_ex.side_effect = [errno.ECONNREFUSED, 0]
+
+        output = io.StringIO()
+
+        with (
+            patch.object(probes.socket, "socket", return_value=sock),
+            patch.object(probes.time, "sleep") as sleep,
+            contextlib.redirect_stdout(output),
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "Unexpected TCP connection result",
+            ):
+                probes.tcp_probe((LOOPBACK, 443), LOOPBACK)
+
+        sock.connect_ex.assert_called_once()
+        sock.close.assert_called_once()
+        sleep.assert_not_called()
+        self.assertNotIn("[PASS]", output.getvalue())
+
     def test_authorized_tcp_waits_for_one_session_slot_release(self):
         now = [0.0]
         release_at = 0.3
@@ -784,7 +808,7 @@ class NetworkProbeTests(unittest.TestCase):
             patch.object(probes.time, "sleep", side_effect=sleep) as sleep_call,
             contextlib.redirect_stdout(output),
         ):
-            probes.tcp_probe((LOOPBACK, 443), LOOPBACK)
+            probes.tcp_probe((LOOPBACK, 443), LOOPBACK, wait_for_release=True)
 
         self.assertEqual(len(attempts), 3)
         self.assertGreaterEqual(attempts[-1], release_at)
@@ -824,7 +848,7 @@ class NetworkProbeTests(unittest.TestCase):
                 RuntimeError,
                 "Timed out waiting for the authorized TCP session slot",
             ):
-                probes.tcp_probe((LOOPBACK, 443), LOOPBACK)
+                probes.tcp_probe((LOOPBACK, 443), LOOPBACK, wait_for_release=True)
 
         self.assertEqual(len(attempts), probes.TCP_ADMISSION_MAX_ATTEMPTS)
         self.assertLessEqual(now[0], probes.TCP_ADMISSION_RELEASE_TIMEOUT)
@@ -841,7 +865,7 @@ class NetworkProbeTests(unittest.TestCase):
             contextlib.redirect_stdout(output),
         ):
             with self.assertRaisesRegex(RuntimeError, "Unexpected TCP"):
-                probes.tcp_probe((LOOPBACK, 443), LOOPBACK)
+                probes.tcp_probe((LOOPBACK, 443), LOOPBACK, wait_for_release=True)
 
         sock.close.assert_called_once()
         sleep.assert_not_called()
@@ -1117,12 +1141,101 @@ class NetworkProbeTests(unittest.TestCase):
             output.getvalue(),
         )
 
+    def test_sequential_tcp_retry_is_capacity_only(self):
+        targets = [(LOOPBACK, 8080), (LOOPBACK, 9090)]
+
+        for phase in ("initial", "recovered"):
+            for capacity in (False, True):
+                with self.subTest(phase=phase, capacity=capacity):
+                    arguments = argparse.Namespace(
+                        phase=phase,
+                        validate_only=False,
+                        source=LOOPBACK,
+                        tcp_allowed=targets,
+                        tcp_denied=(LOOPBACK, 81),
+                        udp_echo=(LOOPBACK, 9000),
+                        udp_allowed=(LOOPBACK, 53),
+                        udp_denied=(LOOPBACK, 54),
+                        dns_rcode=3,
+                        wait_for_tcp_release=capacity,
+                    )
+
+                    with (
+                        patch.object(
+                            probes, "parse_args", return_value=arguments,
+                        ),
+                        patch.object(probes, "tcp_probe") as tcp_probe,
+                        patch.object(probes, "udp_echo"),
+                        patch.object(probes, "udp_denied_probe"),
+                        patch.object(probes, "udp_dns_probe"),
+                        contextlib.redirect_stdout(io.StringIO()),
+                    ):
+                        probes.main()
+
+                    expected = [
+                        unittest.mock.call(
+                            targets[0], LOOPBACK, wait_for_release=False,
+                        ),
+                        unittest.mock.call(
+                            targets[1], LOOPBACK, wait_for_release=capacity,
+                        ),
+                    ]
+
+                    if phase == "initial":
+                        expected.append(
+                            unittest.mock.call(
+                                arguments.tcp_denied, LOOPBACK, denied=True,
+                            )
+                        )
+
+                    self.assertEqual(tcp_probe.call_args_list, expected)
+
+    def test_first_capacity_tcp_refusal_aborts_phase(self):
+        arguments = argparse.Namespace(
+            phase="initial",
+            validate_only=False,
+            source=LOOPBACK,
+            tcp_allowed=[(LOOPBACK, 8080), (LOOPBACK, 9090)],
+            tcp_denied=(LOOPBACK, 81),
+            udp_echo=(LOOPBACK, 9000),
+            udp_allowed=(LOOPBACK, 53),
+            udp_denied=(LOOPBACK, 54),
+            dns_rcode=3,
+            wait_for_tcp_release=True,
+        )
+
+        sock = unittest.mock.MagicMock()
+        sock.connect_ex.side_effect = [errno.ECONNREFUSED, 0]
+
+        output = io.StringIO()
+
+        with (
+            patch.object(probes, "parse_args", return_value=arguments),
+            patch.object(probes.socket, "socket", return_value=sock),
+            patch.object(probes, "udp_echo"),
+            patch.object(probes, "udp_dns_probe") as udp_probe,
+            patch.object(probes, "udp_denied_probe") as denied_probe,
+            patch.object(probes.time, "sleep") as sleep,
+            contextlib.redirect_stdout(output),
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError, "Unexpected TCP connection result",
+            ):
+                probes.main()
+
+        sock.connect_ex.assert_called_once()
+        sleep.assert_not_called()
+        udp_probe.assert_not_called()
+        denied_probe.assert_not_called()
+        self.assertNotIn("[PASS]", output.getvalue())
+
     def test_other_phases_have_no_shutdown_receipt(self):
         for phase in ("initial", "recovered"):
             with self.subTest(phase=phase):
                 arguments = argparse.Namespace(
                     phase=phase,
                     validate_only=False,
+                    wait_for_tcp_release=False,
                     source=LOOPBACK,
                     tcp_allowed=[(LOOPBACK, 80)],
                     tcp_denied=(LOOPBACK, 81),

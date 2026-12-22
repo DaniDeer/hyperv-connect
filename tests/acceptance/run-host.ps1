@@ -403,6 +403,10 @@ function Test-InitialFlowReadiness {
         }
     }
 
+    if ($RequireCapacity -and $tcp.Count -ne 2) {
+        return $false
+    }
+
     if ($tcpCapacityIndexes.Count -gt 0) {
         if (
             -not $RequireCapacity -or
@@ -414,7 +418,6 @@ function Test-InitialFlowReadiness {
 
         foreach ($index in $tcpCapacityIndexes) {
             if (
-                $index -le $tcpSuccessIndexes[0] -or
                 $index -ge $tcpSuccessIndexes[1]
             ) {
                 return $false
@@ -447,6 +450,40 @@ function Get-RecoveredRuntimeRecords {
     $Records | Where-Object {
         $_.PSObject.Properties["runtime.id"] -and
         $_.'runtime.id' -eq $runtimeID
+    }
+}
+
+function Get-CapacitySaturationSnapshot {
+    param(
+        [object[]]$runtime,
+        [object]$Baseline,
+        [DateTimeOffset]$primaryTCPClosedTime,
+        [switch]$RequireFreshSnapshot
+    )
+
+    $qualifying = @(
+        $runtime | Where-Object {
+            $_.msg -ceq "metrics.snapshot" -and
+            $_.trigger -ceq "periodic" -and
+            [DateTimeOffset]$_.time -gt $Baseline.Time -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "active") -eq 1 -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "udp" -Name "active") -eq 1 -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "requests") -eq ($Baseline.TCPRequests + 2) -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "udp" -Name "requests") -eq ($Baseline.UDPRequests + 2) -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "rejections" -Reason "capacity") -eq ($Baseline.TCPRejected + 1) -and
+            (Get-CapacityMetric -Snapshot $_ -Protocol "udp" -Name "rejections" -Reason "capacity") -eq ($Baseline.UDPRejected + 1) -and
+            ([DateTimeOffset]$_.time -lt $primaryTCPClosedTime) -and
+            (
+                -not $RequireFreshSnapshot -or
+                (([DateTimeOffset]::UtcNow - [DateTimeOffset]$_.time).TotalSeconds -ge 0 -and
+                    ([DateTimeOffset]::UtcNow - [DateTimeOffset]$_.time).TotalSeconds -le 15)
+            )
+        }
+    )
+
+
+    if ($qualifying.Count -gt 0) {
+        return $qualifying[-1]
     }
 }
 
@@ -500,11 +537,36 @@ function Get-CapacityTCPReleaseSnapshot {
         return
     }
 
-    $readmissionRetries = @(
-        $capacityIndexes | Where-Object {
-            $_ -gt $successIndexes[0] -and $_ -lt $successIndexes[1]
-        }
+    $saturationSnapshot = Get-CapacitySaturationSnapshot `
+        -Runtime $runtime `
+        -Baseline $Baseline `
+        -PrimaryTCPClosedTime $successTimes[0]
+
+    if ($null -eq $saturationSnapshot) {
+        return
+    }
+
+    $saturationIndex = [Array]::IndexOf($runtime, $saturationSnapshot)
+    if ($saturationIndex -lt 0) {
+        return
+    }
+
+    $saturationRejections = @(
+        $capacityIndexes | Where-Object { $_ -lt $saturationIndex }
     )
+    $readmissionRetries = @(
+        $capacityIndexes | Where-Object { $_ -gt $saturationIndex }
+    )
+
+    if (
+        $saturationRejections.Count -ne 1 -or
+        $readmissionRetries.Count -ge $script:TCPAdmissionMaxAttempts -or
+        @($readmissionRetries | Where-Object {
+            $_ -ge $successIndexes[1]
+        }).Count -gt 0
+    ) {
+        return
+    }
     $expectedRequests = $Baseline.TCPRequests + 3 + $readmissionRetries.Count
     $expectedRejections = $Baseline.TCPRejected + 1 + $readmissionRetries.Count
     $snapshots = @(
@@ -625,7 +687,6 @@ function Test-RecoveredFlowReadiness {
 
     foreach ($index in $tcpCapacityIndexes) {
         if (
-            $index -le $tcpSuccessIndexes[0] -or
             $index -ge $tcpSuccessIndexes[1]
         ) {
             return $false
@@ -898,17 +959,9 @@ function Assert-CapacityEvidence {
         throw "Unexpected TCP policy rejection during capacity qualification."
     }
 
-    $primaryTCPClosedIndex = if ($tcpSuccessIndexes.Count -gt 0) {
-        $tcpSuccessIndexes[0]
-    } else {
-        [int]::MaxValue
+    if ($tcpCapacityIndexes.Count -eq 0) {
+        throw "Missing or ambiguous tcp capacity rejection evidence."
     }
-    $saturationTCPRejections = @(
-        $tcpCapacityIndexes | Where-Object { $_ -lt $primaryTCPClosedIndex }
-    )
-    $readmissionTCPRejections = @(
-        $tcpCapacityIndexes | Where-Object { $_ -gt $primaryTCPClosedIndex }
-    )
 
     $primaryTCPClosedTime = if ($tcpSuccessTimes.Count -gt 0) {
         $tcpSuccessTimes[0]
@@ -916,8 +969,43 @@ function Assert-CapacityEvidence {
         [DateTimeOffset]::MaxValue
     }
 
-    if ($saturationTCPRejections.Count -ne 1) {
+    $saturationSnapshot = Get-CapacitySaturationSnapshot `
+        -Runtime $runtime `
+        -Baseline $Baseline `
+        -PrimaryTCPClosedTime $primaryTCPClosedTime `
+        -RequireFreshSnapshot:$RequireFreshSnapshot
+
+    if ($null -eq $saturationSnapshot) {
+        throw "No same-runtime metric snapshot confirms both protocols active after capacity rejection."
+    }
+
+    $saturationIndex = [Array]::IndexOf($runtime, $saturationSnapshot)
+
+    if ($saturationIndex -lt 0) {
         throw "Missing or ambiguous tcp capacity rejection evidence."
+    }
+
+    $saturationTCPRejections = @(
+        $tcpCapacityIndexes | Where-Object { $_ -lt $saturationIndex }
+    )
+    $readmissionTCPRejections = @(
+        $tcpCapacityIndexes | Where-Object { $_ -gt $saturationIndex }
+    )
+
+    if (
+        $saturationTCPRejections.Count -ne 1 -or
+        [DateTimeOffset]$runtime[$saturationTCPRejections[0]].time -gt
+            [DateTimeOffset]$saturationSnapshot.time
+    ) {
+        throw "Missing or ambiguous tcp capacity rejection evidence."
+    }
+
+    if (
+        [Array]::IndexOf($runtime, $udpCapacityEvents[0]) -ge $saturationIndex -or
+        [DateTimeOffset]$udpCapacityEvents[0].time -gt
+            [DateTimeOffset]$saturationSnapshot.time
+    ) {
+        throw "Missing or ambiguous udp capacity rejection evidence."
     }
 
     if ($readmissionTCPRejections.Count -ge $script:TCPAdmissionMaxAttempts) {
@@ -931,30 +1019,6 @@ function Assert-CapacityEvidence {
         }).Count -gt 0
     ) {
         throw "TCP capacity rejection occurred after successful readmission."
-    }
-
-    $qualifying = @(
-        $runtime | Where-Object {
-            $_.msg -ceq "metrics.snapshot" -and
-            $_.trigger -ceq "periodic" -and
-            [DateTimeOffset]$_.time -gt $Baseline.Time -and
-            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "active") -eq 1 -and
-            (Get-CapacityMetric -Snapshot $_ -Protocol "udp" -Name "active") -eq 1 -and
-            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "requests") -eq ($Baseline.TCPRequests + 2) -and
-            (Get-CapacityMetric -Snapshot $_ -Protocol "udp" -Name "requests") -eq ($Baseline.UDPRequests + 2) -and
-            (Get-CapacityMetric -Snapshot $_ -Protocol "tcp" -Name "rejections" -Reason "capacity") -eq ($Baseline.TCPRejected + 1) -and
-            (Get-CapacityMetric -Snapshot $_ -Protocol "udp" -Name "rejections" -Reason "capacity") -eq ($Baseline.UDPRejected + 1) -and
-            ([DateTimeOffset]$_.time -lt $primaryTCPClosedTime) -and
-            (
-                -not $RequireFreshSnapshot -or
-                (([DateTimeOffset]::UtcNow - [DateTimeOffset]$_.time).TotalSeconds -ge 0 -and
-                    ([DateTimeOffset]::UtcNow - [DateTimeOffset]$_.time).TotalSeconds -le 15)
-            )
-        }
-    )
-
-    if ($qualifying.Count -lt 1) {
-        throw "No same-runtime metric snapshot confirms both protocols active after capacity rejection."
     }
 
     if ($RequireReadmission) {

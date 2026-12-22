@@ -2943,18 +2943,28 @@ can encounter the configured one-session limit after the close
 log but before the host-side slot is released. The capacity limit
 and production forwarding behavior are unchanged.
 
-Acceptance probes now retry only a refused authorized TCP
-connection, with no more than eight attempts and a ten-second
-deadline. They pass only after a real connection succeeds; other
-socket errors fail immediately. Host validation permits capacity
-rejections only between the corresponding successful TCP probe
-completions in capacity mode. The deliberate saturation event is
-attributed only before the primary held TCP flow completes, so a
-readmission retry cannot satisfy the saturation check. Readmission
-also requires a later same-runtime periodic snapshot with zero
-active TCP sessions and exact request and rejection deltas before
-the occupied recovery hold can qualify. Recovery and shutdown
-holds remain single-attempt probes after their existing barriers.
+The initial acceptance-tooling correction introduced bounded
+retries for refused authorized TCP connections. Subsequent
+controlled review restricted these retries explicitly to
+subsequent authorized TCP probes in the initial and recovered
+capacity phases, with no more than eight attempts and a
+ten-second deadline. Standard-mode probes and the first authorized
+TCP probe remain single-attempt operations. A real successful
+connection is required; other socket errors fail immediately.
+
+Host validation distinguishes intentional saturation from
+readmission retries using same-runtime saturation evidence and
+exact metric deltas rather than relying exclusively on concurrent
+flow completion ordering. A readmission retry cannot satisfy the
+intentional saturation requirement.
+
+Readmission requires successful connection and completion
+evidence, followed by a fresh same-runtime periodic snapshot
+with zero active TCP sessions and exact request and rejection
+deltas. The inactive metric is evidence of observed flow state,
+not an independent guarantee of session-slot ownership.
+Policy rejection, recovery hold, and shutdown hold probes remain
+single-attempt operations.
 
 Deterministic regressions cover delayed release, bounded failure
 when release does not occur, non-capacity socket errors, evidence
