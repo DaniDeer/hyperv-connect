@@ -9,15 +9,17 @@ import (
 	"net"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/containers/gvisor-tap-vsock/pkg/tap"
 	"github.com/containers/gvisor-tap-vsock/pkg/types"
 	"github.com/sirupsen/logrus"
-	"golang.org/x/sys/windows"
 )
 
 func TestLogrusHookClassifiesPinnedWindowsHostAbort(t *testing.T) {
+	const wsaConnAborted = syscall.Errno(10053)
+
 	standardLogger := logrus.StandardLogger()
 	previousOutput := standardLogger.Out
 	previousFormatter := standardLogger.Formatter
@@ -29,7 +31,7 @@ func TestLogrusHookClassifiesPinnedWindowsHostAbort(t *testing.T) {
 		standardLogger.ReplaceHooks(previousHooks)
 	})
 
-	if got := windows.WSAECONNABORTED.Error(); got !=
+	if got := wsaConnAborted.Error(); got !=
 		"An established connection was aborted by the software in your host machine." {
 		t.Fatalf("unexpected pinned WSAECONNABORTED text: %q", got)
 	}
@@ -47,7 +49,7 @@ func TestLogrusHookClassifiesPinnedWindowsHostAbort(t *testing.T) {
 		Net:    "hvsock",
 		Source: testNetAddr("local-vsock:local-service"),
 		Addr:   testNetAddr("remote-vsock:remote-service"),
-		Err:    os.NewSyscallError("wsarecv", windows.WSAECONNABORTED),
+		Err:    os.NewSyscallError("wsarecv", wsaConnAborted),
 	}
 
 	var output bytes.Buffer
@@ -74,7 +76,7 @@ func TestLogrusHookClassifiesPinnedWindowsHostAbort(t *testing.T) {
 	if strings.Contains(output.String(), gotErr.Error()) ||
 		strings.Contains(output.String(), "local-vsock") ||
 		strings.Contains(output.String(), "remote-vsock") ||
-		!errors.Is(readErr, windows.WSAECONNABORTED) {
+		!errors.Is(readErr, wsaConnAborted) {
 		t.Fatal("raw dependency message leaked or native cause was not preserved")
 	}
 }
