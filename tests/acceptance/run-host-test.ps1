@@ -627,61 +627,6 @@ try {
         }
     }
 
-    $recoveredCapacityWait = @(
-        $recovered[0..7]
-        [PSCustomObject]@{
-            msg = "flow.rejected"
-            'runtime.id' = 2
-            protocol = "tcp"
-            reason = "capacity"
-        }
-        $recovered[8..9]
-    )
-
-    Test-Case "Allow recovered TCP slot wait only in capacity mode" {
-        if (-not (Test-RecoveredFlowReadiness `
-            -Records $recoveredCapacityWait -RequireCapacity)) {
-            throw "Recovered TCP admission after session release was rejected."
-        }
-
-        if (Test-RecoveredFlowReadiness -Records $recoveredCapacityWait) {
-            throw "Recovered preliminary capacity rejection passed standard mode."
-        }
-    }
-
-    Test-Case "Reject recovered TCP retry without a later successful completion" {
-        $records = @(
-            $recovered[0..7]
-            [PSCustomObject]@{
-                msg = "flow.rejected"
-                'runtime.id' = 2
-                protocol = "tcp"
-                reason = "capacity"
-            }
-            $recovered[9]
-        )
-        if (Test-RecoveredFlowReadiness `
-            -Records $records -RequireCapacity) {
-            throw "Failed recovered TCP retry was treated as successful."
-        }
-    }
-
-    Test-Case "Reject recovered capacity event after successful admission" {
-        $records = @(
-            $recovered
-            [PSCustomObject]@{
-                msg = "flow.rejected"
-                'runtime.id' = 2
-                protocol = "tcp"
-                reason = "capacity"
-            }
-        )
-        if (Test-RecoveredFlowReadiness `
-            -Records $records -RequireCapacity) {
-            throw "Post-admission capacity rejection was accepted."
-        }
-    }
-
     Test-Case "Reject missing runtime recovery" {
         if (Test-RecoveredFlowReadiness -Records $initial) {
             throw "Initial runtime accepted as recovered."
@@ -1231,6 +1176,67 @@ try {
             received_datagrams = 1
         }
     )
+
+    $capacityRecoveryWait = @(
+        $capacityRecovery[0..13]
+        [PSCustomObject]@{
+            msg = "flow.rejected"
+            'runtime.id' = 2
+            protocol = "tcp"
+            reason = "capacity"
+        }
+        $capacityRecovery[14..15]
+    )
+
+    Test-Case "Allow recovered TCP slot wait only in capacity mode" {
+        if (-not (Test-RecoveredFlowReadiness `
+            -Records $capacityRecoveryWait `
+            -RequireCapacity `
+            -CapacityBaseline $capacityBaseline)) {
+            throw "Recovered TCP admission after session release was rejected."
+        }
+
+        if (Test-RecoveredFlowReadiness -Records $capacityRecoveryWait) {
+            throw "Recovered preliminary capacity rejection passed standard mode."
+        }
+    }
+
+    Test-Case "Reject recovered TCP retry without a later successful completion" {
+        $records = @(
+            $capacityRecovery[0..13]
+            [PSCustomObject]@{
+                msg = "flow.rejected"
+                'runtime.id' = 2
+                protocol = "tcp"
+                reason = "capacity"
+            }
+            $capacityRecovery[15]
+        )
+        if (Test-RecoveredFlowReadiness `
+            -Records $records `
+            -RequireCapacity `
+            -CapacityBaseline $capacityBaseline) {
+            throw "Failed recovered TCP retry was treated as successful."
+        }
+    }
+
+    Test-Case "Reject recovered capacity event after successful admission" {
+        $records = @(
+            $capacityRecovery
+            [PSCustomObject]@{
+                msg = "flow.rejected"
+                'runtime.id' = 2
+                protocol = "tcp"
+                reason = "capacity"
+            }
+        )
+        if (Test-RecoveredFlowReadiness `
+            -Records $records `
+            -RequireCapacity `
+            -CapacityBaseline $capacityBaseline) {
+            throw "Post-admission capacity rejection was accepted."
+        }
+    }
 
     Test-Case "Recover capacity from simultaneously occupied TCP and UDP flows" {
         if (-not (Test-RecoveredFlowReadiness `
