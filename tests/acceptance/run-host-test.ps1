@@ -1252,7 +1252,10 @@ try {
             $capacityRecovery | Where-Object {
                 -not (
                     $_.msg -ceq "metrics.snapshot" -and
-                    [DateTimeOffset]$_.time -eq $recoveryActiveTime
+                    (
+                        [DateTimeOffset]$_.time -eq $recoveryActiveTime -or
+                        [DateTimeOffset]$_.time -eq $capacityBaseTime.AddSeconds(16)
+                    )
                 )
             }
             (New-CapacityTestSnapshot `
