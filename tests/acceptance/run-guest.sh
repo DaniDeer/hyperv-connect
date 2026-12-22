@@ -129,6 +129,7 @@ network_probes() {
 start_recovery_hold() {
     local ready_file="$1"
 
+    # shellcheck disable=SC2016
     setsid bash -c '
         set -euo pipefail
         # shellcheck disable=SC1090,SC1091
@@ -403,7 +404,9 @@ run_acceptance() {
     guest_service_stopped || die "Guest service did not stop cleanly"
     service_owned=0
     printf '[PASS] Guest service inactive, dead and successful\n'
-    printf 'GUEST-ACCEPTED %s %s\n' "$SHUTDOWN_RECEIPT_TOKEN" "${shutdown_completion#SHUTDOWN-COMPLETE $SHUTDOWN_RECEIPT_TOKEN }"
+    shutdown_fields="${shutdown_completion#SHUTDOWN-COMPLETE }"
+    shutdown_fields="${shutdown_fields#"$SHUTDOWN_RECEIPT_TOKEN "}"
+    printf 'GUEST-ACCEPTED %s %s\n' "$SHUTDOWN_RECEIPT_TOKEN" "$shutdown_fields"
 
     printf '\nPASS: Guest acceptance sequence completed.\n'
     printf 'Evidence directory: %s\n' "$report_dir"
