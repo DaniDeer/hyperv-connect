@@ -216,19 +216,24 @@ func TestLogrusHookClassifiesPinnedGVisorPacketReadErrors(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			local, peer := net.Pipe()
-			defer peer.Close()
+			defer func() {
+				_ = peer.Close()
+			}()
 
-			var conn net.Conn = local
-			if test.readErr != nil {
+			var conn net.Conn
+			switch {
+			case test.readErr != nil:
 				conn = errorReadConn{Conn: local, err: test.readErr}
-			} else if test.packetBody {
+			case test.packetBody:
+				conn = local
 				go func() {
 					var header [4]byte
 					binary.BigEndian.PutUint32(header[:], 1)
 					_, _ = peer.Write(header[:])
 					_ = peer.Close()
 				}()
-			} else {
+			default:
+				conn = local
 				if err := peer.Close(); err != nil {
 					t.Fatal(err)
 				}
