@@ -703,7 +703,7 @@ try {
         }
     }
 
-    $capacityBaseTime = [DateTimeOffset]::UtcNow.AddSeconds(-40)
+    $capacityBaseTime = [DateTimeOffset]::UtcNow.AddSeconds(-24)
     $capacityBaseline = [PSCustomObject]@{
         RuntimeID = "1"
         Time = $capacityBaseTime
@@ -1106,7 +1106,7 @@ try {
         }
     }
 
-    $recoveryActiveTime = [DateTimeOffset]::UtcNow.AddSeconds(-5)
+    $recoveryActiveTime = $capacityBaseTime.AddSeconds(18)
     $capacityRecovery = @(
         [PSCustomObject]@{ msg = "vm.connected"; 'runtime.id' = 1 }
         $capacityEvents
