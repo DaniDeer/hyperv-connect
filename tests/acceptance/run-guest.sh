@@ -10,7 +10,8 @@ service_owned=0
 hold_pid=""
 hold_pgid=""
 hold_launching=0
-hold_pending_signal=""
+cancellation_signal=""
+cleanup_active=0
 capacity_mode=0
 
 die() {
@@ -49,9 +50,11 @@ guest_service_stopped() {
 # Invoked indirectly by the EXIT trap.
 # shellcheck disable=SC2329
 cleanup() {
-    local status=$?
-
-    trap - EXIT INT TERM
+    cleanup_active=1
+    # Ignore later terminal signals so they cannot interrupt bounded cleanup.
+    trap '' INT TERM
+    trap - EXIT
+    local status="$1"
     if [[ -n "$hold_pid" ]] && ! stop_owned_hold; then
         printf '[FAIL] Recovery hold process-group cleanup failed\n' >&2
         status=1
@@ -156,23 +159,33 @@ start_recovery_hold() {
 handle_hold_signal() {
     local signal="$1"
 
-    if ((hold_launching == 1)); then
-        [[ -n "$hold_pending_signal" ]] || hold_pending_signal="$signal"
+    if ((cleanup_active == 1)); then
         return 0
     fi
 
-    if [[ "$signal" == INT ]]; then
-        exit 130
-    fi
-    exit 143
+    [[ -n "$cancellation_signal" ]] || cancellation_signal="$signal"
+    ((hold_launching == 0)) || return 0
+
+    exit_for_cancellation
+}
+
+exit_for_cancellation() {
+    case "$cancellation_signal" in
+        INT)
+            cleanup_active=1
+            exit 130
+            ;;
+        TERM)
+            cleanup_active=1
+            exit 143
+            ;;
+        *) return 0 ;;
+    esac
 }
 
 process_pending_hold_signal() {
-    local signal="$hold_pending_signal"
-
-    hold_pending_signal=""
-    [[ -n "$signal" ]] || return 0
-    handle_hold_signal "$signal"
+    [[ -n "$cancellation_signal" ]] || return 0
+    exit_for_cancellation
 }
 
 stop_owned_hold() {
@@ -538,7 +551,7 @@ main() {
 
     mkdir -m 700 -- "$report_dir"
 
-    trap cleanup EXIT
+    trap 'cleanup "$?"' EXIT
     trap 'handle_hold_signal INT' INT
     trap 'handle_hold_signal TERM' TERM
 

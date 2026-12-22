@@ -2866,6 +2866,40 @@ Therefore the December 22 run remains a failed strict evidence
 acceptance, and native acceptance after this correction remains
 unverified.
 
+### Local and Hosted Qualification Boundary
+
+The focused dependency diagnostic test was executed locally on
+Linux AMD64 with the flake-provided Go 1.26.12 toolchain:
+
+- `go test -mod=readonly -race -count=50 -timeout=180s ./internal/dependencylog` passed.
+- `go test -mod=readonly -race -count=3 -timeout=180s ./...` passed.
+- `go vet -mod=readonly ./...` passed.
+
+Acceptance orchestration regressions were also run locally. The
+guest orchestrator suite, including mixed-signal registration and
+repeated-signal cleanup cases, passed 75 tests. Network probes,
+network performance, and recovery suites passed 40, 7, and 13
+tests respectively. These are local Linux tests, not native
+Windows/Hyper-V acceptance.
+
+The rootless Cloud container could evaluate the flake using
+Nix portable 2.20.6, but could not execute the full local
+`nix develop` workflow. Its `/nix/store` mount is unavailable:
+Bubblewrap could not create the user map, Proot reported that
+`ptrace` is not implemented, and the Nix devShell builder could
+not resolve its absolute `/nix/store/.../bash` path. This is an
+environment limitation, not a passing local canonical gate.
+The hosted Canonical Quality Gate and native Windows AMD64,
+Linux ARM64, and Nix Integration jobs provide those hosted
+results; their final-head workflow is recorded in the PR.
+
+Neither hosted Windows AMD64 tests nor this local Linux
+qualification establishes Windows/Hyper-V networking. The
+owner-operated native run that exposed the missing categories
+still fails strict evidence validation and remains the preserved
+historical result. A new owner-operated run is required after
+the correction before native acceptance can be claimed.
+
 ## Decision
 
 Pending evaluation.

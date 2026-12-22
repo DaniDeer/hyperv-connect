@@ -3,8 +3,10 @@
 
 from pathlib import Path
 import os
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -365,7 +367,9 @@ class ShutdownAuthorizationTests(unittest.TestCase):
 
 
 class RecoveryHoldOwnershipTests(unittest.TestCase):
-    def run_cancellation_stage(self, stage, signal_name):
+    def run_cancellation_stage(
+        self, stage, signal_name, second_stage=None, second_signal_name=None
+    ):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             bindir = root / "bin"
@@ -385,6 +389,8 @@ exec sleep 60
             env["SETSID_READY_FILE"] = str(root / "setsid.ready")
             env["SIGNAL_STAGE"] = stage
             env["SIGNAL_NAME"] = signal_name
+            env["SECOND_SIGNAL_STAGE"] = second_stage or ""
+            env["SECOND_SIGNAL_NAME"] = second_signal_name or ""
             result = subprocess.run(
                 [
                     "bash", "-c", r"""
@@ -396,19 +402,30 @@ mkdir "$report_dir"
 service_owned=1
 service_control() { printf 'service-stop\n' >>"$report_dir/events"; }
 guest_service_stopped() { return 0; }
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
 trap 'handle_hold_signal INT' INT
 trap 'handle_hold_signal TERM' TERM
 
 inject_cancel() {
     local command="$BASH_COMMAND"
-    local inject=0
+    local signal=""
     case "$SIGNAL_STAGE:$command" in
         pid:'hold_pid=$!'|pgid:'hold_pgid=$hold_pid'|registered:process_pending_hold_signal)
-            inject=1
+            if [[ "${FIRST_SIGNAL_SENT:-0}" == 0 ]]; then
+                FIRST_SIGNAL_SENT=1
+                signal="$SIGNAL_NAME"
+            fi
             ;;
     esac
-    ((inject == 1)) || return 0
+    case "$SECOND_SIGNAL_STAGE:$command" in
+        pid:'hold_pid=$!'|pgid:'hold_pgid=$hold_pid'|registered:process_pending_hold_signal)
+            if [[ -n "$SECOND_SIGNAL_STAGE" && "${SECOND_SIGNAL_SENT:-0}" == 0 ]]; then
+                SECOND_SIGNAL_SENT=1
+                signal="$SECOND_SIGNAL_NAME"
+            fi
+            ;;
+    esac
+    [[ -n "$signal" ]] || return 0
     trap - DEBUG
     if [[ "$SIGNAL_STAGE" == registered ]]; then
         for _ in {1..100}; do
@@ -417,7 +434,10 @@ inject_cancel() {
         done
         [[ -e "$SETSID_READY_FILE" ]]
     fi
-    kill -s "$SIGNAL_NAME" "$BASHPID"
+    kill -s "$signal" "$BASHPID"
+    if [[ -n "$SECOND_SIGNAL_STAGE" && "${SECOND_SIGNAL_SENT:-0}" == 0 ]]; then
+        trap inject_cancel DEBUG
+    fi
 }
 
 if [[ "$SIGNAL_STAGE" == before-launch ]]; then
@@ -459,6 +479,12 @@ printf 'acceptance-success\n' >"$report_dir/success"
 
     def test_cancellation_after_registration_before_group_creation_is_processed(self):
         self.run_cancellation_stage("registered", "INT")
+
+    def test_first_int_wins_over_term_at_registration_dispatch(self):
+        self.run_cancellation_stage("pgid", "INT", "registered", "TERM")
+
+    def test_first_term_wins_over_int_at_registration_dispatch(self):
+        self.run_cancellation_stage("pgid", "TERM", "registered", "INT")
 
     def test_cleanup_terminates_child_before_process_group_is_established(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -526,7 +552,7 @@ hold_pgid=999999
 stop_owned_hold() { return 1; }
 service_control() { printf 'attempted\n' >"$report_dir/service-cleanup"; }
 guest_service_stopped() { return 0; }
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
 exit 0
 """,
                     "cleanup-order-test", str(ORCHESTRATOR), directory,
@@ -540,6 +566,126 @@ exit 0
                 (Path(directory) / "reports/service-cleanup").read_text(),
                 "attempted\n",
             )
+
+    def test_repeated_signals_do_not_interrupt_bounded_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = os.environ.copy()
+            env["HOLD_PID_FILE"] = str(root / "hold.pid")
+            env["HOLD_TERM_SENT"] = str(root / "hold-term-sent")
+            env["SERVICE_STOP_ENTERED"] = str(root / "service-stop-entered")
+            env["SERVICE_VERIFIED"] = str(root / "service-verified")
+            script = r"""
+source "$1"
+report_dir="$2/reports"
+mkdir "$report_dir"
+service_owned=1
+
+kill() {
+    if [[ "${1:-}" == "-TERM" && "${2:-}" == "--" ]]; then
+        : >"$HOLD_TERM_SENT"
+    fi
+    builtin kill "$@"
+}
+
+service_control() {
+    : >"$SERVICE_STOP_ENTERED"
+    sleep .3
+    printf 'service-stop\n' >>"$report_dir/events"
+}
+guest_service_stopped() {
+    : >"$SERVICE_VERIFIED"
+    return 0
+}
+
+trap 'cleanup "$?"' EXIT
+trap 'handle_hold_signal INT' INT
+trap 'handle_hold_signal TERM' TERM
+setsid bash -c 'trap "" TERM; printf "%s\n" "$$" >"$HOLD_PID_FILE"; exec sleep 60' &
+hold_pid=$!
+hold_pgid=$hold_pid
+for _ in {1..100}; do
+    [[ -e "$HOLD_PID_FILE" ]] && break
+    sleep .01
+done
+[[ -e "$HOLD_PID_FILE" ]]
+builtin kill -INT "$BASHPID"
+"""
+            process = subprocess.Popen(
+                ["bash", "-c", script, "repeat-signal-cleanup-test",
+                 str(ORCHESTRATOR), directory],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            hold_pid = None
+            hold_start_time = None
+
+            def running_owned_hold():
+                if hold_pid is None or hold_start_time is None:
+                    return False
+                stat = Path(f"/proc/{hold_pid}/stat")
+                try:
+                    text = stat.read_text()
+                    fields = text[text.rfind(")") + 2:].split()
+                    return (
+                        fields[0] != "Z"
+                        and int(fields[2]) == hold_pid
+                        and fields[19] == hold_start_time
+                    )
+                except (OSError, IndexError, ValueError):
+                    return False
+
+            def wait_for(path):
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    if path.exists():
+                        return
+                    if process.poll() is not None:
+                        stdout, stderr = process.communicate()
+                        self.fail(
+                            f"runner exited before {path.name}: "
+                            f"status={process.returncode}, stdout={stdout}, "
+                            f"stderr={stderr}"
+                        )
+                    time.sleep(.01)
+                self.fail(f"timed out waiting for {path.name}")
+
+            try:
+                hold_term_sent = Path(env["HOLD_TERM_SENT"])
+                service_stop_entered = Path(env["SERVICE_STOP_ENTERED"])
+                wait_for(Path(env["HOLD_PID_FILE"]))
+                hold_pid = int(Path(env["HOLD_PID_FILE"]).read_text())
+                initial_stat = Path(f"/proc/{hold_pid}/stat").read_text()
+                hold_start_time = initial_stat[initial_stat.rfind(")") + 2:].split()[19]
+                wait_for(hold_term_sent)
+                os.kill(process.pid, signal.SIGTERM)
+                os.kill(process.pid, signal.SIGINT)
+
+                wait_for(service_stop_entered)
+                os.kill(process.pid, signal.SIGTERM)
+                os.kill(process.pid, signal.SIGINT)
+                stdout, stderr = process.communicate(timeout=8)
+            finally:
+                if process.poll() is None:
+                    try:
+                        os.kill(process.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        process.communicate(timeout=6)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.communicate(timeout=2)
+                if running_owned_hold():
+                    os.killpg(hold_pid, signal.SIGKILL)
+
+            self.assertEqual(process.returncode, 130, stderr)
+            self.assertIn("service-stop", (root / "reports/events").read_text())
+            self.assertTrue(Path(env["SERVICE_VERIFIED"]).exists())
+            stat = Path(f"/proc/{hold_pid}/stat")
+            self.assertFalse(stat.exists(), f"owned hold process {hold_pid} survived")
 
     def test_failure_cleanup_stops_owned_process_group_and_then_service(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -606,7 +752,7 @@ service_control() {
 }
 guest_service_stopped() { return 0; }
 mkdir "$report_dir"
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
 start_recovery_hold "$report_dir/ready"
 for _ in {1..100}; do
     [[ -e "$report_dir/ready" && -e "$TEE_PID_FILE" ]] && break
@@ -659,7 +805,7 @@ service_owned=1
 service_control() { printf 'service-stop\n' >>"$report_dir/events"; }
 guest_service_stopped() { return 0; }
 mkdir "$report_dir"
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
 trap 'handle_hold_signal INT' INT
 trap 'handle_hold_signal TERM' TERM
 start_recovery_hold "$report_dir/ready"
@@ -1019,7 +1165,7 @@ ok 3 - Gateway recovery
 RECOVERY_REPORT
 }
 
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
 run_acceptance
 """,
                     "guest-sequence-test",
