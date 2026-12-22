@@ -844,12 +844,109 @@ function Test-ShutdownEvidenceInteger {
     )
 }
 
+function ConvertFrom-ShutdownReceipt {
+    param([string]$Line, [string]$Kind)
+
+    $pattern = if ($Kind -ceq "ready") {
+        '^SHUTDOWN-READY ([a-f0-9]{32}) ([1-9][0-9]*) ([1-9][0-9]*) ([1-9][0-9]*) ([1-9][0-9]*)$'
+    } else {
+        '^GUEST-ACCEPTED ([a-f0-9]{32}) ([1-9][0-9]*) ([1-9][0-9]*) ([1-9][0-9]*) ([1-9][0-9]*)$'
+    }
+
+    if ($Line -cnotmatch $pattern) {
+        throw "Invalid guest $Kind receipt."
+    }
+
+    return [PSCustomObject]@{
+        Kind = $Kind
+        Token = $Matches[1]
+        SentDatagrams = [long]$Matches[2]
+        ReceivedDatagrams = [long]$Matches[3]
+        SentBytes = [long]$Matches[4]
+        ReceivedBytes = [long]$Matches[5]
+    }
+}
+
+function Read-BoundedOperatorReceipt {
+    param(
+        [string]$Kind,
+        [string]$ExpectedToken,
+        [System.Diagnostics.Process]$Process,
+        [int]$TimeoutSeconds = 300,
+        [scriptblock]$InputProvider
+    )
+
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $line = New-Object System.Text.StringBuilder
+
+    while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        if ($null -ne $Process -and $Process.HasExited) {
+            throw "Host process exited while waiting for guest $Kind receipt."
+        }
+
+        if ($null -ne $InputProvider) {
+            $provided = & $InputProvider
+            if ($null -ne $provided) {
+                $receipt = ConvertFrom-ShutdownReceipt -Line ([string]$provided) -Kind $Kind
+                if ($receipt.Token -cne $ExpectedToken) {
+                    throw "Guest $Kind receipt does not match the current host nonce."
+                }
+                return $receipt
+            }
+            Start-Sleep -Milliseconds 10
+            continue
+        }
+
+        if ([Console]::KeyAvailable) {
+            $key = [Console]::ReadKey($true)
+            if (
+                $key.Key -eq [System.ConsoleKey]::Z -and
+                ($key.Modifiers -band [System.ConsoleModifiers]::Control)
+            ) {
+                throw "Operator receipt input ended before a complete line."
+            }
+            if ($key.Key -eq [System.ConsoleKey]::Enter) {
+                Write-Host ""
+                $receipt = ConvertFrom-ShutdownReceipt -Line $line.ToString() -Kind $Kind
+                if ($receipt.Token -cne $ExpectedToken) {
+                    throw "Guest $Kind receipt does not match the current host nonce."
+                }
+                return $receipt
+            }
+            if ($key.Key -eq [System.ConsoleKey]::Backspace) {
+                if ($line.Length -gt 0) {
+                    $line.Length = $line.Length - 1
+                    Write-Host "`b `b" -NoNewline
+                }
+            } elseif (-not [char]::IsControl($key.KeyChar)) {
+                [void]$line.Append($key.KeyChar)
+                Write-Host $key.KeyChar -NoNewline
+            }
+        } else {
+            Start-Sleep -Milliseconds 100
+        }
+    }
+
+    throw "Timed out waiting for guest $Kind receipt."
+}
+
 function Test-ShutdownFlowReadiness {
     param(
         [object[]]$Records,
         [object]$Baseline,
-        [DateTimeOffset]$AuthorizedAfter
+        [DateTimeOffset]$AuthorizedAfter,
+        [object]$GuestReceipt
     )
+
+    if (
+        $null -eq $GuestReceipt -or
+        $GuestReceipt.Kind -cne "ready" -or
+        $GuestReceipt.Token -notmatch '^[a-f0-9]{32}$' -or
+        $GuestReceipt.SentDatagrams -ne 1 -or
+        $GuestReceipt.ReceivedDatagrams -ne 1
+    ) {
+        return $false
+    }
 
     Assert-ShutdownRuntimeAvailable -Records $Records
 
@@ -884,7 +981,9 @@ function Test-ShutdownFlowReadiness {
 function Assert-ShutdownProbeEvidence {
     param(
         [object[]]$Records,
-        [object]$Baseline
+        [object]$Baseline,
+        [object]$GuestReady,
+        [object]$GuestCompletion
     )
 
     $baselineIndex = -1
@@ -959,6 +1058,20 @@ function Assert-ShutdownProbeEvidence {
     $udpFlow = $closedUDP[0]
 
     if (
+        $null -eq $GuestReady -or
+        $GuestReady.Kind -cne "ready" -or
+        $null -eq $GuestCompletion -or
+        $GuestCompletion.Kind -cne "complete" -or
+        $GuestReady.Token -cne $GuestCompletion.Token -or
+        $GuestReady.SentDatagrams -ne 1 -or
+        $GuestReady.ReceivedDatagrams -ne 1 -or
+        $GuestCompletion.SentDatagrams -lt $GuestReady.SentDatagrams -or
+        $GuestCompletion.ReceivedDatagrams -lt $GuestReady.ReceivedDatagrams
+    ) {
+        throw "Missing or inconsistent guest-origin shutdown receipts."
+    }
+
+    if (
         $tcpFlow.Index -le $shutdownIndex -or
         $tcpFlow.Record.outcome -cne "cancelled" -or
         $udpFlow.Index -le $shutdownIndex -or
@@ -978,6 +1091,26 @@ function Assert-ShutdownProbeEvidence {
 
     if ($udpFlow.Record.received_datagrams -gt $udpFlow.Record.sent_datagrams) {
         throw "Shutdown UDP receive count exceeds sent count."
+    }
+
+    foreach ($pair in @(
+        @{ Host = [long]$udpFlow.Record.sent_datagrams; Guest = $GuestCompletion.SentDatagrams; Name = "sent datagrams" }
+        @{ Host = [long]$udpFlow.Record.received_datagrams; Guest = $GuestCompletion.ReceivedDatagrams; Name = "received datagrams" }
+    )) {
+        if (
+            $pair.Host -lt [Math]::Max(0, ($pair.Guest - 1)) -or
+            $pair.Host -gt ($pair.Guest + 1)
+        ) {
+            throw "Shutdown UDP $($pair.Name) do not match guest completion evidence."
+        }
+    }
+    foreach ($pair in @(
+        @{ Host = [long]$udpFlow.Record.sent_bytes; Guest = $GuestCompletion.SentBytes; Name = "sent bytes" }
+        @{ Host = [long]$udpFlow.Record.received_bytes; Guest = $GuestCompletion.ReceivedBytes; Name = "received bytes" }
+    )) {
+        if ([Math]::Abs($pair.Host - $pair.Guest) -gt 4096) {
+            throw "Shutdown UDP $($pair.Name) do not match guest completion evidence."
+        }
     }
 
     if (
@@ -1177,14 +1310,24 @@ function Invoke-HostRuntime {
             }
 
         $shutdownBaseline = $shutdownState.Baseline
-        $shutdownAuthorizedAfter = [DateTimeOffset]::UtcNow
+        $shutdownToken = [Guid]::NewGuid().ToString("N")
 
         Write-Host ""
         Write-Host "[READY] Fresh inactive TCP and UDP shutdown baseline captured."
-        Write-Host "The guest operator may now authorize the shutdown probes."
+        Write-Host "Copy this nonce into the guest when it requests shutdown authorization: $shutdownToken"
         Write-Host "UDP baseline requests: $($shutdownBaseline.Requests)"
         Write-Host "TCP baseline requests: $($shutdownBaseline.TCPRequests)"
-        Write-Host "Waiting for simultaneous active TCP and UDP shutdown flows."
+        Write-Host "Waiting up to 300 seconds for the guest's validated-flow readiness receipt."
+        Write-Host "Paste the complete SHUTDOWN-READY receipt from the guest window now."
+
+        $guestReady = Read-BoundedOperatorReceipt `
+            -Kind "ready" `
+            -ExpectedToken $shutdownToken `
+            -Process $observer `
+            -TimeoutSeconds 300
+        $shutdownAuthorizedAfter = [DateTimeOffset]::UtcNow
+
+        Write-Host "[PASS] Guest readiness receipt accepted; waiting up to 30 seconds for same-runtime active TCP and UDP evidence."
 
         Wait-AcceptanceCondition `
             -Description "Correlated active TCP and UDP shutdown flows" `
@@ -1197,7 +1340,8 @@ function Invoke-HostRuntime {
                     Test-ShutdownFlowReadiness `
                         -Records $records `
                         -Baseline $shutdownBaseline `
-                        -AuthorizedAfter $shutdownAuthorizedAfter
+                        -AuthorizedAfter $shutdownAuthorizedAfter `
+                        -GuestReceipt $guestReady
                 )
             }
 
@@ -1218,6 +1362,12 @@ function Invoke-HostRuntime {
 
         Assert-FinalHostReport -Hashes $Hashes
 
+        Write-Host "Paste the GUEST-ACCEPTED completion receipt from the guest window (300-second limit)."
+        $guestCompletion = Read-BoundedOperatorReceipt `
+            -Kind "complete" `
+            -ExpectedToken $shutdownToken `
+            -TimeoutSeconds 300
+
         foreach ($path in @($HostLog, $HostFileLog)) {
             $records = @(Read-LiveHostEvidence -Path $path)
 
@@ -1230,13 +1380,15 @@ function Invoke-HostRuntime {
 
             Assert-ShutdownProbeEvidence `
                 -Records $records `
-                -Baseline $shutdownBaseline
+                -Baseline $shutdownBaseline `
+                -GuestReady $guestReady `
+                -GuestCompletion $guestCompletion
 
             Write-Host "[PASS] Correlated shutdown TCP and UDP evidence: $path"
         }
 
         Write-Host ""
-        Write-Host "PASS: Host acceptance sequence completed."
+        Write-Host "PASS: Host and guest shutdown acceptance evidence completed."
     } catch {
         Write-Warning "Host acceptance did not complete successfully."
         Write-Warning "Preserve all generated acceptance evidence."

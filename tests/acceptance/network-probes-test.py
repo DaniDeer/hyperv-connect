@@ -340,6 +340,7 @@ class CapacityProbeTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             ready = Path(directory) / "hold.ready"
+            output = io.StringIO()
             with (
                 patch.object(probes.socket, "socket", side_effect=[tcp, udp]),
                 patch.object(
@@ -350,7 +351,7 @@ class CapacityProbeTests(unittest.TestCase):
                 patch.object(probes.select, "select", return_value=([tcp], [], [])),
                 patch.object(probes.time, "sleep"),
                 patch.object(probes.time, "monotonic", side_effect=lambda: next(clock)),
-                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stdout(output),
             ):
                 sent, received, sent_bytes, received_bytes = probes.hold_tcp_udp_flows(
                     (LOOPBACK, 443),
@@ -359,10 +360,15 @@ class CapacityProbeTests(unittest.TestCase):
                     3,
                     keepalive_interval=1,
                     ready_file=str(ready),
+                    receipt_token="0123456789abcdef0123456789abcdef",
                 )
 
             self.assertEqual(ready.read_text(), "tcp-and-udp-admitted\n")
             self.assertEqual((sent, received, sent_bytes, received_bytes), (1, 1, 33, 40))
+            self.assertIn(
+                "SHUTDOWN-READY 0123456789abcdef0123456789abcdef 1 1 33 40",
+                output.getvalue(),
+            )
 
         tcp.close.assert_called_once()
         udp.close.assert_called_once()
@@ -392,6 +398,33 @@ class CapacityProbeTests(unittest.TestCase):
 
         tcp.close.assert_called_once()
         udp.close.assert_called_once()
+
+    def test_shutdown_receipt_precedes_keepalive_and_counts_later_exchange(self):
+        tcp = unittest.mock.MagicMock()
+        udp = unittest.mock.MagicMock()
+        tcp.recv.side_effect = [BlockingIOError(), b""]
+        clock = iter((0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2))
+        output = io.StringIO()
+        with (
+            patch.object(probes.socket, "socket", side_effect=[tcp, udp]),
+            patch.object(
+                probes, "udp_dns_exchange",
+                side_effect=[(33, 40), (33, 40), OSError("host shutdown")],
+            ),
+            patch.object(probes.select, "select", side_effect=[([tcp], [], []), ([tcp], [], [])]),
+            patch.object(probes.time, "monotonic", side_effect=lambda: next(clock)),
+            contextlib.redirect_stdout(output),
+        ):
+            transfer = probes.hold_tcp_udp_flows(
+                (LOOPBACK, 443), (LOOPBACK, 53), LOOPBACK, 3,
+                keepalive_interval=1,
+                receipt_token="0123456789abcdef0123456789abcdef",
+            )
+        self.assertEqual(transfer, (2, 2, 66, 80))
+        self.assertIn(
+            "SHUTDOWN-READY 0123456789abcdef0123456789abcdef 1 1 33 40",
+            output.getvalue(),
+        )
 
     def test_tcp_pending_data_is_drained_before_terminal_close_detection(self):
         tcp = unittest.mock.MagicMock()
@@ -882,6 +915,8 @@ class NetworkProbeTests(unittest.TestCase):
             "127.0.0.1:8082",
             "--shutdown-keepalive-interval",
             "1",
+            "--receipt-token",
+            "0123456789abcdef0123456789abcdef",
         ]
 
         with patch.object(probes.sys, "argv", arguments):
@@ -889,6 +924,13 @@ class NetworkProbeTests(unittest.TestCase):
 
     def test_shutdown_transfer_receipt(self):
         output = io.StringIO()
+        def held(*args, **kwargs):
+            print(
+                "SHUTDOWN-READY 0123456789abcdef0123456789abcdef 1 1 40 80",
+                flush=True,
+            )
+            return (2, 2, 40, 80)
+
         arguments = [
             "network-probes.py", "shutdown",
             "--source", LOOPBACK,
@@ -896,11 +938,12 @@ class NetworkProbeTests(unittest.TestCase):
             "--tcp-allowed", "127.0.0.1:8081",
             "--tcp-allowed", "127.0.0.1:8082",
             "--shutdown-keepalive-interval", "1",
+            "--receipt-token", "0123456789abcdef0123456789abcdef",
         ]
 
         with (
             patch.object(probes.sys, "argv", arguments),
-            patch.object(probes, "hold_tcp_udp_flows", return_value=(2, 2, 40, 80)),
+            patch.object(probes, "hold_tcp_udp_flows", side_effect=held),
             contextlib.redirect_stdout(output),
         ):
             probes.main()
@@ -914,7 +957,11 @@ class NetworkProbeTests(unittest.TestCase):
         self.assertEqual(len(receipts), 1)
         self.assertRegex(
             receipts[0],
-            r"^SHUTDOWN-READY [1-9][0-9]* [1-9][0-9]* [1-9][0-9]* [1-9][0-9]*$",
+            r"^SHUTDOWN-READY 0123456789abcdef0123456789abcdef 1 1 40 80$",
+        )
+        self.assertIn(
+            "SHUTDOWN-COMPLETE 0123456789abcdef0123456789abcdef 2 2 40 80",
+            output.getvalue(),
         )
         self.assertIn("PASS: shutdown network probes completed", output.getvalue())
 
@@ -926,6 +973,7 @@ class NetworkProbeTests(unittest.TestCase):
             "--udp-allowed", "127.0.0.1:53",
             "--tcp-allowed", "127.0.0.1:8081",
             "--tcp-allowed", "127.0.0.1:8082",
+            "--receipt-token", "0123456789abcdef0123456789abcdef",
         ]
 
         with (

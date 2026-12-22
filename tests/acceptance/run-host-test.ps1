@@ -943,6 +943,22 @@ try {
     $beforeProbe = @($recovered + $baselineSnapshot)
 
     $baseline = Get-ShutdownUDPSnapshot -Records $beforeProbe
+    $readyReceipt = [PSCustomObject]@{
+        Kind = "ready"
+        Token = "0123456789abcdef0123456789abcdef"
+        SentDatagrams = 1L
+        ReceivedDatagrams = 1L
+        SentBytes = 33L
+        ReceivedBytes = 123L
+    }
+    $completionReceipt = [PSCustomObject]@{
+        Kind = "complete"
+        Token = $readyReceipt.Token
+        SentDatagrams = 2L
+        ReceivedDatagrams = 2L
+        SentBytes = 66L
+        ReceivedBytes = 246L
+    }
 
     $activeSnapshot = New-ShutdownTestSnapshot `
         -Active 1 -Requests 2 -Time $now
@@ -965,9 +981,39 @@ try {
         if (-not (Test-ShutdownFlowReadiness `
             -Records $activeRecords `
             -Baseline $baseline `
-            -AuthorizedAfter $authorizedAfter)) {
+            -AuthorizedAfter $authorizedAfter `
+            -GuestReceipt $readyReceipt)) {
             throw "Valid shutdown probe rejected."
         }
+    }
+
+    Test-Case "Reject activity without a guest-origin readiness receipt" {
+        if (Test-ShutdownFlowReadiness `
+            -Records $activeRecords `
+            -Baseline $baseline `
+            -AuthorizedAfter $authorizedAfter `
+            -GuestReceipt $null) {
+            throw "Aggregate activity without a guest receipt was accepted."
+        }
+    }
+
+    Test-Case "Parse current host-nonce guest readiness receipt" {
+        $parsed = ConvertFrom-ShutdownReceipt `
+            -Line "SHUTDOWN-READY $($readyReceipt.Token) 1 1 33 123" `
+            -Kind ready
+        if ($parsed.Token -cne $readyReceipt.Token -or $parsed.SentDatagrams -ne 1) {
+            throw "Guest readiness receipt was not parsed correctly."
+        }
+        Assert-Throws {
+            ConvertFrom-ShutdownReceipt `
+                -Line "SHUTDOWN-READY 00000000000000000000000000000000 1 1 33 123" `
+                -Kind ready
+        } "does not match"
+        Assert-Throws {
+            ConvertFrom-ShutdownReceipt `
+                -Line "SHUTDOWN-READY $($readyReceipt.Token) 0 1 33 123" `
+                -Kind ready
+        } "Invalid guest ready receipt"
     }
 
     foreach ($variant in @(
@@ -1013,7 +1059,8 @@ try {
             if (Test-ShutdownFlowReadiness `
                 -Records $variant.Records `
                 -Baseline $baseline `
-                -AuthorizedAfter $authorizedAfter) {
+                -AuthorizedAfter $authorizedAfter `
+                -GuestReceipt $readyReceipt) {
                 throw "Unexpected shutdown readiness."
             }
         }
@@ -1023,7 +1070,8 @@ try {
         if (Test-ShutdownFlowReadiness `
             -Records $activeRecords `
             -Baseline $baseline `
-            -AuthorizedAfter $now.AddSeconds(1)) {
+            -AuthorizedAfter $now.AddSeconds(1) `
+            -GuestReceipt $readyReceipt) {
             throw "Unauthorized snapshot accepted."
         }
     }
@@ -1035,7 +1083,8 @@ try {
         if (Test-ShutdownFlowReadiness `
             -Records @($beforeProbe + $unexpected) `
             -Baseline $baseline `
-            -AuthorizedAfter $authorizedAfter) {
+            -AuthorizedAfter $authorizedAfter `
+            -GuestReceipt $readyReceipt) {
             throw "Unrelated UDP flow was accepted as the shutdown probe."
         }
     }
@@ -1049,7 +1098,8 @@ try {
             Test-ShutdownFlowReadiness `
                 -Records @($activeRecords + $shutdownEvent) `
                 -Baseline $baseline `
-                -AuthorizedAfter $authorizedAfter
+                -AuthorizedAfter $authorizedAfter `
+                -GuestReceipt $readyReceipt
         } "Recovered runtime ended before shutdown authorization"
     }
 
@@ -1073,7 +1123,8 @@ try {
         if (Test-ShutdownFlowReadiness `
             -Records @($beforeProbe + $udpOnly) `
             -Baseline $baseline `
-            -AuthorizedAfter $authorizedAfter) {
+            -AuthorizedAfter $authorizedAfter `
+            -GuestReceipt $readyReceipt) {
             throw "UDP-only shutdown flow was accepted."
         }
     }
@@ -1086,7 +1137,8 @@ try {
         if (Test-ShutdownFlowReadiness `
             -Records @($beforeProbe + $unexpected) `
             -Baseline $baseline `
-            -AuthorizedAfter $authorizedAfter) {
+            -AuthorizedAfter $authorizedAfter `
+            -GuestReceipt $readyReceipt) {
             throw "Unrelated TCP flow was accepted as the shutdown probe."
         }
     }
@@ -1124,14 +1176,46 @@ try {
     Test-Case "Complete correlated TCP and UDP shutdown evidence" {
         Assert-ShutdownProbeEvidence `
             -Records $finalRecords `
-            -Baseline $baseline
+            -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $completionReceipt
+    }
+
+    Test-Case "Allow additional validated UDP keepalives after readiness" {
+        # Completion reports two exchanges while readiness reported the first;
+        # host counters are checked against this final guest snapshot.
+        Assert-ShutdownProbeEvidence `
+            -Records $finalRecords `
+            -Baseline $baseline `
+            -GuestReady $readyReceipt `
+            -GuestCompletion $completionReceipt
+    }
+
+    Test-Case "Reject guest transfer counter mismatch" {
+        $wrongCompletion = [PSCustomObject]@{
+            Kind = "complete"
+            Token = $completionReceipt.Token
+            SentDatagrams = 4L
+            ReceivedDatagrams = 2L
+            SentBytes = 66L
+            ReceivedBytes = 246L
+        }
+        Assert-Throws {
+            Assert-ShutdownProbeEvidence `
+                -Records $finalRecords `
+                -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $wrongCompletion
+        } "do not match guest completion evidence"
     }
 
     Test-Case "Reject missing cancelled UDP flow" {
         Assert-Throws {
             Assert-ShutdownProbeEvidence `
                 -Records @($activeRecords + $shutdownEvent + $finalSnapshot) `
-                -Baseline $baseline
+                -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $completionReceipt
         } "Unexpected shutdown TCP or UDP flow lifecycle"
     }
 
@@ -1139,7 +1223,9 @@ try {
         Assert-Throws {
             Assert-ShutdownProbeEvidence `
                 -Records @($finalRecords + $cancelled) `
-                -Baseline $baseline
+                -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $completionReceipt
         } "Unexpected shutdown TCP or UDP flow lifecycle"
     }
 
@@ -1153,7 +1239,9 @@ try {
                     $shutdownEvent
                     $finalSnapshot
                 ) `
-                -Baseline $baseline
+                -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $completionReceipt
         } "TCP or UDP probe did not terminate during host shutdown"
     }
 
@@ -1172,7 +1260,9 @@ try {
                 Assert-Throws {
                     Assert-ShutdownProbeEvidence `
                         -Records $finalRecords `
-                        -Baseline $baseline
+                        -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $completionReceipt
                 } "Invalid shutdown UDP transfer evidence"
             } finally {
                 $cancelled.$field = $original
@@ -1187,7 +1277,9 @@ try {
             Assert-Throws {
                 Assert-ShutdownProbeEvidence `
                     -Records $finalRecords `
-                    -Baseline $baseline
+                    -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $completionReceipt
                 } "TCP or UDP probe did not terminate during host shutdown"
         } finally {
             $cancelled.outcome = "cancelled"
@@ -1203,7 +1295,9 @@ try {
                     $cancelledTCP
                     $cancelled
                 ) `
-                -Baseline $baseline
+                -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $completionReceipt
         } "Unexpected final TCP or UDP shutdown counters"
     }
 
@@ -1214,7 +1308,9 @@ try {
             Assert-Throws {
                 Assert-ShutdownProbeEvidence `
                     -Records $finalRecords `
-                    -Baseline $baseline
+                    -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $completionReceipt
                 } "Unexpected final TCP or UDP shutdown counters"
         } finally {
             $finalSnapshot.snapshot.metrics[0].value = 0
@@ -1228,7 +1324,9 @@ try {
             Assert-Throws {
                 Assert-ShutdownProbeEvidence `
                     -Records $finalRecords `
-                    -Baseline $baseline
+                    -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $completionReceipt
                 } "Unexpected final TCP or UDP shutdown counters"
         } finally {
             $finalSnapshot.snapshot.metrics[1].value = 2
@@ -1240,6 +1338,45 @@ try {
             -Condition { $true } `
             -Description "Synthetic readiness" `
             -TimeoutSeconds 1
+    }
+
+    Test-Case "Delayed valid operator receipt remains within bounded wait" {
+        $script:attempt = 0
+        $receipt = Read-BoundedOperatorReceipt `
+            -Kind ready `
+            -ExpectedToken $readyReceipt.Token `
+            -TimeoutSeconds 2 `
+            -InputProvider {
+                $script:attempt++
+                if ($script:attempt -lt 3) { return }
+                "SHUTDOWN-READY $($readyReceipt.Token) 1 1 33 123"
+            }
+        if ($receipt.Token -cne $readyReceipt.Token) {
+            throw "Delayed valid operator receipt was rejected."
+        }
+    }
+
+    Test-Case "Operator receipt timeout is bounded" {
+        Assert-Throws {
+            Read-BoundedOperatorReceipt `
+                -Kind ready `
+                -ExpectedToken $readyReceipt.Token `
+                -TimeoutSeconds 1 `
+                -InputProvider { return }
+        } "Timed out waiting"
+    }
+
+    Test-Case "Host exit while waiting for operator receipt is rejected" {
+        $process = Start-Process -FilePath $env:ComSpec `
+            -ArgumentList @("/c", "exit 0") -PassThru -Wait
+        Assert-Throws {
+            Read-BoundedOperatorReceipt `
+                -Kind ready `
+                -ExpectedToken $readyReceipt.Token `
+                -Process $process `
+                -TimeoutSeconds 2 `
+                -InputProvider { return }
+        } "Host process exited while waiting"
     }
 
     Test-Case "Acceptance condition timeout" {

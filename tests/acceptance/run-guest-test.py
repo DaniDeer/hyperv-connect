@@ -227,6 +227,43 @@ class GuestRecoveryEvidenceTests(unittest.TestCase):
         self.assertNotEqual(self.validate(report).returncode, 0)
 
 
+class ShutdownCompletionEvidenceTests(unittest.TestCase):
+    TOKEN = "0123456789abcdef0123456789abcdef"
+
+    def validate(self, lines, token=None):
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "network-shutdown.log").write_text(lines)
+            return subprocess.run(
+                [
+                    "bash", "-c",
+                    'source "$1"; report_dir="$2"; read_shutdown_completion "${3:-' + self.TOKEN + '}"',
+                    "shutdown-evidence-test", str(ORCHESTRATOR), directory,
+                    token or self.TOKEN,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+
+    def test_valid_completion_is_preserved(self):
+        receipt = f"SHUTDOWN-COMPLETE {self.TOKEN} 2 2 66 246\n"
+        result = self.validate(receipt)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(receipt.strip(), result.stdout)
+
+    def test_missing_stale_duplicate_and_malformed_completion_fail(self):
+        cases = (
+            "",
+            f"SHUTDOWN-COMPLETE {'0' * 32} 2 2 66 246\n",
+            f"SHUTDOWN-COMPLETE {self.TOKEN} 2 2 66 246\n"
+            f"SHUTDOWN-COMPLETE {self.TOKEN} 2 2 66 246\n",
+            f"SHUTDOWN-COMPLETE {self.TOKEN} 0 2 66 246\n",
+        )
+        for content in cases:
+            with self.subTest(content=content):
+                self.assertNotEqual(self.validate(content).returncode, 0)
+
+
 class NetworkProbeWrapperTests(unittest.TestCase):
     def invoke_wrapper(self, body):
         with tempfile.TemporaryDirectory() as directory:
@@ -269,7 +306,9 @@ class NetworkProbeWrapperTests(unittest.TestCase):
 
 
 class ShutdownAuthorizationTests(unittest.TestCase):
-    def authorize(self, input_text):
+    def authorize(self, input_text, timeout="300"):
+        environment = os.environ.copy()
+        environment["SHUTDOWN_AUTH_TIMEOUT"] = timeout
         return subprocess.run(
             [
                 "bash",
@@ -282,18 +321,206 @@ class ShutdownAuthorizationTests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=5,
+            env=environment,
         )
 
     def test_exact_yes_authorizes_shutdown_probe(self):
-        result = self.authorize("YES\n")
+        result = self.authorize("0123456789abcdef0123456789abcdef\n")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_missing_or_invalid_authorization_fails_safely(self):
-        for value in ("", "NO\n", "yes\n"):
+        for value in ("", "NO\n", "yes\n", "z" * 32 + "\n"):
             with self.subTest(value=value):
                 result = self.authorize(value)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("network-shutdown", result.stdout)
+
+    def test_operator_timeout_is_bounded(self):
+        result = self.authorize("", timeout="0.1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("timed out", result.stderr)
+
+    def test_delayed_valid_confirmation_is_accepted(self):
+        result = self.authorize("0123456789abcdef0123456789abcdef\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class RecoveryHoldOwnershipTests(unittest.TestCase):
+    def test_service_cleanup_is_attempted_when_group_cleanup_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [
+                    "bash", "-c", r"""
+source "$1"
+report_dir="$2/reports"
+mkdir "$report_dir"
+service_owned=1
+hold_pid=999999
+hold_pgid=999999
+stop_owned_hold() { return 1; }
+service_control() { printf 'attempted\n' >"$report_dir/service-cleanup"; }
+guest_service_stopped() { return 0; }
+trap cleanup EXIT
+exit 0
+""",
+                    "cleanup-order-test", str(ORCHESTRATOR), directory,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(
+                (Path(directory) / "reports/service-cleanup").read_text(),
+                "attempted\n",
+            )
+
+    def test_failure_cleanup_stops_owned_process_group_and_then_service(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile = root / "profile.env"
+            profile.write_text("""\
+GUEST_INTERFACE=hvconnect0
+GUEST_ADDRESS=192.168.127.2/24
+GATEWAY_IP=192.168.127.1
+GATEWAY_NAME=gateway.test
+TEST_FQDN=server.test
+EXPECTED_IPV4=192.0.2.10
+TCP_ALLOWED_1=192.0.2.10:8080
+TCP_ALLOWED_2=192.0.2.20:9090
+TCP_DENIED=192.0.2.53:53
+UDP_ECHO=192.168.127.1:9000
+UDP_ALLOWED=192.0.2.54:53
+UDP_DENIED=192.0.2.53:53
+DNS_RCODE=3
+""")
+            bindir = root / "bin"
+            bindir.mkdir()
+            fake = bindir / "python3"
+            fake.write_text("""#!/usr/bin/env bash
+set -e
+ready_file=""
+for arg in "$@"; do
+  if [[ "$previous" == "--ready-file" ]]; then ready_file="$arg"; fi
+  previous="$arg"
+done
+sleep 60 >/dev/null 2>&1 &
+echo "$!" >"$CHILD_PID_FILE"
+echo "$$" >"$PROBE_PID_FILE"
+: >"$ready_file"
+wait
+""")
+            fake.chmod(0o755)
+            tee = bindir / "tee"
+            tee.write_text("""#!/usr/bin/env bash
+echo "$$" >"$TEE_PID_FILE"
+exec /usr/bin/tee "$@"
+""")
+            tee.chmod(0o755)
+            env = os.environ.copy()
+            env["PATH"] = f"{bindir}:{env['PATH']}"
+            env["CHILD_PID_FILE"] = str(root / "child.pid")
+            env["PROBE_PID_FILE"] = str(root / "probe.pid")
+            env["TEE_PID_FILE"] = str(root / "tee.pid")
+            env["UNRELATED_PID_FILE"] = str(root / "unrelated.pid")
+            result = subprocess.run(
+                [
+                    "bash", "-c", r"""
+source "$1"
+profile="$2"
+report_dir="$3"
+service_owned=1
+sleep 60 >/dev/null 2>&1 &
+echo "$!" >"$UNRELATED_PID_FILE"
+service_control() {
+    if kill -0 "$(cat "$UNRELATED_PID_FILE")" 2>/dev/null; then
+        printf 'unrelated-alive\n' >>"$report_dir/events"
+    fi
+    printf 'service-stop\n' >>"$report_dir/events"
+}
+guest_service_stopped() { return 0; }
+mkdir "$report_dir"
+trap cleanup EXIT
+start_recovery_hold "$report_dir/ready"
+for _ in {1..100}; do
+    [[ -e "$report_dir/ready" && -e "$TEE_PID_FILE" ]] && break
+    sleep .02
+done
+[[ -e "$report_dir/ready" && -e "$TEE_PID_FILE" ]]
+exit 19
+""",
+                    "hold-owner-test", str(ORCHESTRATOR), str(profile), str(root / "reports"),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+            if (root / "unrelated.pid").exists():
+                try:
+                    os.kill(int((root / "unrelated.pid").read_text()), 15)
+                except ProcessLookupError:
+                    pass
+            self.assertEqual(result.returncode, 19, result.stderr)
+            owned_pids = [int((root / name).read_text()) for name in (
+                "child.pid", "probe.pid", "tee.pid",
+            )]
+            events = (root / "reports/events").read_text()
+            self.assertIn("service-stop", events)
+            self.assertIn("unrelated-alive", events)
+            import time
+            for _ in range(100):
+                alive = []
+                for pid in owned_pids:
+                    stat = Path(f"/proc/{pid}/stat")
+                    if stat.exists() and stat.read_text().split()[2] != "Z":
+                        alive.append(pid)
+                if not alive:
+                    break
+                time.sleep(0.02)
+            self.assertFalse(alive, f"Owned processes still running: {alive}")
+
+            env["CHILD_PID_FILE"] = str(root / "child-interrupt.pid")
+            env["PROBE_PID_FILE"] = str(root / "probe-interrupt.pid")
+            env["TEE_PID_FILE"] = str(root / "tee-interrupt.pid")
+            interrupted = subprocess.run(
+                [
+                    "bash", "-c", r"""
+source "$1"
+profile="$2"
+report_dir="$3"
+service_owned=1
+service_control() { printf 'service-stop\n' >>"$report_dir/events"; }
+guest_service_stopped() { return 0; }
+mkdir "$report_dir"
+trap cleanup EXIT
+trap 'exit 130' INT
+start_recovery_hold "$report_dir/ready"
+for _ in {1..100}; do
+    [[ -e "$report_dir/ready" && -e "$TEE_PID_FILE" ]] && break
+    sleep .02
+done
+[[ -e "$report_dir/ready" && -e "$TEE_PID_FILE" ]]
+kill -INT "$$"
+""",
+                    "hold-interrupt-test", str(ORCHESTRATOR), str(profile), str(root / "interrupt-reports"),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+            self.assertEqual(interrupted.returncode, 130, interrupted.stderr)
+            self.assertIn("service-stop", (root / "interrupt-reports/events").read_text())
+            interrupted_pids = [int((root / name).read_text()) for name in (
+                "child-interrupt.pid", "probe-interrupt.pid", "tee-interrupt.pid",
+            )]
+            live = []
+            for pid in interrupted_pids:
+                stat = Path(f"/proc/{pid}/stat")
+                if stat.exists() and stat.read_text().split()[2] != "Z":
+                    live.append(pid)
+            self.assertFalse(live, f"Processes survived interruption cleanup: {live}")
 
 
 class GuestProfileTests(unittest.TestCase):
@@ -572,6 +799,15 @@ network_probes() {
     fi
 }
 
+start_recovery_hold() {
+    event network:hold
+    : >"$1"
+}
+
+wait_owned_hold() {
+    return 0
+}
+
 authorization_count=0
 
 authorize_service_control() {
@@ -586,6 +822,11 @@ authorize_service_control() {
 
 authorize_shutdown_probe() {
     event "shutdown-baseline:confirm"
+    SHUTDOWN_RECEIPT_TOKEN=0123456789abcdef0123456789abcdef
+}
+
+read_shutdown_completion() {
+    printf 'SHUTDOWN-COMPLETE %s 1 1 40 80\n' "$1"
 }
 
 sleep() {

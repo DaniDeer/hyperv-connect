@@ -38,7 +38,7 @@ component updates.
 - Validated or reproducibly built guest forwarder.
 - Configured VM identity and network policy.
 - Appropriate authorized test endpoints.
-- Bash, Python 3, curl, host, ip, awk, grep, and coreutils
+- Bash, Python 3, curl, host, ip, awk, grep, `setsid`, `ps`, and coreutils
   on the guest.
 - Windows PowerShell 5.1 for automated native host acceptance.
 - A configured managed guest service for automated acceptance.
@@ -369,12 +369,14 @@ does not satisfy the acceptance preflight.
 
 The orchestrator owns the service lifecycle for the
 duration of the acceptance run. During shutdown preparation,
-the guest pauses at an operator checkpoint. Wait for the
-host's explicit `[READY] Fresh inactive TCP and UDP shutdown
-baseline captured` message, then enter the guest's one-word
-`YES` confirmation. The guest has no direct host signaling
-channel. Any other response stops the run and triggers
-bounded guest cleanup.
+the guest waits up to 300 seconds for the host's fresh
+inactive TCP and UDP baseline nonce. It then admits and
+validates both shutdown flows, prints one `SHUTDOWN-READY`
+receipt, and keeps both flows active with bounded UDP DNS
+keepalives. Copy that receipt into the host when requested.
+The host starts its separate 30-second network-evidence
+deadline only after accepting the current nonce-bound receipt.
+The guest has no direct host signaling channel.
 
 ```sh
 bash ./run-guest.sh \
@@ -435,19 +437,19 @@ bash ./run-guest.sh \
 ```
 
 After recovery and the recovered connectivity probes, the
-guest pauses for authorization while the host captures its
-inactive baseline. Wait for the host window to print `[READY]
-Fresh inactive TCP and UDP shutdown baseline captured`, then
-enter `YES` in the guest window. This operator checkpoint
-orders guest admission after a fresh, same-runtime inactive
-host baseline; it is required in both standard and capacity
-modes. The guest cannot independently observe host readiness,
-so entering `YES` before the host's message invalidates the
-intended ordering.
+guest waits for the host while the host captures an inactive
+same-runtime baseline. The host prints a random 32-character
+nonce only after validating that baseline. Enter that exact
+nonce in the guest within 300 seconds. The guest probes do not
+start before this authorization; missing, malformed, or late
+input fails and the guest attempts bounded service cleanup.
+This checkpoint is used in both standard and capacity modes.
 
-The host may wait up to 90 seconds for that fresh inactive
+The host may wait up to 90 seconds for the fresh inactive
 baseline, including expiration of a guest UDP flow. Keep both
-orchestrators running during this wait.
+orchestrators running during this wait. The 300-second human
+receipt deadline is separate from the 30-second same-runtime
+active-flow evidence deadline that follows the guest receipt.
 
 The capacity sequence performs authorized TCP and UDP
 admission probes, confirms the extra attempts were rejected
@@ -461,19 +463,29 @@ DNS UDP connectivity. Local gateway traffic uses direct
 sockets and `curl --noproxy '*'`; proxy environment variables
 are bypassed only for these local probes.
 
-The guest then holds authorized TCP and UDP flows at once
-while the managed service is interrupted and recovered. The
-host requires cancellation evidence from the original
-runtime and successful forwarding in the replacement runtime.
-During final shutdown, the guest keeps the UDP flow active
-with bounded DNS keepalives while holding TCP. When the host
-orchestrator reports a fresh same-runtime snapshot with both
-protocols active, press Ctrl+C once in the Windows host
-launcher window. Do not interrupt the host orchestrator or
-independent exit observer. The guest observes both flow
-closures and stops its service; the host checks correlated
-cancelled-flow events, final zero-active metrics in both logs,
-and the independent process exit report.
+In capacity mode, the recovery hold runs in an owned process
+group containing the probe and evidence logger. Failure,
+interrupt, or cancellation terminates and reaps this group
+before cleanup returns; guest service cleanup is still
+attempted if probe cleanup reports a problem.
+
+During final shutdown, the guest creates its readiness receipt
+only after TCP and UDP admission and a valid UDP DNS exchange.
+It keeps those probes active and sends periodic bounded DNS
+keepalives. Paste the receipt into the host. Once the host
+confirms a fresh same-runtime snapshot with both protocols
+active, press Ctrl+C once in the Windows host launcher window.
+Do not interrupt the host orchestrator or independent exit
+observer. The guest waits for both flow closures, emits a
+completion receipt with its transfer counters, and stops its
+service. Paste the final `GUEST-ACCEPTED` receipt into the
+host. The host requires successful guest acceptance as well
+as host acceptance, compares guest transfer evidence with the
+cancelled UDP flow in both host logs (allowing at most one
+in-flight request/response at termination), and verifies final
+zero-active metrics and the independent process exit report.
+This evidence is correlated but does not uniquely identify a
+flow if unrelated authorized traffic is also present.
 
 The capacity mode may take several minutes because it waits
 for the configured UDP idle timeout. It validates the
@@ -503,12 +515,10 @@ Those qualification records describe runs at revisions
 validators when reviewing that evidence. The current
 orchestrators retain the independent process observer, host
 evidence checks, bounded UDP keepalive, and guest service
-ownership. They use one additional guest `YES` checkpoint:
-after recovered probes, wait for the host's fresh inactive
-baseline `[READY]` message before authorizing shutdown
-probes. Then press Ctrl+C only in the host launcher when the
-host orchestrator requests it. Do not interrupt the host
-orchestrator or independent exit observer.
+ownership, and add nonce-bound guest readiness and completion
+receipts. Historical evidence remains validated with the
+source revision, acceptance package, and validator that
+produced it.
 
 In capacity mode, the host requires both TCP and UDP
 requests and active metrics from a fresh same-runtime

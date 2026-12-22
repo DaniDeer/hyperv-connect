@@ -8,6 +8,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 service="hyperv-connect.service"
 service_owned=0
 hold_pid=""
+hold_pgid=""
 capacity_mode=0
 
 die() {
@@ -48,6 +49,13 @@ guest_service_stopped() {
 cleanup() {
     local status=$?
 
+    trap - EXIT INT TERM
+    if [[ -n "$hold_pid" ]] && ! stop_owned_hold; then
+        printf '[FAIL] Recovery hold process-group cleanup failed\n' >&2
+        status=1
+    fi
+
+    # Probe cleanup must not prevent service cleanup from being attempted.
     if ((service_owned == 1)); then
         if ! service_control stop || ! guest_service_stopped; then
             printf '[FAIL] Guest service cleanup failed\n' >&2
@@ -55,13 +63,6 @@ cleanup() {
         else
             service_owned=0
         fi
-    fi
-
-    if [[ -n "$hold_pid" ]]; then
-        if kill -0 "$hold_pid" 2>/dev/null; then
-            kill "$hold_pid" 2>/dev/null || true
-        fi
-        wait "$hold_pid" 2>/dev/null || true
     fi
 
     exit "$status"
@@ -125,14 +126,91 @@ network_probes() {
         tee "$report_dir/network-${phase}.log"
 }
 
+start_recovery_hold() {
+    local ready_file="$1"
+
+    setsid bash -c '
+        set -euo pipefail
+        # shellcheck disable=SC1090,SC1091
+        source "$1"
+        source "$2/run-guest.sh"
+        profile="$1"
+        report_dir="$3"
+        capacity_mode=0
+        network_probes hold --ready-file "$4"
+    ' recovery-hold "$profile" "$ROOT" "$report_dir" "$ready_file" &
+    hold_pid=$!
+    hold_pgid=$hold_pid
+}
+
+stop_owned_hold() {
+    local deadline remaining=0
+
+    [[ -n "$hold_pid" ]] || return 0
+    if owned_hold_running; then
+        kill -TERM -- "-$hold_pgid" 2>/dev/null || true
+        deadline=$((SECONDS + 3))
+        while owned_hold_running && ((SECONDS < deadline)); do
+            sleep 0.05
+        done
+        if owned_hold_running; then
+            kill -KILL -- "-$hold_pgid" 2>/dev/null || true
+        fi
+    fi
+    wait "$hold_pid" 2>/dev/null || true
+    deadline=$((SECONDS + 1))
+    while owned_hold_running && ((SECONDS < deadline)); do
+        sleep 0.05
+    done
+    owned_hold_running && remaining=1
+    hold_pid=""
+    hold_pgid=""
+    ((remaining == 0))
+}
+
+owned_hold_running() {
+    local snapshot
+
+    # Inspection failure is conservative: keep ownership, attempt termination,
+    # then report cleanup failure rather than claim that the group is empty.
+    snapshot="$(ps -eo pgid=,stat=)" || return 0
+    awk -v group="$hold_pgid" \
+        '$1 == group && $2 !~ /^Z/ { running=1 } END { exit !running }' \
+        <<<"$snapshot"
+}
+
+wait_owned_hold() {
+    local result=0 pid="$hold_pid" pgid="$hold_pgid"
+    wait "$hold_pid" || result=$?
+    hold_pid=""
+    hold_pgid="$pgid"
+    if [[ -n "$pgid" ]] && owned_hold_running; then
+        hold_pid="$pid"
+        stop_owned_hold || true
+        return 1
+    fi
+    hold_pgid=""
+    return "$result"
+}
+
 authorize_shutdown_probe() {
     local response
 
-    printf '[WAIT] Guest shutdown probes are paused at the host-baseline checkpoint.\n'
-    printf 'Wait for the host orchestrator to report a fresh inactive TCP and UDP baseline.\n'
-    printf 'Type YES only after the host reports that its shutdown baseline is ready: '
-    IFS= read -r response || die "Shutdown probe authorization was not provided"
-    [[ "$response" == "YES" ]] || die "Shutdown probe authorization must be exactly YES"
+    printf '[WAIT] Waiting up to 300 seconds for the host shutdown nonce.\n'
+    printf 'Enter the exact nonce printed after the host captured its fresh inactive baseline: '
+    IFS= read -r -t "${SHUTDOWN_AUTH_TIMEOUT:-300}" response || die "Shutdown probe authorization was missing or timed out"
+    [[ "$response" =~ ^[a-f0-9]{32}$ ]] || die "Shutdown probe authorization nonce is invalid"
+    SHUTDOWN_RECEIPT_TOKEN="$response"
+}
+
+read_shutdown_completion() {
+    local token="$1" line
+
+    line="$(awk -v token="$token" '$1 == "SHUTDOWN-COMPLETE" && $2 == token { found=$0; count++ } END { if (count != 1) exit 1; print found }' "$report_dir/network-shutdown.log")" ||
+        die "Missing, duplicate, or malformed shutdown completion evidence"
+    [[ "$line" =~ ^SHUTDOWN-COMPLETE\ ${token}\ ([1-9][0-9]*)\ ([1-9][0-9]*)\ ([1-9][0-9]*)\ ([1-9][0-9]*)$ ]] ||
+        die "Invalid shutdown completion evidence"
+    printf '%s\n' "$line"
 }
 
 validate_guest_report() {
@@ -267,13 +345,12 @@ run_acceptance() {
         local ready_file="$report_dir/recovery-hold.ready"
         [[ ! -e "$ready_file" ]] || die "Recovery hold evidence already exists"
 
-        network_probes hold --ready-file "$ready_file" &
-        hold_pid=$!
+        start_recovery_hold "$ready_file"
 
         local ready_deadline=$((SECONDS + 30))
         while [[ ! -f "$ready_file" ]]; do
             if ! kill -0 "$hold_pid" 2>/dev/null; then
-                wait "$hold_pid" || die "Recovery hold probes failed before readiness"
+                wait_owned_hold || die "Recovery hold probes failed before readiness"
                 die "Recovery hold probes exited without readiness evidence"
             fi
 
@@ -301,11 +378,9 @@ run_acceptance() {
     validate_recovery_report "$report_dir/recovery.tap"
 
     if ((capacity_mode == 1)); then
-        if ! wait "$hold_pid"; then
-            hold_pid=""
+        if ! wait_owned_hold; then
             die "Recovery hold flow did not finish after transport interruption"
         fi
-        hold_pid=""
     fi
 
     section "Recovered guest connectivity"
@@ -318,7 +393,8 @@ run_acceptance() {
 
     authorize_shutdown_probe
 
-    network_probes shutdown
+    network_probes shutdown --receipt-token "$SHUTDOWN_RECEIPT_TOKEN"
+    shutdown_completion="$(read_shutdown_completion "$SHUTDOWN_RECEIPT_TOKEN")"
 
     section "Guest shutdown"
 
@@ -327,6 +403,7 @@ run_acceptance() {
     guest_service_stopped || die "Guest service did not stop cleanly"
     service_owned=0
     printf '[PASS] Guest service inactive, dead and successful\n'
+    printf 'GUEST-ACCEPTED %s %s\n' "$SHUTDOWN_RECEIPT_TOKEN" "${shutdown_completion#SHUTDOWN-COMPLETE $SHUTDOWN_RECEIPT_TOKEN }"
 
     printf '\nPASS: Guest acceptance sequence completed.\n'
     printf 'Evidence directory: %s\n' "$report_dir"
@@ -356,7 +433,7 @@ main() {
     [[ -t 0 ]] ||
         die "Interactive synchronization requires a terminal"
 
-    for command in bash python3 ip curl host grep awk \
+    for command in bash python3 ip curl host grep awk ps setsid \
         systemctl sudo timeout tee mkdir diff; do
 
         command -v "$command" >/dev/null ||

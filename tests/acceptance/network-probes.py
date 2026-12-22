@@ -6,6 +6,7 @@ import errno
 import http.client
 import ipaddress
 import os
+import re
 import secrets
 import socket
 import struct
@@ -558,6 +559,7 @@ def hold_tcp_udp_flows(
     keepalive_interval=15,
     ready_file=None,
     stop_on_tcp_close=False,
+    receipt_token=None,
 ):
     tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -577,6 +579,17 @@ def hold_tcp_udp_flows(
         udp.connect(udp_target)
         sent_bytes, received_bytes = udp_dns_exchange(udp, expected_rcode)
         sent = received = 1
+
+        if receipt_token is not None:
+            print(
+                "SHUTDOWN-READY",
+                receipt_token,
+                sent,
+                received,
+                sent_bytes,
+                received_bytes,
+                flush=True,
+            )
 
         if ready_file is not None:
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
@@ -686,6 +699,7 @@ def parse_args():
     parser.add_argument("--local-dns-name")
     parser.add_argument("--expected-ipv4", type=ipaddress.IPv4Address)
     parser.add_argument("--ready-file")
+    parser.add_argument("--receipt-token")
     parser.add_argument("--udp-denied", type=endpoint)
     parser.add_argument("--dns-rcode", type=int, choices=range(16), default=3)
     parser.add_argument(
@@ -713,6 +727,10 @@ def parse_args():
 
     if args.phase == "hold" and not args.ready_file:
         parser.error("Recovery hold phase requires a fresh readiness file")
+
+    if args.phase == "shutdown" and not args.validate_only:
+        if not args.receipt_token or not re.fullmatch(r"[a-f0-9]{32}", args.receipt_token):
+            parser.error("Shutdown phase requires a host-issued 32-character nonce")
 
     if args.phase == "initial":
         if not all((args.tcp_denied, args.udp_echo, args.udp_denied)):
@@ -778,6 +796,7 @@ def main():
             keepalive_interval=args.shutdown_keepalive_interval,
             ready_file=args.ready_file if args.phase == "hold" else None,
             stop_on_tcp_close=args.phase == "hold",
+            receipt_token=args.receipt_token if args.phase == "shutdown" else None,
         )
     elif args.phase == "recovered":
         transfer = udp_dns_probe(
@@ -798,7 +817,7 @@ def main():
     print(f"PASS: {args.phase} network probes completed.")
 
     if args.phase == "shutdown":
-        print("SHUTDOWN-READY", *transfer, flush=True)
+        print("SHUTDOWN-COMPLETE", args.receipt_token, *transfer, flush=True)
 
 
 if __name__ == "__main__":
