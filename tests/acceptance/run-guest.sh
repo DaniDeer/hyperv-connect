@@ -149,14 +149,18 @@ stop_owned_hold() {
     local deadline remaining=0
 
     [[ -n "$hold_pid" ]] || return 0
-    if owned_hold_running; then
+    if hold_processes_running; then
         kill -TERM -- "-$hold_pgid" 2>/dev/null || true
+        # During the short startup window, setsid may not yet have created the
+        # owned process group. Signal its known direct child as well.
+        kill -TERM "$hold_pid" 2>/dev/null || true
         deadline=$((SECONDS + 3))
-        while owned_hold_running && ((SECONDS < deadline)); do
+        while hold_processes_running && ((SECONDS < deadline)); do
             sleep 0.05
         done
-        if owned_hold_running; then
+        if hold_processes_running; then
             kill -KILL -- "-$hold_pgid" 2>/dev/null || true
+            kill -KILL "$hold_pid" 2>/dev/null || true
         fi
     fi
     wait "$hold_pid" 2>/dev/null || true
@@ -168,6 +172,19 @@ stop_owned_hold() {
     hold_pid=""
     hold_pgid=""
     ((remaining == 0))
+}
+
+hold_child_running() {
+    local state
+
+    [[ -n "$hold_pid" ]] || return 1
+    kill -0 "$hold_pid" 2>/dev/null || return 1
+    state="$(ps -o stat= -p "$hold_pid" 2>/dev/null)" || return 0
+    [[ -n "$state" && "${state:0:1}" != Z ]]
+}
+
+hold_processes_running() {
+    hold_child_running || owned_hold_running
 }
 
 owned_hold_running() {

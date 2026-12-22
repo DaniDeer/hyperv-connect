@@ -365,6 +365,58 @@ class ShutdownAuthorizationTests(unittest.TestCase):
 
 
 class RecoveryHoldOwnershipTests(unittest.TestCase):
+    def test_cleanup_terminates_child_before_process_group_is_established(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bindir = root / "bin"
+            bindir.mkdir()
+            fake_setsid = bindir / "setsid"
+            fake_setsid.write_text("""#!/usr/bin/env bash
+echo "$$" >"$SETSID_PID_FILE"
+: >"$SETSID_READY_FILE"
+exec sleep 60
+""")
+            fake_setsid.chmod(0o755)
+            profile = root / "profile.env"
+            profile.write_text("")
+            env = os.environ.copy()
+            env["PATH"] = f"{bindir}:{env['PATH']}"
+            env["SETSID_PID_FILE"] = str(root / "setsid.pid")
+            env["SETSID_READY_FILE"] = str(root / "setsid.ready")
+            result = subprocess.run(
+                [
+                    "bash", "-c", r"""
+source "$1"
+ROOT="$(dirname "$1")"
+profile="$2"
+report_dir="$3/reports"
+mkdir "$report_dir"
+service_owned=1
+service_control() { :; }
+guest_service_stopped() { return 0; }
+start_recovery_hold "$report_dir/ready"
+for _ in {1..100}; do
+    [[ -e "$SETSID_READY_FILE" ]] && break
+    sleep .01
+done
+[[ -e "$SETSID_READY_FILE" ]]
+child_pid="$(cat "$SETSID_PID_FILE")"
+kill -0 "$child_pid"
+stop_owned_hold
+if kill -0 "$child_pid" 2>/dev/null; then
+    state="$(ps -o stat= -p "$child_pid" 2>/dev/null || true)"
+    [[ "${state:0:1}" == Z ]] || exit 1
+fi
+""",
+                    "hold-startup-cleanup-test", str(ORCHESTRATOR), str(profile), directory,
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_service_cleanup_is_attempted_when_group_cleanup_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             result = subprocess.run(
