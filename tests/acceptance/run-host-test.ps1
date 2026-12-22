@@ -836,40 +836,40 @@ try {
         }
     }
 
-    Test-Case "Require TCP completion and UDP idle readmission evidence" {
-        $readmissionRecords = @(
-            $capacityEvents
-            $capacitySnapshot
-            [PSCustomObject]@{
-                msg = "flow.closed"
-                'runtime.id' = 1
-                protocol = "tcp"
-                outcome = "success"
-                time = $capacityBaseTime.AddSeconds(12).ToString("o")
-            }
-            [PSCustomObject]@{
-                msg = "flow.closed"
-                'runtime.id' = 1
-                protocol = "tcp"
-                outcome = "success"
-                time = $capacityBaseTime.AddSeconds(13).ToString("o")
-            }
-            [PSCustomObject]@{
-                msg = "flow.closed"
-                'runtime.id' = 1
-                protocol = "udp"
-                outcome = "idle_timeout"
-                time = $capacityBaseTime.AddSeconds(14).ToString("o")
-            }
-            (New-CapacityTestSnapshot `
-                -Time $capacityBaseTime.AddSeconds(15) `
-                -UDPRequests 3)
+    $readmissionRecords = @(
+        $capacityEvents
+        $capacitySnapshot
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "tcp"
+            outcome = "success"
+            time = $capacityBaseTime.AddSeconds(12).ToString("o")
+        }
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "tcp"
+            outcome = "success"
+            time = $capacityBaseTime.AddSeconds(13).ToString("o")
+        }
+        [PSCustomObject]@{
+            msg = "flow.closed"
+            'runtime.id' = 1
+            protocol = "udp"
+            outcome = "idle_timeout"
+            time = $capacityBaseTime.AddSeconds(14).ToString("o")
+        }
+        (New-CapacityTestSnapshot `
+            -Time $capacityBaseTime.AddSeconds(15) `
+            -UDPRequests 3)
         (New-CapacityTestSnapshot `
             -Time $capacityBaseTime.AddSeconds(16) `
             -TCPActive 0 -UDPActive 1 `
             -TCPRequests 3 -UDPRequests 3)
-        )
+    )
 
+    Test-Case "Require TCP completion and UDP idle readmission evidence" {
         Assert-CapacityEvidence `
             -Records $readmissionRecords `
             -Baseline $capacityBaseline `
