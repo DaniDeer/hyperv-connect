@@ -630,7 +630,31 @@ def hold_tcp_udp_flows(
     ready_file=None,
     stop_on_tcp_close=False,
     receipt_token=None,
+    release_file=None,
 ):
+    if release_file is not None:
+        require(
+            stop_on_tcp_close and ready_file is not None
+            and receipt_token is None,
+            "Explicit release requires a coordinated recovery hold",
+        )
+        require(
+            not os.path.lexists(release_file)
+            and not os.path.lexists(release_file + ".ack"),
+            "Recovery hold release evidence already exists",
+        )
+
+    def release_requested():
+        if release_file is None or not os.path.lexists(release_file):
+            return False
+
+        require(
+            os.path.isfile(release_file)
+            and not os.path.islink(release_file),
+            "Invalid recovery hold release marker",
+        )
+        return True
+
     tcp = None
     udp = None
     sent = 0
@@ -681,10 +705,14 @@ def hold_tcp_udp_flows(
                 time.monotonic() < deadline,
                 "Timed out waiting for held TCP and UDP flows to close",
             )
+
+            if release_requested():
+                break
+
             now = time.monotonic()
             poll_timeout = (
                 1.0
-                if udp_failed
+                if udp_failed or (release_file is not None and tcp_closed)
                 else min(1.0, max(0.0, next_keepalive - now))
             )
             ready, _, _ = select.select(
@@ -704,7 +732,14 @@ def hold_tcp_udp_flows(
                 except OSError:
                     tcp_closed = True
 
-            if not udp_failed and time.monotonic() >= next_keepalive:
+            if release_requested():
+                break
+
+            if (
+                not udp_failed
+                and not (release_file is not None and tcp_closed)
+                and time.monotonic() >= next_keepalive
+            ):
                 try:
                     sent_count, received_count = udp_dns_exchange(
                         udp,
@@ -719,18 +754,30 @@ def hold_tcp_udp_flows(
 
                 next_keepalive = time.monotonic() + keepalive_interval
 
-            if stop_on_tcp_close and tcp_closed:
+            if release_file is None and stop_on_tcp_close and tcp_closed:
                 print("[PASS] Held TCP flow closed during managed recovery", flush=True)
                 return sent, received, sent_bytes, received_bytes
 
-            if tcp_closed and udp_failed:
+            if release_file is None and tcp_closed and udp_failed:
                 print("[PASS] Held TCP and UDP flows ended during host shutdown", flush=True)
                 return sent, received, sent_bytes, received_bytes
     finally:
-        if tcp is not None:
-            tcp.close()
-        if udp is not None:
-            udp.close()
+        try:
+            if tcp is not None:
+                tcp.close()
+        finally:
+            if udp is not None:
+                udp.close()
+
+    # Reached only after an explicit release request and successful
+    # closure of both locally owned sockets.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    descriptor = os.open(release_file + ".ack", flags, 0o600)
+    with os.fdopen(descriptor, "w", encoding="ascii") as marker:
+        marker.write("released\n")
+
+    print("[PASS] Recovery hold sockets explicitly released", flush=True)
+    return sent, received, sent_bytes, received_bytes
 
 
 def udp_denied_probe(target, source):
@@ -774,6 +821,10 @@ def parse_args():
     parser.add_argument("--local-dns-name")
     parser.add_argument("--expected-ipv4", type=ipaddress.IPv4Address)
     parser.add_argument("--ready-file")
+    parser.add_argument(
+        "--release-file",
+        help="Explicit recovery hold release marker",
+    )
     parser.add_argument("--receipt-token")
     parser.add_argument(
         "--wait-for-tcp-release",
@@ -807,6 +858,9 @@ def parse_args():
         args.gateway, args.local_dns_name, args.expected_ipv4,
     )):
         parser.error("Capacity phase requires local gateway DNS settings")
+
+    if args.release_file and args.phase != "hold":
+        parser.error("Explicit release requires recovery hold phase")
 
     if args.phase == "hold" and not args.ready_file:
         parser.error("Recovery hold phase requires a fresh readiness file")
@@ -884,6 +938,7 @@ def main():
             ready_file=args.ready_file if args.phase == "hold" else None,
             stop_on_tcp_close=args.phase == "hold",
             receipt_token=args.receipt_token if args.phase == "shutdown" else None,
+            release_file=args.release_file if args.phase == "hold" else None,
         )
     elif args.phase == "recovered":
         transfer = udp_dns_probe(

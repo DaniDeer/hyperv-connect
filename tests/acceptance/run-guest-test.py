@@ -480,7 +480,7 @@ else
     set -T
     trap inject_cancel DEBUG
 fi
-start_recovery_hold "$report_dir/ready"
+start_recovery_hold "$report_dir/ready" "$report_dir/ready.release"
 printf 'acceptance-success\n' >"$report_dir/success"
 """,
                     "hold-cancellation-stage-test", str(ORCHESTRATOR), str(profile), directory,
@@ -549,7 +549,7 @@ mkdir "$report_dir"
 service_owned=1
 service_control() { :; }
 guest_service_stopped() { return 0; }
-start_recovery_hold "$report_dir/ready"
+start_recovery_hold "$report_dir/ready" "$report_dir/ready.release"
 for _ in {1..100}; do
     [[ -e "$SETSID_READY_FILE" ]] && break
     sleep .01
@@ -746,10 +746,13 @@ DNS_RCODE=3
             fake.write_text("""#!/usr/bin/env bash
 set -e
 ready_file=""
+release_file=""
 for arg in "$@"; do
   if [[ "$previous" == "--ready-file" ]]; then ready_file="$arg"; fi
+  if [[ "$previous" == "--release-file" ]]; then release_file="$arg"; fi
   previous="$arg"
 done
+[[ "$release_file" == "$ready_file.release" ]] || exit 99
 sleep 60 >/dev/null 2>&1 &
 echo "$!" >"$CHILD_PID_FILE"
 echo "$$" >"$PROBE_PID_FILE"
@@ -787,7 +790,7 @@ service_control() {
 guest_service_stopped() { return 0; }
 mkdir "$report_dir"
 trap 'cleanup "$?"' EXIT
-start_recovery_hold "$report_dir/ready"
+start_recovery_hold "$report_dir/ready" "$report_dir/ready.release"
 for _ in {1..100}; do
     [[ -e "$report_dir/ready" && -e "$TEE_PID_FILE" ]] && break
     sleep .02
@@ -842,7 +845,7 @@ mkdir "$report_dir"
 trap 'cleanup "$?"' EXIT
 trap 'handle_hold_signal INT' INT
 trap 'handle_hold_signal TERM' TERM
-start_recovery_hold "$report_dir/ready"
+start_recovery_hold "$report_dir/ready" "$report_dir/ready.release"
 for _ in {1..100}; do
     [[ -e "$report_dir/ready" && -e "$TEE_PID_FILE" ]] && break
     sleep .02
@@ -1147,12 +1150,14 @@ network_probes() {
 }
 
 start_recovery_hold() {
+    [[ "$1" == "$report_dir/recovery-hold.ready" ]] || return 99
+    [[ "$2" == "$report_dir/recovery-hold.release" ]] || return 99
     event network:hold
     : >"$1"
 }
 
 wait_owned_hold() {
-    return 0
+    event "hold:complete"
 }
 
 authorization_count=0
@@ -1184,6 +1189,13 @@ bash() {
     [[ "$1" == "$ROOT/recovery.sh" ]] || return 99
     [[ "$RECOVERY_MANAGED" == "1" ]] || return 99
     [[ "$RECOVERY_TIMEOUT" == "120" ]] || return 99
+
+    if ((capacity_mode == 1)); then
+        [[ "$RECOVERY_HOLD_RELEASE_FILE" == "$report_dir/recovery-hold.release" ]] ||
+            return 99
+    else
+        [[ -z "$RECOVERY_HOLD_RELEASE_FILE" ]] || return 99
+    fi
     [[ "$ACCEPTANCE_REPORT" == "$report_dir/recovery.tap" ]] ||
         return 99
 
@@ -1243,6 +1255,7 @@ run_acceptance
             "snapshot:wait",
             "authorize:recovery",
             "recovery",
+            "hold:complete",
             "guest:guest-recovered.tap",
             "network:recovered",
             "shutdown-baseline:confirm",
@@ -1263,6 +1276,23 @@ run_acceptance
                 index > hold_index and event == "snapshot:wait"
                 for index, event in enumerate(events)
             )
+        )
+
+    def test_capacity_hold_completion_failure_prevents_recovered_probes(self):
+        result, events = self.run_sequence(
+            failure="hold:complete", mode="capacity",
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("hold:complete", events)
+        self.assertIn("service:stop", events)
+        self.assertIn("service:verify", events)
+        self.assertNotIn("guest:guest-recovered.tap", events)
+        self.assertNotIn("network:recovered", events)
+        self.assertNotIn("network:shutdown", events)
+        self.assertNotIn(
+            "PASS: Guest acceptance sequence completed.",
+            result.stdout,
         )
 
     def assert_failed_sequence(self, failure):

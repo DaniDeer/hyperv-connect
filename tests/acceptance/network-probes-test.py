@@ -404,6 +404,153 @@ class CapacityProbeTests(unittest.TestCase):
         tcp.close.assert_called_once()
         udp.close.assert_called_once()
 
+    def test_recovery_hold_acknowledges_only_after_socket_release(self):
+        for early_eof in (False, True):
+            with self.subTest(early_eof=early_eof):
+                tcp = unittest.mock.MagicMock()
+                udp = unittest.mock.MagicMock()
+                tcp.connect_ex.return_value = 0
+                tcp.recv.return_value = b""
+
+                with tempfile.TemporaryDirectory() as directory:
+                    ready = Path(directory) / "hold.ready"
+                    release = Path(directory) / "hold.release"
+                    acknowledgement = Path(str(release) + ".ack")
+                    now = [0.0]
+                    polls = []
+                    closed = []
+
+                    def poll(*args):
+                        self.assertFalse(acknowledgement.exists())
+                        polls.append(len(polls) + 1)
+
+                        if len(polls) == 1:
+                            now[0] = 0.5
+                            return ([tcp] if early_eof else [], [], [])
+
+                        self.assertEqual(len(polls), 2)
+                        now[0] = 2.0
+                        release.write_text("release\n")
+                        return ([], [], [])
+
+                    def close_socket(protocol):
+                        self.assertTrue(release.exists())
+                        self.assertFalse(acknowledgement.exists())
+                        closed.append(protocol)
+
+                    tcp.close.side_effect = lambda: close_socket("tcp")
+                    udp.close.side_effect = lambda: close_socket("udp")
+
+                    with (
+                        patch.object(
+                            probes.socket, "socket", side_effect=[tcp, udp],
+                        ),
+                        patch.object(
+                            probes, "udp_dns_exchange", return_value=(33, 40),
+                        ) as exchange,
+                        patch.object(probes.select, "select", side_effect=poll),
+                        patch.object(
+                            probes.time, "monotonic", side_effect=lambda: now[0],
+                        ),
+                        contextlib.redirect_stdout(io.StringIO()),
+                    ):
+                        transfer = probes.hold_tcp_udp_flows(
+                            (LOOPBACK, 443),
+                            (LOOPBACK, 53),
+                            LOOPBACK,
+                            3,
+                            keepalive_interval=1,
+                            ready_file=str(ready),
+                            stop_on_tcp_close=True,
+                            release_file=str(release),
+                        )
+
+                    self.assertEqual(polls, [1, 2])
+                    self.assertEqual(transfer, (1, 1, 33, 40))
+                    self.assertEqual(closed, ["tcp", "udp"])
+                    self.assertEqual(acknowledgement.read_text(), "released\n")
+                    self.assertEqual(ready.read_text(), "tcp-and-udp-admitted\n")
+                    exchange.assert_called_once()
+                    tcp.close.assert_called_once()
+                    udp.close.assert_called_once()
+
+    def test_recovery_hold_close_failure_prevents_acknowledgement(self):
+        for failing_protocol in ("tcp", "udp"):
+            with self.subTest(failing_protocol=failing_protocol):
+                tcp = unittest.mock.MagicMock()
+                udp = unittest.mock.MagicMock()
+                tcp.connect_ex.return_value = 0
+
+                failing_socket = tcp if failing_protocol == "tcp" else udp
+                failing_socket.close.side_effect = OSError("close failed")
+
+                with tempfile.TemporaryDirectory() as directory:
+                    ready = Path(directory) / "hold.ready"
+                    release = Path(directory) / "hold.release"
+                    acknowledgement = Path(str(release) + ".ack")
+
+                    def poll(*args):
+                        release.write_text("release\n")
+                        return ([], [], [])
+
+                    with (
+                        patch.object(
+                            probes.socket, "socket", side_effect=[tcp, udp],
+                        ),
+                        patch.object(
+                            probes, "udp_dns_exchange", return_value=(33, 40),
+                        ) as exchange,
+                        patch.object(probes.select, "select", side_effect=poll),
+                        patch.object(probes.time, "monotonic", return_value=0.0),
+                        contextlib.redirect_stdout(io.StringIO()),
+                    ):
+                        with self.assertRaisesRegex(OSError, "close failed"):
+                            probes.hold_tcp_udp_flows(
+                                (LOOPBACK, 443),
+                                (LOOPBACK, 53),
+                                LOOPBACK,
+                                3,
+                                ready_file=str(ready),
+                                stop_on_tcp_close=True,
+                                release_file=str(release),
+                            )
+
+                    self.assertFalse(acknowledgement.exists())
+                    exchange.assert_called_once()
+                    tcp.close.assert_called_once()
+                    udp.close.assert_called_once()
+
+    def test_recovery_hold_rejects_stale_release_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ready = Path(directory) / "hold.ready"
+            release = Path(directory) / "hold.release"
+            acknowledgement = Path(str(release) + ".ack")
+
+            for stale in (release, acknowledgement):
+                with self.subTest(stale=stale.name):
+                    stale.write_text("pre-existing\n")
+
+                    with patch.object(probes.socket, "socket") as create_socket:
+                        with self.assertRaisesRegex(
+                            RuntimeError,
+                            "Recovery hold release evidence already exists",
+                        ):
+                            probes.hold_tcp_udp_flows(
+                                (LOOPBACK, 443),
+                                (LOOPBACK, 53),
+                                LOOPBACK,
+                                3,
+                                ready_file=str(ready),
+                                stop_on_tcp_close=True,
+                                release_file=str(release),
+                            )
+
+                    create_socket.assert_not_called()
+                    self.assertFalse(ready.exists())
+                    self.assertEqual(stale.read_text(), "pre-existing\n")
+
+                    stale.unlink()
+
     def test_shutdown_receipt_precedes_keepalive_and_counts_later_exchange(self):
         tcp = unittest.mock.MagicMock()
         tcp.connect_ex.return_value = 0

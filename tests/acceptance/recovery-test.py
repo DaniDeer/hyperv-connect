@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 
 
@@ -140,6 +142,152 @@ printf 'PASS: native TCP networking'
         self.assertIn("ok 3 - Gateway recovery", report)
         self.assertNotIn("not ok", report)
         self.assertNotIn("# SKIP", report)
+
+    def test_recovery_hold_release_precedes_service_restart(self):
+        release = self.root / "recovery-hold.release"
+        acknowledgement = self.root / "recovery-hold.release.ack"
+
+        self.env["RECOVERY_HOLD_RELEASE_FILE"] = str(release)
+        self.env["RECOVERY_TIMEOUT"] = "5"
+
+        # Reject a service restart unless the simulated hold has
+        # acknowledged closure of its owned sockets.
+        systemctl = self.root / "systemctl"
+        script = systemctl.read_text()
+        anchor = '        echo start >> "$MOCK_CALLS"'
+
+        self.assertEqual(script.count(anchor), 1)
+
+        script = script.replace(
+            anchor,
+            '        if [[ ! -f "${RECOVERY_HOLD_RELEASE_FILE}.ack" ]]; then\n'
+            '            echo premature-start >> "$MOCK_CALLS"\n'
+            '            exit 98\n'
+            '        fi\n'
+            + anchor,
+            1,
+        )
+        systemctl.write_text(script)
+
+        cancel = threading.Event()
+        observed = []
+
+        def simulated_hold():
+            deadline = time.monotonic() + 10
+
+            while not cancel.is_set() and time.monotonic() < deadline:
+                if release.exists():
+                    observed.append(self.state.read_text())
+                    observed.extend(self.calls.read_text().splitlines())
+                    acknowledgement.write_text("released\n")
+                    return
+
+                cancel.wait(0.01)
+
+        worker = threading.Thread(target=simulated_hold)
+        worker.start()
+
+        try:
+            result = self.run_recovery()
+        finally:
+            cancel.set()
+            worker.join(timeout=2)
+
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(observed, ["inactive", "stop"])
+        self.assert_calls("stop", "start")
+        self.assertEqual(self.state.read_text(), "active")
+
+        report = self.report.read_text()
+        self.assertIn("ok 2 - Transport interruption", report)
+        self.assertIn("ok 3 - Gateway recovery", report)
+        self.assertNotIn("not ok", report)
+
+    def test_missing_or_invalid_hold_acknowledgement_fails_recovery(self):
+        for invalid_ack in (False, True):
+            with self.subTest(invalid_ack=invalid_ack):
+                release = self.root / "recovery-hold.release"
+                acknowledgement = Path(str(release) + ".ack")
+
+                self.env["RECOVERY_HOLD_RELEASE_FILE"] = str(release)
+                self.env["RECOVERY_TIMEOUT"] = "2"
+
+                cancel = threading.Event()
+
+                def simulated_hold():
+                    while not cancel.is_set():
+                        if release.exists():
+                            acknowledgement.write_text("invalid\n")
+                            return
+                        cancel.wait(0.01)
+
+                worker = None
+                if invalid_ack:
+                    worker = threading.Thread(target=simulated_hold)
+                    worker.start()
+
+                try:
+                    result = self.run_recovery()
+                finally:
+                    cancel.set()
+                    if worker is not None:
+                        worker.join(timeout=2)
+
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(
+                    "Recovery hold release acknowledgement timeout",
+                    result.stderr,
+                )
+                self.assertIn(
+                    "not ok 3 - Gateway recovery",
+                    self.report.read_text(),
+                )
+                self.assertIn(
+                    "Attempting guest service restoration",
+                    result.stdout + result.stderr,
+                )
+
+                # Restoration is permitted on failure but cannot
+                # turn the failed recovery into successful evidence.
+                self.assert_calls("stop", "start")
+                self.assertEqual(self.state.read_text(), "active")
+
+                if invalid_ack:
+                    self.assertEqual(
+                        acknowledgement.read_text(), "invalid\n",
+                    )
+                    acknowledgement.unlink()
+                else:
+                    self.assertFalse(acknowledgement.exists())
+
+                release.unlink()
+                self.report.unlink()
+                self.calls.write_text("")
+
+    def test_stale_hold_release_evidence_prevents_service_control(self):
+        release = self.root / "recovery-hold.release"
+        acknowledgement = Path(str(release) + ".ack")
+
+        self.env["RECOVERY_HOLD_RELEASE_FILE"] = str(release)
+
+        for stale in (release, acknowledgement):
+            with self.subTest(stale=stale.name):
+                stale.write_text("pre-existing\n")
+
+                result = self.run_recovery()
+
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(
+                    "Recovery hold release evidence already exists",
+                    result.stderr,
+                )
+                self.assert_calls()
+                self.assertEqual(self.state.read_text(), "active")
+                self.assertFalse(self.report.exists())
+                self.assertEqual(stale.read_text(), "pre-existing\n")
+
+                stale.unlink()
 
     def test_initial_connectivity_failure(self):
         result = self.run_recovery("initial-failure")

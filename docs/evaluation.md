@@ -2974,6 +2974,73 @@ sequence must be run again on native Windows/Hyper-V before
 capacity acceptance can be claimed. The successful standard
 result and failed capacity evidence are both preserved.
 
+### December 22, 2026 Recovery Hold Synchronization Finding
+
+The owner-operated native standard acceptance passed on
+source revision `63c04066d9855ed8a1034b99e461e7336b64e852`,
+with source tree `99c85efbfc6e20f85158a85136302e60373ace1c`.
+
+The subsequent capacity acceptance on the same revision
+successfully exercised bounded TCP readmission retries,
+TCP and UDP policy rejection, simultaneous forwarding
+capacity rejection, TCP and UDP readmission, HTTP connection
+capacity, DNS TCP connection capacity, and local DNS UDP
+connectivity.
+
+The original runtime recorded simultaneous active TCP and
+UDP flows before managed transport interruption. Both flows
+were cancelled and runtime cleanup completed. The guest
+observed gateway interruption and recovery, with recovery
+reported after one second.
+
+Despite successful gateway recovery, the guest did not
+advance to its recovered connectivity checks. The host
+validator timed out while waiting for recovered TCP
+completion and UDP flow evidence.
+
+The original runtime's active-flow snapshot preceded
+cancellation by approximately 7.8 seconds. The replacement
+runtime recorded one active UDP flow, no TCP requests, and
+35 sent datagrams when the owner subsequently stopped the
+host. This evidence is consistent with the original guest
+UDP hold continuing to send keepalives after transport
+recovery.
+
+Source inspection identified the guest orchestration gap.
+After managed recovery, the orchestrator waited for the
+original hold process to terminate. The recovery hold
+depended on TCP EOF or socket failure to initiate completion.
+A guest TCP socket that did not observe transport closure
+could therefore leave the hold running while its UDP
+socket remained usable after reconnection.
+
+The capacity attempt failed strict native acceptance and
+must not be treated as a completed qualification. During
+operator cancellation, automatic guest service cleanup
+also failed because non-interactive sudo required a
+password. The owner subsequently stopped the guest service
+manually and confirmed its inactive, dead, successful state.
+
+The corrective acceptance-tooling changes introduce an
+explicit release and acknowledgement barrier after verified
+transport interruption and before service restart on the
+successful managed recovery path. The acknowledgement is
+written only after successful closure of both locally owned
+hold sockets. The acknowledgement wait is bounded.
+
+Deterministic regressions exercise missing TCP EOF, early
+TCP EOF, successful socket release, failed socket closure,
+missing or malformed acknowledgement, stale evidence,
+failure restoration, and guest sequence ordering.
+
+Production networking behavior, resource limits, host
+evidence validation, dependency declarations, and CI
+requirements remain unchanged.
+
+The correction requires subsequent native standard and
+capacity qualification. Local regression success alone
+does not establish native Hyper-V acceptance.
+
 ## Decision
 
 Pending evaluation.

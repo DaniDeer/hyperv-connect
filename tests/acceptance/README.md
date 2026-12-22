@@ -489,10 +489,37 @@ sockets and `curl --noproxy '*'`; proxy environment variables
 are bypassed only for these local probes.
 
 In capacity mode, the recovery hold runs in an owned process
-group containing the probe and evidence logger. Failure,
-interrupt, or cancellation terminates and reaps this group
-before cleanup returns; guest service cleanup is still
-attempted if probe cleanup reports a problem.
+group containing the probe and evidence logger.
+
+After observing the managed transport interruption, the
+recovery procedure requests explicit release of the original
+hold through a fresh local `recovery-hold.release` marker.
+The hold stops sending keepalives, closes both owned sockets,
+and writes `recovery-hold.release.ack` only after successful
+socket closure.
+
+The managed service is restarted on the successful recovery
+path only after this acknowledgement is validated. The wait
+is bounded to ten seconds or the configured recovery timeout,
+whichever is shorter. Missing, invalid, or pre-existing release
+evidence cannot establish successful recovery.
+
+This synchronization prevents an old guest UDP hold from
+sending keepalives into a newly established runtime when
+the original TCP socket has not received a terminal closure
+notification. It does not replace host-side evidence of
+simultaneously active flows, transport interruption, flow
+cancellation, or successful recovered networking.
+
+Failure, interrupt, or cancellation terminates and reaps the
+owned process group before cleanup returns; guest service
+cleanup is still attempted if probe cleanup reports a problem.
+Service restoration on a failed recovery path does not
+constitute successful acceptance.
+
+The release synchronization is automatic and applies only
+to the capacity recovery hold. Standard recovery and final
+shutdown receipt synchronization remain unchanged.
 
 During final shutdown, the guest creates its readiness receipt
 only after TCP and UDP admission and a valid UDP DNS exchange.

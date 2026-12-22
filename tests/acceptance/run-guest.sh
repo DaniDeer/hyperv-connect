@@ -139,6 +139,7 @@ network_probes() {
 
 start_recovery_hold() {
     local ready_file="$1"
+    local release_file="$2"
 
     # Signal handlers defer cancellation until both ownership identifiers are
     # registered. A DEBUG trap or ordinary scheduling can otherwise deliver a
@@ -153,8 +154,8 @@ start_recovery_hold() {
         profile="$1"
         report_dir="$3"
         capacity_mode=0
-        network_probes hold --ready-file "$4"
-    ' recovery-hold "$profile" "$ROOT" "$report_dir" "$ready_file" &
+        network_probes hold --ready-file "$4" --release-file "$5"
+    ' recovery-hold "$profile" "$ROOT" "$report_dir" "$ready_file" "$release_file" &
     hold_pid=$!
     hold_pgid=$hold_pid
     hold_launching=0
@@ -388,6 +389,8 @@ run_guest_checks() {
 }
 
 run_acceptance() {
+    local recovery_release_file=""
+
     section "Initial guest startup"
 
     service_owned=1
@@ -412,7 +415,14 @@ run_acceptance() {
         local ready_file="$report_dir/recovery-hold.ready"
         [[ ! -e "$ready_file" ]] || die "Recovery hold evidence already exists"
 
-        start_recovery_hold "$ready_file"
+        recovery_release_file="$report_dir/recovery-hold.release"
+
+        if [[ -e "$recovery_release_file" || -L "$recovery_release_file" ||
+            -e "${recovery_release_file}.ack" || -L "${recovery_release_file}.ack" ]]; then
+            die "Recovery hold release evidence already exists"
+        fi
+
+        start_recovery_hold "$ready_file" "$recovery_release_file"
 
         local ready_deadline=$((SECONDS + 30))
         while [[ ! -f "$ready_file" ]]; do
@@ -438,6 +448,7 @@ run_acceptance() {
     authorize_service_control
 
     RECOVERY_MANAGED=1 \
+        RECOVERY_HOLD_RELEASE_FILE="$recovery_release_file" \
         RECOVERY_TIMEOUT=120 \
         ACCEPTANCE_REPORT="$report_dir/recovery.tap" \
         bash "$ROOT/recovery.sh"

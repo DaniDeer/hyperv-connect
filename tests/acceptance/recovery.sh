@@ -9,6 +9,7 @@ timeout="${RECOVERY_TIMEOUT:-60}"
 managed="${RECOVERY_MANAGED:-0}"
 service="hyperv-connect.service"
 restore_required=0
+hold_release_file="${RECOVERY_HOLD_RELEASE_FILE:-}"
 
 service_control() {
     local limit="${2:-30}"
@@ -31,6 +32,45 @@ restore_service() {
     fi
 
     exit "$status"
+}
+
+release_recovery_hold() {
+    local release="$hold_release_file"
+    local acknowledgement="${release}.ack"
+    local limit=10
+    local deadline
+
+    [[ -n "$release" ]] || return 0
+
+    if ! (
+        set -o noclobber
+        umask 077
+        printf 'release\n' >"$release"
+    ); then
+        printf '[ERROR] Unable to request recovery hold release\n' >&2
+        return 1
+    fi
+
+    printf '[WAIT] Waiting for recovery hold socket release\n'
+
+    if ((timeout < limit)); then
+        limit="$timeout"
+    fi
+
+    deadline=$((SECONDS + limit))
+
+    while ((SECONDS < deadline)); do
+        if [[ -f "$acknowledgement" && ! -L "$acknowledgement" ]] &&
+            cmp -s -- "$acknowledgement" <(printf 'released\n'); then
+            printf '[PASS] Recovery hold sockets released before transport restart\n'
+            return 0
+        fi
+
+        sleep 0.05
+    done
+
+    printf '[ERROR] Recovery hold release acknowledgement timeout\n' >&2
+    return 1
 }
 
 case "$managed" in
@@ -62,6 +102,24 @@ esac
 if [[ ! "$timeout" =~ ^[1-9][0-9]*$ ]]; then
     printf '[ERROR] Invalid recovery timeout\n'
     exit 2
+fi
+
+if [[ -n "$hold_release_file" ]]; then
+    if ((managed != 1)); then
+        printf '[ERROR] Recovery hold release requires managed recovery\n' >&2
+        exit 2
+    fi
+
+    if ! command -v cmp >/dev/null; then
+        printf '[ERROR] Missing command: cmp\n' >&2
+        exit 2
+    fi
+
+    if [[ -e "$hold_release_file" || -L "$hold_release_file" ||
+        -e "${hold_release_file}.ack" || -L "${hold_release_file}.ack" ]]; then
+        printf '[ERROR] Recovery hold release evidence already exists\n' >&2
+        exit 2
+    fi
 fi
 
 if ! command -v curl >/dev/null 2>&1; then
@@ -168,6 +226,12 @@ fi
 
 printf '[PASS] Gateway connectivity interrupted\n'
 record_result "ok 2 - Transport interruption"
+
+if ! release_recovery_hold; then
+    printf '[FAIL] Recovery hold release was not confirmed\n'
+    record_result "not ok 3 - Gateway recovery"
+    exit 1
+fi
 
 printf 'Waiting for gateway recovery...\n'
 
