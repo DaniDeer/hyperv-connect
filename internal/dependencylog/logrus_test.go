@@ -213,7 +213,7 @@ func TestLogrusHookClassifiesPinnedGVisorPacketReadErrors(t *testing.T) {
 		},
 		{
 			name:     "packet framing EOF",
-			prepare: func(t *testing.T, peer net.Conn) {
+			prepare:  func(t *testing.T, peer net.Conn) {
 				t.Helper()
 				go func() {
 					var header [4]byte
