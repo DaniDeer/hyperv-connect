@@ -1209,6 +1209,24 @@ try {
         } "do not match guest completion evidence"
     }
 
+    Test-Case "Reject completion totals below readiness receipt" {
+        $inconsistentCompletion = [PSCustomObject]@{
+            Kind = "complete"
+            Token = $completionReceipt.Token
+            SentDatagrams = 1L
+            ReceivedDatagrams = 1L
+            SentBytes = 32L
+            ReceivedBytes = 123L
+        }
+        Assert-Throws {
+            Assert-ShutdownProbeEvidence `
+                -Records $finalRecords `
+                -Baseline $baseline `
+                -GuestReady $readyReceipt `
+                -GuestCompletion $inconsistentCompletion
+        } "Missing or inconsistent guest-origin shutdown receipts"
+    }
+
     Test-Case "Reject missing cancelled UDP flow" {
         Assert-Throws {
             Assert-ShutdownProbeEvidence `

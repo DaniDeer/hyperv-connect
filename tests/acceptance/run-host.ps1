@@ -1066,7 +1066,9 @@ function Assert-ShutdownProbeEvidence {
         $GuestReady.SentDatagrams -ne 1 -or
         $GuestReady.ReceivedDatagrams -ne 1 -or
         $GuestCompletion.SentDatagrams -lt $GuestReady.SentDatagrams -or
-        $GuestCompletion.ReceivedDatagrams -lt $GuestReady.ReceivedDatagrams
+        $GuestCompletion.ReceivedDatagrams -lt $GuestReady.ReceivedDatagrams -or
+        $GuestCompletion.SentBytes -lt $GuestReady.SentBytes -or
+        $GuestCompletion.ReceivedBytes -lt $GuestReady.ReceivedBytes
     ) {
         throw "Missing or inconsistent guest-origin shutdown receipts."
     }
