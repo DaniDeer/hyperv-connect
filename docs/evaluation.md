@@ -2855,6 +2855,28 @@ category and to reject unrelated causes. It does not expose or
 retain the dependency message or endpoints, and it does not
 change runtime behavior or evidence-validator rules.
 
+The December 22 owner-operated diagnostic then established a
+second go-winio v0.6.4 shutdown form. `HvsockConn.Read` calls
+`WSARecv`; its Windows errno is wrapped by
+`os.NewSyscallError("wsarecv", errno)`, then by a `read hvsock`
+`net.OpError`. In this host shutdown, the errno was
+`WSAECONNABORTED`, with the observed Windows text
+`An established connection was aborted by the software in your
+host machine.` The classifier recognizes only this exact
+`read hvsock ...: wsarecv:` terminal text and maps it to the
+existing `transport_closed` category. This is a closed transport
+outcome, not a new lifecycle success category. Other WSA text,
+syscall names, framing errors, and malformed endpoint structure
+remain unclassified.
+
+`transport_closed` does not independently establish a successful
+shutdown. Acceptance still requires the explicit host shutdown
+request, a matching shutdown transport-end reason, same service
+instance and runtime interval, and the existing diagnostic
+correlation window. A regression now removes the shutdown
+request from the evidence fixture and requires lifecycle
+validation to reject it.
+
 Regression coverage runs closed QEMU-framed streams through the
 pinned gvisor `Switch.Accept` path, exercising both size-prefix
 and packet-body EOF construction. It also exercises the
@@ -2862,9 +2884,10 @@ gvisor framing wrapper with the go-winio closed-socket
 `net.OpError` shape and rejects an unrelated framed read error.
 This verifies the sanitized category record locally; it does
 not replace a new native Windows/Hyper-V acceptance run.
-Therefore the December 22 run remains a failed strict evidence
-acceptance, and native acceptance after this correction remains
-unverified.
+The December 22 run remains a failed strict evidence acceptance
+under the source revision used for that run. This focused
+correction has not been re-executed on native Windows/Hyper-V;
+native acceptance after the correction remains unverified.
 
 ### Local and Hosted Qualification Boundary
 

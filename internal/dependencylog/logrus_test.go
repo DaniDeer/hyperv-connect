@@ -142,6 +142,28 @@ func TestLogrusHookClassifiesOnlyKnownTransportClosures(t *testing.T) {
 			category: "transport_closed",
 		},
 		{
+			name: "observed Windows host-aborted socket",
+			message: "cannot receive packets from vm:service, disconnecting: " +
+				"cannot read size from socket: read hvsock " +
+				"local-vsock:local-service->remote-vsock:remote-service: " +
+				"wsarecv: An established connection was aborted by the software in your host machine.",
+			category: "transport_closed",
+		},
+		{
+			name: "unrelated Windows socket failure",
+			message: "cannot receive packets from vm:service, disconnecting: " +
+				"cannot read size from socket: read hvsock " +
+				"local-vsock:local-service->remote-vsock:remote-service: " +
+				"wsarecv: An existing connection was forcibly closed by the remote host.",
+		},
+		{
+			name: "same Windows failure from an unexpected syscall",
+			message: "cannot receive packets from vm:service, disconnecting: " +
+				"cannot read size from socket: read hvsock " +
+				"local-vsock:local-service->remote-vsock:remote-service: " +
+				"wsasend: An established connection was aborted by the software in your host machine.",
+		},
+		{
 			name:    "unrelated read failure",
 			message: "cannot receive packets from 10.0.0.1:42, disconnecting: connection reset by peer",
 		},
@@ -210,6 +232,27 @@ func TestLogrusHookClassifiesPinnedGVisorPacketReadErrors(t *testing.T) {
 		{"size framing EOF", false, nil, "transport_eof"},
 		{"packet framing EOF", true, nil, "transport_eof"},
 		{"size framing go-winio closed socket", false, closedSocket, "transport_closed"},
+		{
+			"observed Windows host-aborted socket",
+			false,
+			errors.New("read hvsock local-vsock:local-service->remote-vsock:remote-service: " +
+				"wsarecv: An established connection was aborted by the software in your host machine."),
+			"transport_closed",
+		},
+		{
+			"unrelated Windows socket failure",
+			false,
+			errors.New("read hvsock local-vsock:local-service->remote-vsock:remote-service: " +
+				"wsarecv: An existing connection was forcibly closed by the remote host."),
+			"",
+		},
+		{
+			"unexpected syscall for Windows host-aborted text",
+			false,
+			errors.New("read hvsock local-vsock:local-service->remote-vsock:remote-service: " +
+				"wsasend: An established connection was aborted by the software in your host machine."),
+			"",
+		},
 		{"unrelated framed failure", false, errors.New("connection reset by peer"), ""},
 	}
 

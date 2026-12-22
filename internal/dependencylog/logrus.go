@@ -87,7 +87,7 @@ func transportTerminationCategory(message string) string {
 			return "transport_eof"
 		}
 		if cause == "use of closed network connection" ||
-			isGoWinIOClosedSocketError(cause) {
+			isGoWinIOTransportClosedError(cause) {
 			return "transport_closed"
 		}
 		return ""
@@ -105,15 +105,30 @@ func transportTerminationCategory(message string) string {
 	}
 }
 
-// isGoWinIOClosedSocketError recognizes the pinned go-winio HvsockConn.Read
-// error shape: net.OpError("read hvsock", source->destination,
-// ErrSocketClosed), where ErrSocketClosed wraps net.ErrClosed. Endpoint
-// strings are checked structurally but are never emitted or retained.
-func isGoWinIOClosedSocketError(message string) bool {
-	const (
-		prefix = "read hvsock "
+// isGoWinIOTransportClosedError recognizes terminal errors from the pinned
+// go-winio HvsockConn.Read path. Besides ErrSocketClosed wrapping net.ErrClosed,
+// Windows can return WSAECONNABORTED from WSARecv when the host closes the
+// connection. Both are wrapped in a read-hvsock net.OpError. Endpoint strings
+// are checked structurally but are never emitted or retained.
+func isGoWinIOTransportClosedError(message string) bool {
+	const prefix = "read hvsock "
+
+	var suffix string
+	switch {
+	case strings.HasSuffix(
+		message,
+		": socket closed: use of closed network connection",
+	):
 		suffix = ": socket closed: use of closed network connection"
-	)
+	case strings.HasSuffix(
+		message,
+		": wsarecv: An established connection was aborted by the software in your host machine.",
+	):
+		suffix = ": wsarecv: An established connection was aborted by the software in your host machine."
+	default:
+		return false
+	}
+
 	if !strings.HasPrefix(message, prefix) || !strings.HasSuffix(message, suffix) {
 		return false
 	}

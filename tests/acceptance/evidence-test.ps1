@@ -1226,6 +1226,13 @@ try {
         foreach ($line in @(New-HostLifecycleFixture)) {
             $event = ConvertFrom-Json -InputObject $line
 
+            if (
+                $Variant -ceq "shutdown_without_request" -and
+                $event.msg -ceq "host.shutdown.requested"
+            ) {
+                continue
+            }
+
             $fields = @{
                 level = "ERROR"
                 dependency = "gvisor-tap-vsock"
@@ -1425,10 +1432,16 @@ try {
         $invalidPath = Write-EvidenceFixture `
             -Lines @(New-TransportDiagnosticFixture -Variant $variant)
 
+        $expectedFailure = if ($variant -ceq "shutdown_without_request") {
+            "invalid_transport_end_reason"
+        } else {
+            "unexpected_lifecycle_failure"
+        }
+
         Assert-LifecycleRejected `
             -Name "Transport diagnostic rejection: $variant" `
             -Records @(Read-HostEvidence -Path $invalidPath) `
-            -ExpectedFailure "unexpected_lifecycle_failure"
+            -ExpectedFailure $expectedFailure
     }
 
     $repeatedPath = Write-EvidenceFixture `
