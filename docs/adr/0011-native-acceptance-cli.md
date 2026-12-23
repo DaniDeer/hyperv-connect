@@ -1227,6 +1227,440 @@ through process-level integration tests.
 Cross-build qualification does not replace native
 Windows and Hyper-V runtime acceptance.
 
+### Native Host Orchestration Architecture
+
+```mermaid
+flowchart TD
+    CLI["Executable Composition Root"] --> HOST["Host Acceptance Orchestrator"]
+
+    HOST --> PROFILE["Validated Host Profile"]
+    HOST --> CONFIG["Production Configuration"]
+    HOST --> STATE["Shutdown State Machine"]
+    HOST --> RECEIPT["Receipt and Run Identity Contract"]
+
+    HOST --> PROCESS["Owned Connector Process"]
+    PROCESS --> PRODUCTION["Production Host"]
+
+    PRODUCTION --> CONFIG
+
+    HOST --> EVIDENCE["Independent Acceptance Evidence"]
+```
+
+The native host acceptance implementation is owned by
+a focused `internal/acceptance/host` package.
+
+The executable composition root supplies the host
+execution handler.
+
+Keep host orchestration details outside the command
+runner.
+
+Reuse existing qualified production configuration and
+acceptance components through their established
+contracts.
+
+Production components must not depend on host
+acceptance orchestration.
+
+Keep the production connector independently
+executable.
+
+Do not embed or copy the production command
+implementation into acceptance tooling.
+
+### Production Configuration Reuse
+
+```mermaid
+flowchart TD
+    INPUT["Production Configuration File"] --> LOAD["config.LoadCompiled"]
+    LOAD --> COMPILED["CompiledConfig"]
+
+    COMPILED --> ASSIGNMENTS["Policy Assignments"]
+    COMPILED --> TELEMETRY["Telemetry Settings"]
+    COMPILED --> RESOURCES["Resource Settings"]
+
+    COMPILED --> PRODUCTION["Production Host"]
+    COMPILED --> PREFLIGHT["Acceptance Preflight"]
+```
+
+Use `config.LoadCompiled` to validate the complete
+production connector configuration during host
+acceptance preflight.
+
+Do not implement an alternative production YAML
+schema, network policy compiler, telemetry settings
+compiler, or resource settings compiler.
+
+Use the compiled operational settings to evaluate
+acceptance-specific prerequisites where required.
+
+Do not substitute compiled configuration values for
+independently observed runtime evidence.
+
+The production connector must run with the intended
+production configuration.
+
+Preserve the association between preflight validation
+and the configuration supplied to the connector.
+
+Configuration changes must not silently invalidate
+previously established integrity or qualification
+claims.
+
+### Host Execution Lifecycle
+
+```mermaid
+flowchart TD
+    START["Validated Host Profile"] --> PREFLIGHT["Read-only Preflight"]
+
+    PREFLIGHT --> CONFIG["Production Configuration Validation"]
+    CONFIG --> ENVIRONMENT["Native Environment Validation"]
+    ENVIRONMENT --> FRESHNESS["Evidence Destination Validation"]
+    FRESHNESS --> INTEGRITY["Artifact and Build Identity"]
+
+    INTEGRITY --> REGRESSION["Native Regression Execution"]
+    REGRESSION --> ACQUIRE["Acquire Connector Process"]
+
+    ACQUIRE --> READINESS["Initial Readiness"]
+    READINESS --> RECOVERY["Recovery Qualification"]
+    RECOVERY --> SHUTDOWN["Shutdown Coordination"]
+
+    SHUTDOWN --> EXIT["Observe Process Exit"]
+    EXIT --> CLEANUP["Verify Resource Cleanup"]
+    CLEANUP --> EVIDENCE["Complete Host Evidence"]
+```
+
+Distinguish read-only preflight verification from
+runtime resource acquisition.
+
+Complete all required preflight checks before
+starting native regression processes or the
+production connector.
+
+Reject unavailable production configuration,
+unsupported host environments, invalid artifact
+identity, and conflicting evidence destinations.
+
+Do not silently remove, truncate, or overwrite
+existing acceptance evidence.
+
+Do not attach to an unrelated connector process or
+terminate processes not owned by the acceptance run.
+
+Native regression execution is a separately owned
+lifecycle phase.
+
+Require successful native regression results before
+starting the production connector.
+
+Preserve the existing standard and capacity
+qualification requirements.
+
+### Host Preflight Composition
+
+```mermaid
+flowchart TD
+    PROFILE["Validated Host Profile"] --> PREFLIGHT["Host Preflight"]
+
+    PREFLIGHT --> CONFIG["Production Configuration"]
+    CONFIG --> TELEMETRY["Telemetry Prerequisites"]
+    TELEMETRY --> ENVIRONMENT["Native Environment Validation"]
+    ENVIRONMENT --> EVIDENCE["Evidence Destination Validation"]
+
+    EVIDENCE --> RESULT["Typed Host Preflight Result"]
+    RESULT --> ARTIFACTS["Subsequent Artifact Qualification"]
+
+    CONFIG -->|Failure| REJECT["Rejected"]
+    TELEMETRY -->|Failure| REJECT
+    ENVIRONMENT -->|Failure| REJECT
+    EVIDENCE -->|Failure| REJECT
+```
+
+The native host preflight composes qualified acceptance
+components within the `internal/acceptance/host` package.
+
+Load and compile the production configuration using the
+existing production configuration implementation.
+
+Require authorized virtual machine assignments and the
+operational telemetry prerequisites necessary for
+acceptance evidence collection.
+
+Validate the native environment before accepting evidence
+destinations.
+
+Return the resolved production configuration path, compiled
+configuration, connector working directory, and validated
+primary evidence destinations as a typed internal result.
+
+Return no partially validated result on failure.
+
+The environment validation dependency is supplied explicitly.
+
+This permits deterministic qualification of host preflight
+composition without requiring a Windows or Hyper-V environment
+for platform-independent regression tests.
+
+Canonical preflight diagnostics must not expose arbitrary
+configuration values, filesystem paths, or underlying
+operating system error messages.
+
+### Host Telemetry Prerequisites
+
+Both standard and capacity acceptance require the primary
+console and managed file logging outputs to be enabled.
+
+Both logging outputs must permit INFO-level events.
+
+Require local metric output, periodic metric collection,
+and shutdown metric collection.
+
+These are acceptance-specific prerequisites evaluated using
+the already compiled production telemetry settings.
+
+Do not change or replace the production telemetry
+configuration during acceptance preflight.
+
+The configured metric interval must also be compatible
+with subsequent runtime observation deadlines.
+
+Runtime qualification must establish that the expected
+events and metric snapshots were actually produced.
+
+### Native Environment Observation
+
+```mermaid
+flowchart TD
+    PLATFORM["Executable Platform Validation"] --> OBSERVE["Native Observation"]
+    OBSERVE --> CPU["AMD64 CPUID Observation"]
+    OBSERVE --> SCM["Windows Service Control Manager"]
+
+    CPU --> PRESENT["Hypervisor Present Bit"]
+    SCM --> VMMS["VMMS Service State"]
+
+    PRESENT --> RESULT["Environment Observation"]
+    VMMS --> RESULT
+
+    RESULT --> VALIDATE["Environment Prerequisites"]
+```
+
+The native host environment implementation currently
+supports Windows AMD64 acceptance executables.
+
+Reject unsupported executable platforms before invoking
+native host environment observation.
+
+The AMD64 hypervisor observation reads CPUID leaf one
+and evaluates the hypervisor-present feature bit.
+
+A positive CPU observation does not independently prove
+the identity of the hypervisor, native host architecture,
+root partition capabilities, or Hyper-V socket availability.
+
+Observe the local Hyper-V Virtual Machine Management
+Service through native Windows service query operations.
+
+Use the existing pinned Windows system dependency.
+
+Request only service control manager connection access
+and service status query access.
+
+Require the management service to be in the running state.
+
+Do not start, stop, reconfigure, or otherwise modify
+managed services during preflight.
+
+Track ownership of successfully acquired observation handles.
+
+Attempt handle release in reverse acquisition order.
+
+Observation failures and cleanup failures prevent successful
+environment qualification.
+
+Native environment observation must not depend on PowerShell,
+external command execution, or CGO.
+
+### Evidence Destination Composition
+
+```mermaid
+flowchart TD
+    PROFILE["Validated Evidence Filenames"] --> PATHS["Absolute Evidence Paths"]
+    SETTINGS["Production Logging Settings"] --> ASSOCIATION["Path Association"]
+
+    PATHS --> ASSOCIATION
+    ASSOCIATION --> COLLISION["Collision Detection"]
+    COLLISION --> FRESHNESS["Freshness Validation"]
+
+    PATHS --> SHARED["Shared Host Path Primitives"]
+    COLLISION --> SHARED
+    FRESHNESS --> SHARED
+
+    FRESHNESS --> RESULT["Validated Evidence Destinations"]
+```
+
+Resolve the primary console and managed file evidence
+destinations within the intended connector working directory.
+
+Verify that the production managed logging path resolves
+to the expected managed evidence destination.
+
+Do not modify the global process working directory to
+establish this association.
+
+Reject invalid or ambiguous managed logging paths.
+
+Compare evidence destination parent directory identities
+and conservatively compare filenames without case sensitivity.
+
+Reject existing evidence destination entries, including
+symbolic links whose targets do not exist.
+
+Do not create, truncate, remove, or otherwise modify evidence
+destinations during validation.
+
+Reuse shared internal host path primitives for structural
+path checks and evidence parent directory observation.
+
+Preserve profile-specific filename validation within the
+acceptance profile implementation.
+
+Lexical path association and observed directory identity
+do not establish complete filesystem alias equivalence.
+
+Successful preflight validation does not reserve a path
+or guarantee that the filesystem remains unchanged.
+
+Subsequent resource acquisition must enforce destination
+ownership and protect previously verified inputs.
+
+### Host Preflight Qualification Boundaries
+
+Component qualification uses deterministic injected
+environment and operating system dependencies where possible.
+
+Native AMD64 CPU observation is exercised independently
+of Windows runtime availability.
+
+Windows-specific environment and management service code
+is qualified by cross-build and static analysis before
+native execution.
+
+Windows-specific regression tests must also execute in
+the intended Windows qualification environment.
+
+A cross-build, a synthetic observation, or a skipped
+native smoke test does not constitute successful Hyper-V
+runtime acceptance.
+
+The implemented host preflight composition does not yet
+authorize connector execution.
+
+Artifact integrity, source identity, configuration identity
+binding, mode-specific runtime prerequisites, and exclusive
+resource ownership remain subsequent qualification contracts.
+
+### Artifact Integrity and Source Identity
+
+```mermaid
+flowchart TD
+    PROFILE["Validated Host Profile"] --> EXPECTED["Expected Source Revision"]
+    DIRECTORY["Artifact Directory"] --> MANIFEST["Checksum Manifest"]
+    DIRECTORY --> BUILD["Build Metadata"]
+    DIRECTORY --> BINARY["Executable Artifacts"]
+
+    MANIFEST --> INTEGRITY["Artifact Integrity Verification"]
+    BUILD --> IDENTITY["Source Identity Verification"]
+    BINARY --> METADATA["Executable Metadata Verification"]
+
+    EXPECTED --> IDENTITY
+
+    INTEGRITY --> RESULT["Verified Artifact Set"]
+    IDENTITY --> RESULT
+    METADATA --> RESULT
+```
+
+Preserve the existing acceptance requirements for
+artifact checksums and expected source revision.
+
+Require the artifact set appropriate to the native
+acceptance package.
+
+Reject missing required artifacts, invalid manifest
+entries, duplicate filenames, and checksum
+mismatches.
+
+Require clean committed build source and matching
+source revision.
+
+Verify relevant executable build metadata independently
+of declared text metadata.
+
+Do not interpret a checksum manifest or embedded
+build metadata as a cryptographic signature or proof
+of publisher authenticity.
+
+Treat the artifact directory and expected revision
+as operator-controlled qualification inputs.
+
+Do not silently continue after observed changes to
+verified artifacts.
+
+Preserve legacy acceptance package compatibility
+during the migration.
+
+Extend the native artifact packaging contract
+separately before switching to native runtime
+qualification.
+
+### Host Runtime Ownership and Evidence
+
+```mermaid
+flowchart TD
+    HOST["Host Orchestrator"] --> PROCESS["Owned Connector Process"]
+    HOST --> EVIDENCE["Owned Evidence Destinations"]
+
+    PROCESS --> OBSERVATION["Independent Runtime Observation"]
+    EVIDENCE --> OBSERVATION
+
+    OBSERVATION --> READINESS["Readiness Qualification"]
+    OBSERVATION --> RECOVERY["Recovery Qualification"]
+    OBSERVATION --> SHUTDOWN["Shutdown Qualification"]
+
+    SHUTDOWN --> STATE["Qualified Shutdown State Machine"]
+    SHUTDOWN --> RECEIPTS["Correlated Receipts"]
+
+    PROCESS --> EXIT["Observed Connector Exit Status"]
+
+    EXIT --> RESULT["Host Acceptance Result"]
+    STATE --> RESULT
+    RECEIPTS --> RESULT
+```
+
+Record ownership of acquired processes and evidence
+resources explicitly.
+
+Use bounded waits and cooperative cancellation.
+
+Do not report successful host acceptance before
+required process exit, shutdown, cleanup, and
+evidence contracts are satisfied.
+
+Retain the independently observed connector process
+exit status in structured evidence.
+
+Reuse the qualified shutdown state machine and
+receipt correlation implementation.
+
+Establish actual readiness, recovery, capacity, and
+shutdown behavior through independent runtime
+observations.
+
+Preserve primary execution failures when cleanup
+also fails.
+
+Missing required evidence and cleanup failures
+prevent successful acceptance.
+
 ### Evidence and Security
 
 Preserve source identity, artifact integrity, structured
