@@ -1260,6 +1260,43 @@ through an explicit module assertion.
 See [ADR 0007](adr/0007-canonical-guest-package-toolchain.md)
 for the package architecture decision.
 
+### Native Acceptance Tooling
+
+The native acceptance CLI architecture is defined in
+[ADR-0011](adr/0011-native-acceptance-cli.md).
+
+The first implemented component is the local shutdown
+state machine in `internal/acceptance/orchestrator`.
+
+```mermaid
+flowchart TD
+    A["Advance event"] --> B{"Terminal state?"}
+    B -->|Yes| C["Reject without state change"]
+    B -->|No| D{"Known active state?"}
+    D -->|No| F["ShutdownFailed"]
+    D -->|Yes| E{"Failure event?"}
+    E -->|Yes| F
+    E -->|No| G{"Expected event?"}
+    G -->|No| F
+    G -->|Yes| H["Apply successor state"]
+```
+
+Host and guest own separate local state machines.
+
+The transition logic does not perform network operations,
+process management, receipt parsing, or evidence validation.
+
+Events represent externally validated operations.
+Terminal states remain immutable and invalid transitions
+fail closed.
+
+Deterministic regressions cover successful sequences,
+invalid transitions, failure events, terminal state
+immutability, and uninitialized state rejection.
+
+The implemented state machine is currently a qualified
+component, not a complete native acceptance application.
+
 ### Compatibility and Regression
 
 The project maintains four complementary validation levels:

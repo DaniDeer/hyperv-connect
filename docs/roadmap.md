@@ -244,7 +244,7 @@ networking behavior or weakening qualification requirements.
 | HVC-AT02.3 | Typed evidence validation | Planned |
 | HVC-AT02.4 | Native network probes | Planned |
 | HVC-AT02.5 | Platform lifecycle management | Planned |
-| HVC-AT02.6 | Acceptance orchestration | Planned |
+| HVC-AT02.6 | Acceptance orchestration | Shutdown state machine implemented; orchestration pending |
 | HVC-AT02.7 | Build and acceptance packaging | Planned |
 | HVC-AT02.8 | Behavioral equivalence qualification | Planned |
 | HVC-AT02.9 | Native standard and capacity acceptance | Planned |
