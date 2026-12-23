@@ -1045,6 +1045,188 @@ separately before replacing existing implementations.
 Preserve the current native acceptance implementation
 scope and avoid unrelated refactoring.
 
+### Command Runner and Role Dispatch
+
+```mermaid
+flowchart TD
+    MAIN["Executable Composition Root"] --> RUN["Command Runner"]
+
+    RUN --> CLI["CLI Argument Contract"]
+    CLI -->|Help| HELP["Static Help Output"]
+    CLI -->|Invalid invocation| INVALID["Exit 2"]
+
+    CLI -->|Execution| LOAD["Profile Loader"]
+    LOAD -->|Invalid profile| INVALID
+    LOAD -->|Validated profile| DISPATCH["Typed Role Dispatch"]
+    LOAD -->|Unexpected failure| FAILURE["Exit 1"]
+
+    DISPATCH --> HOST["Host Handler"]
+    DISPATCH --> GUEST["Guest Handler"]
+    DISPATCH --> VERIFY["Verify Handler"]
+
+    HOST --> RESULT["Handler Result"]
+    GUEST --> RESULT
+    VERIFY --> RESULT
+
+    RESULT -->|Success| SUCCESS["Exit 0"]
+    RESULT -->|Failure| FAILURE
+    HELP -->|Success| SUCCESS
+    HELP -->|Output failure| FAILURE
+```
+
+The executable composition root is owned by the
+`cmd/acceptance` package.
+
+The command runner composes existing acceptance
+components without duplicating their validation or
+runtime responsibilities.
+
+Provide command dependencies explicitly.
+
+Do not acquire production logging, networking,
+process, telemetry, or managed service resources
+during argument parsing or static help processing.
+
+The command runner receives an execution context,
+command arguments, output writers, a profile loader,
+and role-specific execution handlers.
+
+Do not use mutable package-level dependencies for
+command execution.
+
+Keep argument parsing and profile validation owned by
+their existing qualified internal packages.
+
+### Role-specific Handler Contract
+
+```mermaid
+flowchart TD
+    PROFILE["Validated Profile"] --> ROLE["Validated Role"]
+
+    ROLE --> HOSTPROFILE["Host Profile and Mode"]
+    ROLE --> GUESTPROFILE["Guest Profile and Mode"]
+    ROLE --> VERIFYPROFILE["Verify Profile and Mode"]
+
+    HOSTPROFILE --> HOST["Host Execution Handler"]
+    GUESTPROFILE --> GUEST["Guest Execution Handler"]
+    VERIFYPROFILE --> VERIFY["Offline Verification Handler"]
+```
+
+Each execution handler receives the execution context,
+validated acceptance mode, and its corresponding typed
+role-specific profile.
+
+Do not expose another role's configuration to an
+execution handler.
+
+Invoke exactly one execution handler for each valid
+execution request.
+
+Do not invoke an execution handler for help requests,
+invalid arguments, invalid profiles, or requests
+cancelled before dispatch.
+
+A missing or unavailable execution handler represents
+an execution failure.
+
+An inconsistent profile loader result represents an
+internal execution failure and must not reach a
+role-specific handler.
+
+The command runner does not implement host process
+management, guest service management, network probes,
+or evidence verification.
+
+These responsibilities remain owned by their
+respective acceptance components.
+
+### Command Execution and Failure Semantics
+
+```mermaid
+flowchart TD
+    START["Command Invocation"] --> PARSE["Parse Arguments"]
+
+    PARSE -->|Invalid| INVALID["Exit 2"]
+    PARSE -->|Help| HELP["Write Static Help"]
+    HELP -->|Success| SUCCESS["Exit 0"]
+    HELP -->|Failure| FAILURE["Exit 1"]
+
+    PARSE -->|Execution| CONTEXT["Check Cancellation"]
+    CONTEXT -->|Cancelled| FAILURE
+    CONTEXT -->|Active| PROFILE["Load and Validate Profile"]
+
+    PROFILE -->|Invalid profile| INVALID
+    PROFILE -->|Unexpected failure| FAILURE
+    PROFILE -->|Valid| PREFLIGHT["Validate Dispatch Preconditions"]
+
+    PREFLIGHT -->|Unavailable or cancelled| FAILURE
+    PREFLIGHT -->|Ready| EXECUTE["Execute Selected Handler"]
+
+    EXECUTE -->|Failure| FAILURE
+    EXECUTE -->|Success| COMPLETE["Check Completion Context"]
+
+    COMPLETE -->|Cancelled| FAILURE
+    COMPLETE -->|Active| SUCCESS
+```
+
+Preserve the documented command exit contract.
+
+Classify invalid command arguments and invalid
+acceptance profiles as invocation failures.
+
+Classify unexpected component failures, unavailable
+handlers, cancellation, and output failures as
+execution failures.
+
+Do not expose arbitrary underlying error messages,
+profile values, command argument values, or sensitive
+filesystem paths in command-level diagnostics.
+
+Write static help to standard output.
+
+Write command-level failure diagnostics to standard
+error.
+
+Do not terminate the process from the command runner
+or a role-specific execution handler.
+
+Process exit is owned exclusively by the executable
+entry point.
+
+Do not report successful execution when the selected
+handler has not been implemented.
+
+Successful command execution requires successful
+completion of the selected handler without observed
+cancellation.
+
+A successful command status must not replace the
+independently collected acceptance evidence.
+
+### Command Runner Qualification
+
+Qualify command composition independently of native
+runtime resources.
+
+Use deterministic injected dependencies to observe
+profile loading, role selection, handler invocation,
+cancellation, output, and failure classification.
+
+Verify that help and invalid invocations do not
+acquire runtime dependencies.
+
+Verify that invalid or inconsistent profiles do not
+reach execution handlers.
+
+Verify that each valid execution request invokes
+exactly its corresponding handler.
+
+Qualify executable exit status and output routing
+through process-level integration tests.
+
+Cross-build qualification does not replace native
+Windows and Hyper-V runtime acceptance.
+
 ### Evidence and Security
 
 Preserve source identity, artifact integrity, structured
