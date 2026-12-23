@@ -1612,6 +1612,245 @@ Extend the native artifact packaging contract
 separately before switching to native runtime
 qualification.
 
+### Native Artifact Verification Contract
+
+```mermaid
+flowchart TD
+    PROFILE["Validated Host Profile"] --> VERIFY["Artifact Verification"]
+    PACKAGE["Artifact Directory"] --> MANIFEST["Checksum Manifest"]
+    PACKAGE --> METADATA["Declared Build Metadata"]
+    PACKAGE --> BINARY["Executable Artifacts"]
+
+    MANIFEST --> INTEGRITY["SHA-256 Integrity"]
+    METADATA --> SOURCE["Declared Source Identity"]
+    BINARY --> EMBEDDED["Embedded Build Identity"]
+
+    VERIFY --> INTEGRITY
+    VERIFY --> SOURCE
+    VERIFY --> EMBEDDED
+
+    INTEGRITY --> RESULT["Verified Artifact Set"]
+    SOURCE --> RESULT
+    EMBEDDED --> RESULT
+```
+
+Keep native host artifact verification independent
+of process execution and runtime resource acquisition.
+
+Complete artifact verification before starting native
+regression processes or the production connector.
+
+Use the Go standard library for checksum calculation,
+embedded Go build metadata inspection, and executable
+format inspection.
+
+Do not invoke external checksum utilities, Git,
+PowerShell, or the Go toolchain during native artifact
+verification.
+
+#### Checksum Manifest Contract
+
+Preserve the existing SHA256SUMS manifest format.
+
+Accept hexadecimal SHA-256 digests followed by
+the conventional text or binary checksum separator
+and a safe local artifact filename.
+
+Require nonempty manifests and bounded manifest
+size, entry count, and entry length.
+
+Reject malformed digests, malformed separators,
+duplicate filenames, and unsafe local filenames.
+
+Reject path traversal, directory components,
+absolute paths, control characters, Windows device
+names, and ambiguous trailing filename characters.
+
+Use conservative case-insensitive duplicate detection
+independently of the current verification platform.
+
+Reject entries referring to the checksum manifest itself.
+
+Require all artifacts needed by the selected native
+acceptance role.
+
+Verify every listed artifact, including listed artifacts
+not directly executed by that role.
+
+Additional unlisted operator configuration files
+and runtime evidence destinations are not covered
+by the checksum manifest.
+
+Do not treat unlisted files as verified package
+artifacts.
+
+#### Artifact Integrity Verification
+
+```mermaid
+flowchart TD
+    ENTRY["Validated Manifest Entry"] --> OPEN["Read Artifact"]
+    OPEN --> REGULAR["Verify Regular File"]
+    REGULAR --> HASH["Stream SHA-256"]
+    HASH --> COMPARE["Compare Expected Digest"]
+
+    COMPARE -->|Match| VERIFIED["Verified Artifact"]
+    COMPARE -->|Mismatch| FAILURE["Verification Failure"]
+    OPEN -->|Unavailable| FAILURE
+    REGULAR -->|Invalid File Type| FAILURE
+    HASH -->|Read Failure| FAILURE
+```
+
+Hash artifact contents incrementally without loading
+complete executable files into memory.
+
+Reject missing files, directories, symbolic links,
+unsupported file types, and unsuccessful reads.
+
+Do not follow artifact filename aliases outside the
+intended artifact directory.
+
+Do not acquire write access to verified artifacts.
+
+Do not return a partially verified artifact set
+after a verification failure.
+
+Preserve artifact identity for subsequent execution
+preconditions.
+
+Successful verification does not reserve filesystem
+resources or prevent subsequent file modification.
+
+Revalidate relevant artifact identities before
+execution and reject observed modifications.
+
+#### Declared Source Identity
+
+Preserve the existing build-info.txt source
+identity contract.
+
+Require a complete expected Git commit revision.
+
+Require exactly one declared source revision,
+source tree, source state, target, and CGO setting.
+
+Reject duplicate or inconsistent declarations.
+
+Require a clean committed build source state and
+matching expected source revision.
+
+Require the declared target and CGO setting
+appropriate to the native acceptance artifact set.
+
+Bound build metadata input size.
+
+Treat branch names, timestamps, module graph
+descriptions, and printed binary metadata as
+descriptive build information.
+
+Do not substitute printed binary metadata for
+independently inspected executable metadata.
+
+A declared Git tree identity does not independently
+prove the source tree used to build an executable.
+
+#### Embedded Executable Identity
+
+```mermaid
+flowchart TD
+    EXECUTABLE["Verified Executable"] --> PE["PE Format Inspection"]
+    EXECUTABLE --> GO["Go Build Information"]
+
+    PE --> ARCH["Executable Architecture"]
+
+    GO --> PACKAGE["Module and Package Identity"]
+    GO --> TARGET["GOOS / GOARCH / CGO"]
+    GO --> VCS["VCS Revision and Modification State"]
+    GO --> VERSION["Go Toolchain Identity"]
+
+    ARCH --> RESULT["Validated Build Identity"]
+    PACKAGE --> RESULT
+    TARGET --> RESULT
+    VCS --> RESULT
+    VERSION --> RESULT
+```
+
+Inspect actual executable format and embedded Go
+build information without executing the artifact.
+
+Require the expected Windows AMD64 executable
+format independently of declared build settings.
+
+Require the expected project module and package
+identity for each executable artifact.
+
+Require consistent Go toolchain identity, target
+platform, executable build mode, and CGO settings.
+
+Require path-trimmed builds for native acceptance
+executables.
+
+Require Git VCS metadata, the expected source
+revision, and an unmodified build source state.
+
+Use explicit VCS stamping when building native
+acceptance executables and native regression
+test executables.
+
+The artifact inventory demonstrated that the
+default Go test build does not provide equivalent
+VCS metadata, while explicit VCS stamping provides
+revision and modification metadata for the host
+regression executable.
+
+Qualify explicit VCS stamping independently for
+each required packaged executable.
+
+Embedded package identity alone does not distinguish
+all production and regression executable roles.
+
+Preserve the independently qualified artifact
+packaging and regression execution contracts.
+
+#### Native Host Artifact Requirements
+
+Require the production host executable, the native
+acceptance executable, the host regression executable,
+the gateway regression executable, the dependency
+diagnostic regression executable, and build metadata.
+
+Require the checksum manifest to cover each of
+these artifacts.
+
+Preserve existing legacy acceptance artifacts
+during the migration.
+
+Do not modify the legacy package layout as part
+of the native verification implementation.
+
+Extend and qualify artifact packaging separately
+before switching to native runtime acceptance.
+
+#### Artifact Verification Trust Boundary
+
+Treat the expected source revision, artifact directory,
+and acceptance profile as operator-controlled inputs.
+
+Checksum verification establishes consistency with
+the supplied checksum manifest.
+
+Embedded build information establishes consistency
+with the supplied expected build identity.
+
+These checks do not establish publisher authenticity,
+cryptographic source provenance, or protection against
+an adversary capable of replacing an entire artifact set.
+
+Do not describe successful artifact verification
+as signature verification.
+
+Keep artifact authenticity and signing outside
+the current native host acceptance scope.
+
 ### Host Runtime Ownership and Evidence
 
 ```mermaid
@@ -1729,3 +1968,102 @@ remain unchanged by the tooling migration.
 
 The separate acceptance tooling is not a production
 runtime dependency.
+
+## Qualified native artifact verification
+
+The host artifact verification component is implemented in
+`internal/acceptance/artifact`. The public `VerifyHostArtifacts`
+operation composes checksum manifest acquisition, complete
+artifact integrity verification, declared build identity
+validation, and executable verification.
+
+The component is independent of the production connector
+runtime. It does not launch executables, configure Hyper-V,
+or acquire managed runtime resources.
+
+### Verification lifecycle
+
+The implementation acquires an artifact directory using
+`os.OpenRoot` and confines artifact-relative filesystem
+operations to that directory.
+
+Checksum manifests are limited to 64 KiB and 512 entries.
+Declared build metadata is limited to 1 MiB. Artifact digests
+are calculated using streaming SHA-256 operations.
+
+Every manifest entry is verified, including additional artifacts
+that are not required executables. The complete required artifact
+set must be present using its canonical filenames.
+
+Regular-file inspection, acquisition, file identity comparison,
+read operations, final observation, and handle release are
+composed through a shared artifact observation lifecycle.
+Linux acquisition additionally uses nonblocking read-only
+opening to avoid blocking on a substituted FIFO.
+
+Previously verified artifacts are inspected using the same
+opened file handle for digest calculation and metadata
+inspection. File identity and content consistency are checked
+before and after the inspection. No partially verified result
+is returned when verification or cleanup fails.
+
+### Verified result and integration boundary
+
+`VerifiedHostArtifacts` exposes the artifact directory, declared
+source revision, declared source tree, Go toolchain version,
+artifact count, and verified digests.
+
+The result owns no open file or directory handles. It does not
+represent an atomic or immutable filesystem snapshot. Relevant
+artifacts must be revalidated before subsequent process
+execution as part of the host process lifecycle.
+
+SHA-256 manifests and declared or embedded build metadata
+establish observed integrity and consistency. They do not
+establish cryptographic authenticity or independently prove
+the declared Git source tree.
+
+The production host executable and host regression executable
+can contain the same embedded Go package path. Their roles
+cannot be independently distinguished using that package
+identity alone.
+
+### Real executable integration qualification
+
+The complete public verification operation was qualified
+against five actual Windows AMD64 executables and seven
+checksum manifest entries.
+
+The executables were built using Go 1.26.12 from an isolated
+clean checkout of source revision
+`d71cdb8aa755ea1ff62c0084a77db399c0c1da0a`.
+
+Explicit `-buildvcs=true` is required for executable builds
+and regression executable compilation. Default regression
+executable compilation was observed to omit VCS metadata.
+An earlier linked-worktree build also omitted the expected
+VCS settings; the isolated repository checkout produced
+the required metadata.
+
+The integration qualification exercised the actual embedded
+Go metadata reader and rejected the following negative controls:
+
+- An additional artifact with an inconsistent checksum.
+- A missing required executable.
+- An executable without embedded VCS metadata.
+- An executable with an unexpected package identity.
+- An inconsistent expected source revision.
+- An invalid Windows executable with a matching manifest checksum.
+
+The real artifact qualification passed all seven scenarios
+with the race detector enabled. Permanent component regressions
+also exercise the verification contracts using controlled
+filesystem fixtures and synthetic executable metadata.
+
+Real executable inspection was performed on the Linux
+development platform. Windows AMD64 cross-compilation and
+static analysis qualify build compatibility, but do not
+replace native Windows and Hyper-V runtime acceptance.
+
+Artifact packaging changes and orchestration integration
+remain separate implementation steps.
