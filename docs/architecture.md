@@ -1297,6 +1297,22 @@ immutability, and uninitialized state rejection.
 The implemented state machine is currently a qualified
 component, not a complete native acceptance application.
 
+#### Synchronization Receipts
+
+The package `internal/acceptance/receipt` implements
+the canonical HVC1 wire format defined in
+[ADR-0011](adr/0011-native-acceptance-cli.md).
+
+Parsing and serialization share structural validation.
+Accepted input must match its canonical re-encoding.
+
+Invalid input returns no partial receipt and exposes
+no untrusted input in error messages.
+
+The implemented codec is stateless. Run identifier
+generation, cross-receipt correlation, operator input,
+and orchestration integration remain separate tasks.
+
 ### Compatibility and Regression
 
 The project maintains four complementary validation levels:

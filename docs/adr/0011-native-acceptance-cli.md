@@ -262,6 +262,69 @@ Terminal success and failure states cannot be converted
 into another acceptance outcome. Cleanup remains
 required independently of the final result.
 
+### Receipt Wire Format
+
+```mermaid
+flowchart TD
+    INPUT["Operator input"] --> PARSE["Receipt Parser"]
+    PARSE --> VALIDATE["Structural Validation"]
+    VALIDATE --> CORRELATE["Run and Evidence Correlation"]
+    CORRELATE --> EVENT["Validated Shutdown Event"]
+    EVENT --> MACHINE["Shutdown State Machine"]
+    PARSE -->|Invalid format| FAILED["Acceptance failed"]
+    VALIDATE -->|Invalid fields| FAILED
+    CORRELATE -->|Mismatch| FAILED
+    MACHINE -->|Invalid transition| FAILED
+```
+
+Receipts use a versioned, canonical ASCII line format.
+
+```text
+HVC1 SHUTDOWN-AUTHORIZED <run-id>
+HVC1 SHUTDOWN-READY <run-id> <sent> <received> <sent-bytes> <received-bytes>
+HVC1 HOST-STOPPED <run-id> <console-sha256>
+HVC1 GUEST-ACCEPTED <run-id> <console-sha256> <sent> <received> <sent-bytes> <received-bytes>
+```
+
+| Field | Contract |
+| --- | --- |
+| Version | Exact value HVC1 |
+| Run identifier | 32 lowercase hexadecimal characters, nonzero |
+| Console hash | 64 lowercase hexadecimal SHA256 characters |
+| Transfer counters | Positive canonical decimal integers, at most signed 64-bit maximum |
+| Field separator | Exactly one ASCII space |
+| Maximum line length | 256 bytes |
+
+The host generates the run identifier using a
+cryptographically secure random source.
+
+The guest reports counters for completed and validated
+DNS request-response exchanges. The sent and received
+datagram counters therefore match.
+
+The readiness receipt requires exactly one completed
+exchange.
+
+Host evidence correlation separately accounts for the
+existing bounded in-flight transfer tolerance.
+
+The host completion receipt identifies the independently
+verified closed console log by its SHA256 digest.
+
+The guest completion receipt repeats this digest so
+the host can correlate both completion messages.
+
+Parsing and serialization reject noncanonical fields,
+unknown message types, irrelevant fields, and malformed
+or oversized input.
+
+Parse errors return no partially accepted receipt and
+do not expose untrusted input.
+
+The parser is stateless. Run correlation, counter
+monotonicity, receipt ordering, and replay rejection
+are enforced separately.
+
 ### Evidence and Security
 
 Preserve source identity, artifact integrity, structured

@@ -3134,6 +3134,28 @@ requirements and explicitly distinguish host-side flow
 termination, guest transport loss observation, and
 guest-owned resource release.
 
+### Native Acceptance Receipt Codec Qualification
+
+The HVC1 synchronization receipt codec was implemented
+through deterministic RED/GREEN regression development.
+
+| Qualification | Result |
+| --- | --- |
+| Deterministic receipt regressions | Passed |
+| Race-enabled regression repetitions | 20 passed |
+| Statement coverage | 97.1% |
+| Parser fuzzing, 15 seconds | 785811 executions, passed |
+| Encoder fuzzing, 15 seconds | 743234 executions, passed |
+
+The bounded fuzzing sessions detected no failing inputs.
+
+These results qualify the receipt codec and its tested
+invariants. They are not exhaustive proofs of correctness,
+performance benchmarks, or native Hyper-V acceptance.
+
+Run correlation, lifecycle integration, and complete
+native acceptance remain outstanding.
+
 ## Decision
 
 Pending evaluation.
