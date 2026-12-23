@@ -1,0 +1,12 @@
+# Native Go offline verification profile.
+# Replace paths and revision with the expected acceptance package identity.
+
+schemaVersion: 1
+role: verify
+mode: standard
+
+verify:
+  artifactDirectory: "./artifacts"
+  hostEvidenceDirectory: "./artifacts"
+  guestEvidenceDirectory: "./guest-acceptance"
+  expectedRevision: "0123456789abcdef0123456789abcdef01234567"

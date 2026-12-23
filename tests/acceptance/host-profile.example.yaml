@@ -1,0 +1,16 @@
+# Native Go acceptance host profile.
+# Copy into an operator-controlled local directory.
+# Replace the example revision and environment-specific settings.
+
+schemaVersion: 1
+role: host
+mode: standard
+
+host:
+  artifactDirectory: "./artifacts"
+  expectedRevision: "0123456789abcdef0123456789abcdef01234567"
+  productionConfig: config.local.yaml
+
+  evidence:
+    consoleLog: host-acceptance.log
+    fileLog: host-managed.jsonl

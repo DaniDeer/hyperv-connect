@@ -83,6 +83,34 @@ See the [Project README](../../README.md).
 | `build-info.txt` | Build and dependency metadata |
 | `SHA256SUMS` | Artifact integrity manifest |
 
+## Native Go Acceptance Profile Examples
+
+The following versioned profiles describe the native Go
+acceptance configuration contract.
+
+| Profile | Purpose |
+| --- | --- |
+| `host-profile.example.yaml` | Native Windows host acceptance |
+| `guest-profile.example.yaml` | Native Linux guest acceptance |
+| `verify-profile.example.yaml` | Offline evidence verification |
+
+The examples contain illustrative paths, source revision,
+and test endpoints.
+
+Copy profiles into an operator-controlled local directory.
+Replace all environment-specific settings before use.
+
+Do not commit local profiles or acceptance evidence.
+
+The profile examples are qualified through the public
+Go profile loading and decoding interfaces.
+
+The native Go command execution and integrated Windows
+and Hyper-V acceptance remain under development.
+
+The existing reference scripts and the following
+acceptance procedures remain applicable during migration.
+
 ## Automated Native Acceptance
 
 The automated procedure is the preferred entry point for

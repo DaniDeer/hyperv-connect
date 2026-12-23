@@ -337,6 +337,714 @@ Receipt ordering and replay rejection are enforced by
 the shutdown state machine and its orchestration
 integration.
 
+### CLI and Configuration Architecture
+
+```mermaid
+flowchart TD
+    HOST["host profile"] --> CLIHOST["host command"]
+    GUEST["guest profile"] --> CLIGUEST["guest command"]
+    VERIFY["verify profile"] --> CLIVERIFY["verify command"]
+
+    CLIHOST --> VALIDATION["Typed Profile Validation"]
+    CLIGUEST --> VALIDATION
+    CLIVERIFY --> VALIDATION
+
+    VALIDATION --> HOSTCORE["Host Orchestration"]
+    VALIDATION --> GUESTCORE["Guest Orchestration"]
+    VALIDATION --> EVIDENCE["Offline Evidence Verification"]
+
+    HOSTCORE --> CONNECTOR["Production Host Connector"]
+    PRODUCTION["Production Connector Configuration"] --> CONNECTOR
+
+    GUESTCORE --> SERVICE["Managed Guest Service"]
+    EVIDENCE --> REPORTS["Host and Guest Evidence"]
+```
+
+Acceptance profiles describe test execution and qualification.
+
+Production connector configuration remains independently
+owned and validated by the existing production
+configuration implementation.
+
+Acceptance tooling must not introduce an alternative
+production policy, connection, telemetry, or resource
+configuration implementation.
+
+### Command Line Contract
+
+```mermaid
+flowchart TD
+    INPUT["Command Line"] --> PARSE["Argument Validation"]
+    PARSE --> HELP["Static Help"]
+    PARSE --> PROFILE["Profile Loading"]
+    PROFILE --> VALIDATE["Profile Validation"]
+    VALIDATE --> DISPATCH["Command Dispatch"]
+
+    DISPATCH --> HOST["host"]
+    DISPATCH --> GUEST["guest"]
+    DISPATCH --> VERIFY["verify"]
+
+    PARSE -->|Invalid arguments| REJECT["Rejected"]
+    PROFILE -->|Read failure| REJECT
+    VALIDATE -->|Invalid profile| REJECT
+```
+
+The executable provides the following commands:
+
+```text
+hyperv-connect-acceptance host --profile PATH
+hyperv-connect-acceptance guest --profile PATH
+hyperv-connect-acceptance verify --profile PATH
+```
+
+Each execution command requires exactly one explicit
+profile path.
+
+Root and command-specific help are available through
+the standard help options.
+
+Help output is static and requires neither profile
+loading nor runtime resource acquisition.
+
+Reject unknown commands, unknown options, repeated
+profile options, missing profile paths, and unexpected
+positional arguments.
+
+Argument parsing must not acquire logging, networking,
+process, service, or telemetry resources.
+
+Parser diagnostics must not expose arbitrary argument
+values.
+
+Do not provide implicit profile discovery, executable
+configuration, or environment-based configuration
+overrides.
+
+The acceptance mode is selected exclusively by the
+validated profile.
+
+### Command Exit Contract
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Successful operation or help |
+| 1 | Acceptance, evidence, lifecycle, or runtime failure |
+| 2 | Invalid invocation or invalid profile |
+
+A successful guest command represents local guest
+acceptance, not integrated host and guest qualification.
+
+The independently observed connector process exit status
+remains part of the structured runtime evidence.
+
+The acceptance command exit status must not replace it.
+
+Missing evidence, cancellation, timeout, and cleanup
+failure prevent successful acceptance.
+
+### Profile Structure
+
+```mermaid
+flowchart TD
+    PROFILE["Versioned Acceptance Profile"]
+    PROFILE --> VERSION["schemaVersion"]
+    PROFILE --> ROLE["role"]
+    PROFILE --> MODE["mode"]
+    PROFILE --> SETTINGS["Role-specific Settings"]
+
+    SETTINGS --> HOST["host"]
+    SETTINGS --> GUEST["guest"]
+    SETTINGS --> VERIFY["verify"]
+```
+
+Each profile is a standalone YAML document with a
+required schema version, role, acceptance mode, and
+exactly one corresponding role-specific settings section.
+
+| Field | Contract |
+| --- | --- |
+| schemaVersion | Integer, initially version 1 |
+| role | host, guest, or verify |
+| mode | standard or capacity |
+| host | Required exclusively for host profiles |
+| guest | Required exclusively for guest profiles |
+| verify | Required exclusively for verification profiles |
+
+The selected command and profile role must agree.
+
+Configuration from one role must not be interpreted
+as configuration for another role.
+
+A verification profile must not cause process acquisition,
+network probes, or managed service operations.
+
+Run identifiers and runtime evidence are generated or
+received through their respective runtime contracts.
+They are not static profile defaults.
+
+### Profile Validation
+
+```mermaid
+flowchart TD
+    INPUT["Profile Input"] --> BOUNDS["Bounded Read"]
+    BOUNDS --> STRUCTURE["YAML Structure Validation"]
+    STRUCTURE --> DECODE["Strict Typed Decoding"]
+    DECODE --> VERSION["Schema Version Validation"]
+    VERSION --> ROLE["Role and Command Validation"]
+    ROLE --> MODE["Mode Validation"]
+    MODE --> SEMANTIC["Role-specific Semantic Validation"]
+    SEMANTIC --> VALID["Validated Profile"]
+
+    BOUNDS -->|Oversized input| REJECT["Rejected"]
+    STRUCTURE -->|Invalid structure| REJECT
+    DECODE -->|Invalid fields| REJECT
+    VERSION -->|Unsupported version| REJECT
+    ROLE -->|Role mismatch| REJECT
+    MODE -->|Unsupported mode| REJECT
+    SEMANTIC -->|Invalid settings| REJECT
+```
+
+Use the existing pinned YAML dependency.
+
+The maximum profile size is 64 KiB.
+
+The maximum validated YAML nesting depth is 16,
+counting the root mapping as depth one.
+
+Restrict YAML nodes to mappings, sequences, strings,
+and integers required by the profile schema.
+
+Mapping keys must be nonempty strings.
+Validate the YAML node structure before typed decoding.
+
+Require exactly one YAML document with a mapping root.
+
+Reject unknown fields, duplicate mapping keys, explicit
+null values, aliases, anchors, merge keys, unsupported
+tags, and invalid field types.
+
+Required fields must be explicitly present.
+
+Do not silently populate required acceptance settings
+with environment-specific defaults.
+
+Return no partially validated profile on failure.
+
+Do not expose raw profile contents, arbitrary scalar
+values, or sensitive paths in user-facing diagnostics.
+
+Environment-specific profiles remain outside the
+public repository.
+
+All profile validation must complete before runtime
+resource acquisition.
+
+### Role-specific Profile Contracts
+
+```mermaid
+flowchart TD
+    PROFILE["Versioned Profile"]
+    PROFILE --> COMMON["Common Configuration"]
+    PROFILE --> HOST["Host Configuration"]
+    PROFILE --> GUEST["Guest Configuration"]
+    PROFILE --> VERIFY["Verification Configuration"]
+
+    HOST --> ARTIFACTS["Acceptance Artifacts"]
+    HOST --> REVISION["Expected Source Revision"]
+    HOST --> PRODUCTION["Production Configuration Reference"]
+    HOST --> HOSTEVIDENCE["Host Evidence Settings"]
+
+    GUEST --> NETWORK["Managed Network"]
+    GUEST --> PROBES["Network Probes"]
+    GUEST --> GUESTEVIDENCE["Guest Evidence Directory"]
+
+    VERIFY --> INPUTS["Artifact and Evidence Directories"]
+    VERIFY --> IDENTITY["Expected Source Revision"]
+```
+
+Role-specific settings are exclusively owned by their
+corresponding profile types.
+
+All documented profile fields are required unless a
+subsequent contract explicitly identifies them as optional.
+
+The declared YAML representation is converted into
+validated typed configuration before runtime dispatch.
+
+Use standard library address, prefix, endpoint, and
+duration types where applicable.
+
+### Host Profile
+
+```yaml
+schemaVersion: 1
+role: host
+mode: standard
+
+host:
+  artifactDirectory: "./artifacts"
+  expectedRevision: "0123456789abcdef0123456789abcdef01234567"
+  productionConfig: config.local.yaml
+  evidence:
+    consoleLog: host-acceptance.log
+    fileLog: host-managed.jsonl
+```
+
+The artifact directory identifies the local acceptance
+package and its required integrity metadata.
+
+The expected revision must contain exactly 40 hexadecimal
+characters and must match the validated build metadata.
+
+Require the expected artifact manifest and build metadata.
+
+Preserve verification of required artifact membership,
+artifact integrity, source revision, and clean source state.
+
+The production configuration reference identifies the
+existing connector configuration.
+
+The production configuration and evidence filenames must
+be safe local filenames within the artifact directory.
+
+Reject path separators, trailing dots, reserved Windows
+device names, and conflicting filenames.
+
+Local filenames are restricted to ASCII letters, digits,
+dots, underscores, and hyphens.
+
+The first character must be an ASCII letter or digit.
+
+The maximum local filename length is 255 ASCII characters,
+including derived evidence filenames.
+
+Filename collision detection must preserve Windows
+case-insensitive filename semantics.
+
+Validate configured and derived evidence filenames
+against each other and known fixed artifact filenames.
+
+Complete collision validation against actual manifest
+membership remains part of runtime preflight.
+
+The production file logging destination must agree with
+the expected file log during runtime preflight.
+
+Preserve separate console and file evidence, regression
+reports, acceptance reports, and independent process
+exit evidence.
+
+Existing output artifacts must not be overwritten.
+
+The host profile does not select arbitrary executable
+programs, shell commands, or production policy overrides.
+
+### Guest Profile
+
+```yaml
+schemaVersion: 1
+role: guest
+mode: standard
+
+guest:
+  reportDirectory: "./guest-acceptance"
+  network:
+    interface: hvconnect0
+    address: "192.168.127.2/24"
+    gateway:
+      address: "192.168.127.1"
+      name: gateway.hyperv-connect.test
+  probes:
+    dns:
+      fqdn: server.example.test
+      expectedIPv4: "192.0.2.10"
+      expectedRCode: 3
+    tcp:
+      allowed:
+        - "192.0.2.10:8080"
+        - "192.0.2.20:9090"
+      denied: "192.0.2.53:53"
+    udp:
+      echo: "192.168.127.1:9000"
+      allowed: "192.0.2.54:53"
+      denied: "192.0.2.53:53"
+```
+
+The guest report directory must be fresh when acceptance
+starts.
+
+Create guest evidence with appropriately restricted
+local access permissions.
+
+Preserve the following network validation contracts:
+
+- Interface names contain between 1 and 15 permitted
+  ASCII characters.
+- The first interface character is an ASCII letter,
+  digit, or underscore.
+- Subsequent interface characters may additionally
+  contain dots and hyphens.
+- Guest addresses use canonical IPv4 CIDR notation.
+- Preserve the guest interface address rather than
+  replacing it with the masked network address.
+- The gateway belongs to the guest prefix and differs
+  from the guest address.
+- Guest, gateway, and expected DNS addresses must not
+  be unspecified or multicast addresses.
+- DNS names use valid ASCII DNS labels with at most
+  63 characters per label and 253 characters in total,
+  excluding an optional trailing root dot.
+- Endpoints contain an IPv4 address and a port in the
+  range 1 through 65535.
+- Exactly two distinct authorized TCP endpoints are
+  required, preserving their declared order.
+- The denied TCP endpoint differs from both authorized
+  TCP endpoints.
+- The denied UDP endpoint differs from the authorized
+  UDP endpoint.
+- The DNS response code is an integer from 0 through 15.
+
+The expected DNS response code applies to the upstream
+DNS test for the fixed acceptance query name
+example.invalid.
+
+It does not replace the expected IPv4 answer of the
+configured DNS resolution test.
+
+The managed service remains hyperv-connect.service.
+
+Do not expose arbitrary service names, lifecycle commands,
+privilege escalation commands, or executable scripts
+through the guest profile.
+
+### Verification Profile
+
+```yaml
+schemaVersion: 1
+role: verify
+mode: standard
+
+verify:
+  artifactDirectory: "./artifacts"
+  hostEvidenceDirectory: "./host-evidence"
+  guestEvidenceDirectory: "./guest-evidence"
+  expectedRevision: "0123456789abcdef0123456789abcdef01234567"
+```
+
+```mermaid
+flowchart TD
+    PROFILE["Verification Profile"]
+
+    PROFILE --> ARTIFACTS["Artifact Manifest"]
+    PROFILE --> REVISION["Expected Source Revision"]
+    PROFILE --> HOST["Host Evidence"]
+    PROFILE --> GUEST["Guest Evidence"]
+
+    ARTIFACTS --> INTEGRITY["Artifact Integrity"]
+    REVISION --> IDENTITY["Source Identity"]
+    HOST --> HOSTCHECK["Host Evidence Validation"]
+    GUEST --> GUESTCHECK["Guest Evidence Validation"]
+
+    INTEGRITY --> CORRELATE["Integrated Evidence Correlation"]
+    IDENTITY --> CORRELATE
+    HOSTCHECK --> CORRELATE
+    GUESTCHECK --> CORRELATE
+
+    CORRELATE --> RESULT["Qualification Result"]
+```
+
+Verification consumes existing artifacts and evidence.
+
+It validates the expected source revision, acceptance mode,
+artifact integrity, runtime identity, lifecycle evidence,
+and host and guest evidence correlation.
+
+The expected revision is not derived implicitly from
+untrusted evidence.
+
+Verification does not start processes, modify managed
+services, perform network probes, or modify its inputs.
+
+Missing, inconsistent, incomplete, or invalid evidence
+prevents successful qualification.
+
+The concrete evidence file schemas and required evidence
+membership are qualified with the typed evidence
+implementation.
+
+### Profile Path Contract
+
+Resolve relative directory settings against the directory
+containing the selected profile.
+
+Absolute directory settings are supported.
+
+Use native platform filesystem semantics.
+
+Resolve directory settings lexically without filesystem
+access or symbolic link resolution.
+
+Reject ambiguous Windows drive-relative and root-relative
+directory settings.
+
+The supplied decoding base directory must be absolute.
+
+Reject empty paths and control characters.
+
+Do not expand environment variables, shell expressions,
+or home directory expressions.
+
+Profile decoding does not create directories or open
+referenced artifacts.
+
+Filesystem-dependent checks occur during the respective
+command preflight before runtime resource acquisition.
+
+Preserve independent production configuration path
+semantics.
+
+### Profile File Loading
+
+Select an explicit local regular file.
+
+Reject directories, symbolic links as the final path
+component, and unsupported special file types.
+
+Acquire the profile file read-only.
+
+Linux acquisition uses nonblocking and no-follow
+open flags.
+
+Validate the acquired file type and compare the file
+identity with the initially selected file.
+
+Release each acquired file exactly once.
+
+Read, validation, and close failures invalidate profile
+loading and return no partially accepted profile.
+
+Preserve error classification without exposing raw
+filesystem diagnostics.
+
+The selected profile path belongs to the local operator.
+
+Profile loading does not establish a filesystem sandbox
+or protect against arbitrary concurrent modification
+of an operator-controlled file.
+
+### Acceptance Timing Policy
+
+```mermaid
+flowchart TD
+    ORCHESTRATOR["Acceptance Orchestration"]
+    POLICY["Internal Timing Policy"]
+
+    POLICY --> PROBES["Network Probe Bounds"]
+    POLICY --> LIFECYCLE["Lifecycle Bounds"]
+    POLICY --> RECEIPTS["Synchronization Bounds"]
+    POLICY --> CLEANUP["Cleanup Bounds"]
+
+    ORCHESTRATOR --> PROBES
+    ORCHESTRATOR --> LIFECYCLE
+    ORCHESTRATOR --> RECEIPTS
+    ORCHESTRATOR --> CLEANUP
+```
+
+Acceptance profiles do not initially expose arbitrary
+timeout, retry, polling, keepalive, or cleanup settings.
+
+Preserve the established reference timing contracts.
+
+| Operation | Reference value |
+| --- | --- |
+| Network probe timeout | 5s |
+| UDP idle timeout | 60s |
+| UDP idle grace period | 5s |
+| TCP admission release timeout | 10s |
+| TCP admission maximum attempts | 8 |
+| Capacity snapshot grace | 12s |
+| Managed recovery timeout | 120s |
+| Shutdown authorization timeout | 300s |
+| Held flow timeout | 600s |
+| Shutdown keepalive interval | 15s |
+
+These values are reference requirements and do not replace
+component-specific timing qualification.
+
+Internal typed timing policies permit deterministic
+testing without exposing unrestricted operator overrides.
+
+The concrete timing, cancellation, retry, and cleanup
+contracts are defined and qualified with their respective
+probe, lifecycle, and orchestration implementations.
+
+### Native Acceptance Package Boundaries
+
+```mermaid
+flowchart TD
+    COMMAND["cmd/acceptance"]
+
+    COMMAND --> CLI["internal/acceptance/cli"]
+    COMMAND --> PROFILE["internal/acceptance/profile"]
+    COMMAND --> ORCHESTRATOR["internal/acceptance/orchestrator"]
+
+    ORCHESTRATOR --> PROFILE
+    ORCHESTRATOR --> RECEIPT["internal/acceptance/receipt"]
+
+    CLI --> STANDARD["Go Standard Library"]
+    PROFILE --> STANDARD
+    PROFILE --> YAML["Existing YAML Dependency"]
+```
+
+The command package owns process-level composition and
+command dispatch.
+
+The CLI package owns argument parsing and static help.
+It does not load profiles or acquire runtime resources.
+
+The profile package owns bounded loading, structural
+decoding, semantic validation, and typed configuration.
+
+The orchestrator consumes validated configuration and
+coordinates the respective acceptance operations.
+
+Preserve the existing independent receipt codec and
+receipt correlation contracts.
+
+Do not create placeholder implementations for future
+evidence, probe, or lifecycle components.
+
+### Argument Parser Interface
+
+The argument parser accepts an argument slice without
+the executable name.
+
+```go
+func Parse(args []string) (Invocation, error)
+```
+
+A successful invocation represents either static help
+or exactly one execution command with a profile path.
+
+Recognize the host, guest, and verify execution commands.
+
+Support the profile option using either a separate value
+or the explicit equals-sign form.
+
+Support root and command-specific help through -h and
+--help.
+
+Help cannot be combined with execution arguments.
+
+Reject empty commands, missing profile values, repeated
+profile options, unsupported options, and extra arguments.
+
+Return a zero invocation and sanitized sentinel error
+for invalid arguments.
+
+Argument parsing must not mutate the caller's argument
+slice or acquire external resources.
+
+### Profile Loading Interface
+
+```go
+func Load(path string, expectedRole Role) (Profile, error)
+
+func Decode(
+    reader io.Reader,
+    baseDirectory string,
+    expectedRole Role,
+) (Profile, error)
+```
+
+Loading and decoding share the same bounded validation
+contract.
+
+Decoding operates on the supplied reader and absolute
+base directory without opening referenced artifacts.
+
+Validated configuration values have independent ownership
+and must not expose shared mutable configuration state.
+
+The base directory is used for resolving relative
+profile directory settings.
+
+Runtime dispatch consumes validated profiles only.
+
+### Shared Components and Test Reuse
+
+```mermaid
+flowchart TD
+    HOST["Production Host"]
+    ACCEPTANCE["Acceptance CLI"]
+    HOSTTEST["Production Tests"]
+    ACCEPTANCETEST["Acceptance Tests"]
+
+    HOST --> SHARED["Shared Internal Components"]
+    ACCEPTANCE --> SHARED
+
+    COMPONENTTEST["Component Unit Tests"] --> SHARED
+
+    HOSTTEST --> HOST
+    ACCEPTANCETEST --> ACCEPTANCE
+
+    HOSTTEST --> FIXTURES["Shared Test Fixtures"]
+    ACCEPTANCETEST --> FIXTURES
+    COMPONENTTEST --> FIXTURES
+```
+
+Reuse existing qualified production components when their
+public contracts satisfy acceptance requirements.
+
+Do not duplicate production configuration compilation,
+network policy compilation, or operational settings
+validation in acceptance tooling.
+
+Use the existing production configuration implementation
+during acceptance preflight.
+
+Keep acceptance profile validation independent of
+production configuration schema validation.
+
+Extract shared functionality into focused internal
+packages when multiple consumers require the same
+semantic contract.
+
+Do not introduce generic abstractions solely because
+implementation details appear similar.
+
+Preserve application-specific validation, diagnostics,
+resource ownership, and configuration contracts.
+
+Production components must not depend on acceptance
+orchestration or test-only helper packages.
+
+Keep shared component unit tests with their respective
+implementations.
+
+Extract reusable test fixtures and helpers into focused
+internal test packages when multiple test suites require
+the same supporting functionality.
+
+Application-specific integration tests remain responsible
+for qualifying their respective component composition.
+
+Independent acceptance evidence must establish actual
+production runtime behavior.
+
+Shared production functions must not become the sole
+oracle for determining expected acceptance results.
+
+Treat shared YAML-processing mechanisms and common
+network validation primitives as extraction candidates
+where their contracts demonstrably agree.
+
+Qualify behavior-preserving production refactoring
+separately before replacing existing implementations.
+
+Preserve the current native acceptance implementation
+scope and avoid unrelated refactoring.
+
 ### Evidence and Security
 
 Preserve source identity, artifact integrity, structured
