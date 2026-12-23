@@ -1309,9 +1309,57 @@ Accepted input must match its canonical re-encoding.
 Invalid input returns no partial receipt and exposes
 no untrusted input in error messages.
 
-The implemented codec is stateless. Run identifier
-generation, cross-receipt correlation, operator input,
-and orchestration integration remain separate tasks.
+The implemented codec and receipt correlation are stateless.
+Run identifiers are generated from 128 bits of
+cryptographically secure randomness.
+
+#### Run Identity and Receipt Correlation
+
+```mermaid
+flowchart TD
+    RNG["Cryptographic Random Source"] --> GEN["Run ID Generation"]
+    GEN --> ID["128-bit Run ID"]
+    ID --> AUTH["SHUTDOWN-AUTHORIZED"]
+    AUTH --> READY["SHUTDOWN-READY"]
+    READY --> STOP["HOST-STOPPED"]
+    STOP --> ACCEPT["GUEST-ACCEPTED"]
+
+    READY --> VALIDATE
+    STOP --> VALIDATE
+    ACCEPT --> VALIDATE
+
+    subgraph VALIDATE["Receipt Correlation"]
+        STRUCTURE["Structural Validation"]
+        STRUCTURE --> KIND["Receipt Kind Validation"]
+        KIND --> RUN["Run ID Correlation"]
+        RUN --> HASH["SHA256 Correlation"]
+        HASH --> COUNTERS["Monotonic Transfer Counters"]
+    end
+
+    VALIDATE --> RESULT{"Valid evidence?"}
+    RESULT -->|Yes| PASS["Accept correlated evidence"]
+    RESULT -->|No| FAIL["Reject inconsistent evidence"]
+```
+
+| Operation | Responsibility |
+| --- | --- |
+| `NewRunID` | Generate a nonzero random run identifier |
+| `ValidateRun` | Validate structure, receipt kind, and run identity |
+| `ValidateCompletion` | Correlate readiness, host shutdown, and guest completion |
+
+Entropy failures and invalid identifiers are rejected.
+Errors do not expose untrusted receipt contents.
+
+Run identifiers correlate acceptance evidence but do not
+authenticate its origin. Matching receipt hashes do not
+replace independent host process exit and log verification.
+
+Receipt ordering and replay rejection remain the
+responsibility of the shutdown state machine and its
+integration.
+
+Operator input, typed evidence validation, and orchestration
+integration remain outstanding.
 
 ### Compatibility and Regression
 

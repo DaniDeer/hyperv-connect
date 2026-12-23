@@ -295,8 +295,11 @@ HVC1 GUEST-ACCEPTED <run-id> <console-sha256> <sent> <received> <sent-bytes> <re
 | Field separator | Exactly one ASCII space |
 | Maximum line length | 256 bytes |
 
-The host generates the run identifier using a
-cryptographically secure random source.
+The host generates the run identifier using 128 bits
+from a cryptographically secure random source.
+
+Unavailable or incomplete entropy and all-zero
+identifiers are rejected without fallback.
 
 The guest reports counters for completed and validated
 DNS request-response exchanges. The sent and received
@@ -321,9 +324,18 @@ or oversized input.
 Parse errors return no partially accepted receipt and
 do not expose untrusted input.
 
-The parser is stateless. Run correlation, counter
-monotonicity, receipt ordering, and replay rejection
-are enforced separately.
+The parser and receipt correlation are stateless.
+
+Correlation validates receipt structure, expected kind,
+run identity, matching completion hashes, and
+nondecreasing transfer counters.
+
+Receipt correlation does not authenticate the sender
+or independently establish the reported runtime events.
+
+Receipt ordering and replay rejection are enforced by
+the shutdown state machine and its orchestration
+integration.
 
 ### Evidence and Security
 

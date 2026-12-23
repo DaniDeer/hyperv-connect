@@ -3153,8 +3153,47 @@ These results qualify the receipt codec and its tested
 invariants. They are not exhaustive proofs of correctness,
 performance benchmarks, or native Hyper-V acceptance.
 
-Run correlation, lifecycle integration, and complete
-native acceptance remain outstanding.
+Run correlation is independently qualified below.
+Lifecycle integration and complete native acceptance
+remain outstanding.
+
+### Native Acceptance Run Identity and Receipt Correlation
+
+Run identity generation and receipt correlation were
+implemented through deterministic RED/GREEN regression
+development.
+
+All eight initially failing positive test cases passed
+after implementation without changes to the prepared
+regression tests.
+
+| Qualification | Result |
+| --- | --- |
+| Deterministic RED/GREEN regression | Passed |
+| Receipt and correlation race regressions | 20 repetitions passed |
+| Combined native acceptance component regressions | 20 repetitions passed |
+| Run identifier generation statement coverage | 100% |
+| Run validation statement coverage | 100% |
+| Completion correlation statement coverage | 100% |
+| Combined receipt package statement coverage | 97.9% |
+| Static analysis | Passed |
+| Existing implementation and regression identity | Unchanged |
+
+Negative regressions cover invalid entropy, invalid
+receipts, unexpected receipt kinds, foreign run
+identifiers, mismatched completion hashes, and
+decreasing transfer counters.
+
+The correlation component rejects inconsistent evidence
+without exposing untrusted input in error messages.
+
+Statement coverage does not constitute exhaustive
+correctness or security verification.
+
+These results qualify the isolated correlation component.
+They do not establish end-to-end lifecycle integration,
+authenticated evidence exchange, or native Hyper-V
+acceptance.
 
 ## Decision
 
