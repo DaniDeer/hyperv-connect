@@ -292,6 +292,40 @@ Do not weaken existing security controls to make tests pass.
 - Avoid duplicating detailed requirements across multiple documents.
 - Do not claim production readiness without supporting evidence.
 
+### Visual Documentation
+
+Prefer diagrams over lengthy prose when documenting
+architecture, component relationships, state transitions,
+resource ownership, communication, and control flow.
+
+Create Mermaid diagrams during architecture planning,
+before implementing complex behavior.
+
+Use appropriate diagram types:
+
+- Flowcharts for architecture and decision logic.
+- Sequence diagrams for communication and synchronization.
+- State diagrams for lifecycle and state transitions.
+- Tables for structured requirements, contracts, and results.
+
+Keep diagrams version-controlled in Markdown.
+
+Update affected diagrams together with implementation
+and architecture changes.
+
+Distinguish proposed architecture from implemented
+and qualified behavior.
+
+Avoid duplicating diagram content in lengthy prose.
+Use accompanying text for rationale, constraints,
+requirements, and limitations.
+
+Do not introduce unnecessary diagrams for information
+that is clearer in concise text.
+
+Validate documentation and Mermaid integration using
+the canonical documentation quality gate.
+
 ## Development Continuity
 
 Use `docs/roadmap.md` as the authoritative source of

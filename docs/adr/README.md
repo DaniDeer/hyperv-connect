@@ -43,6 +43,7 @@ production readiness.
 | [0008](0008-shared-host-logging-lifecycle.md) | Shared Host Logging Lifecycle | Accepted |
 | [0009](0009-runtime-lifecycle-accounting.md) | Runtime Lifecycle Accounting | Accepted |
 | [0010](0010-runtime-resource-capacity.md) | Runtime Resource Capacity | Accepted |
+| [0011](0011-native-acceptance-cli.md) | Native Acceptance CLI | Accepted |
 
 The final production architecture selection remains subject
 to the documented technology evaluation.

@@ -227,6 +227,42 @@ automation qualification work is tracked by
 Concurrent multi-VM implementation remains deferred until
 the intended single-VM scope is qualified.
 
+### Native Acceptance CLI
+
+The native acceptance infrastructure is being migrated
+to a shared Go implementation as specified in
+[ADR-0011](adr/0011-native-acceptance-cli.md).
+
+The migration addresses acceptance-tooling complexity
+and synchronization failures without changing production
+networking behavior or weakening qualification requirements.
+
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| HVC-AT02.1 | Architecture and acceptance contracts | Architecture accepted |
+| HVC-AT02.2 | CLI and configuration foundation | Planned |
+| HVC-AT02.3 | Typed evidence validation | Planned |
+| HVC-AT02.4 | Native network probes | Planned |
+| HVC-AT02.5 | Platform lifecycle management | Planned |
+| HVC-AT02.6 | Acceptance orchestration | Planned |
+| HVC-AT02.7 | Build and acceptance packaging | Planned |
+| HVC-AT02.8 | Behavioral equivalence qualification | Planned |
+| HVC-AT02.9 | Native standard and capacity acceptance | Planned |
+| HVC-AT02.10 | Legacy tooling retirement and integration | Planned |
+
+The existing acceptance implementation remains available
+as a behavioral and historical qualification reference.
+
+The migration must preserve its positive and negative
+acceptance contracts, independent process exit evidence,
+and strict structured lifecycle validation.
+
+Legacy tooling is removed only after its required
+functionality has a qualified replacement.
+
+Issue #18 and the integrated native qualification remain
+open until complete native acceptance succeeds.
+
 ### Enterprise DNS Integration
 
 - [ ] Define supported host-managed and guest-managed DNS modes.

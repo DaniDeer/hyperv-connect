@@ -3098,6 +3098,42 @@ Windows/Hyper-V acceptance. Both original native runs remain
 failed strict acceptance results. New native qualification
 is required after the correction.
 
+### December 23, 2026 Native Acceptance Synchronization Finding
+
+Native standard acceptance was executed on source revision
+`3bb496d94d2179d4640ddd8c71ff45a3963dc4c3`.
+
+The corrected Hyper-V write closure classification passed
+strict native host lifecycle evidence validation.
+
+Initial and recovered networking, authorized protocol
+probes, policy enforcement, managed transport recovery,
+active shutdown flow correlation, structured logging
+consistency, and independent host process exit passed
+their corresponding host or guest checks.
+
+However, the host timed out waiting for the guest
+completion receipt. The guest shutdown probe subsequently
+reported a timeout waiting for the held TCP and UDP flows
+to close.
+
+The precise socket-level termination condition that
+remained unsatisfied was not established.
+
+The complete native acceptance remains failed. The
+successful host lifecycle validation is retained as a
+partial native qualification result.
+
+This finding, together with the preceding orchestration
+and synchronization failures, motivates migration to
+the proposed native acceptance CLI described in
+[ADR-0011](adr/0011-native-acceptance-cli.md).
+
+The migration must preserve the existing qualification
+requirements and explicitly distinguish host-side flow
+termination, guest transport loss observation, and
+guest-owned resource release.
+
 ## Decision
 
 Pending evaluation.
