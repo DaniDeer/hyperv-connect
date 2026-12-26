@@ -2067,3 +2067,222 @@ replace native Windows and Hyper-V runtime acceptance.
 
 Artifact packaging changes and orchestration integration
 remain separate implementation steps.
+
+## Native host process lifecycle architecture
+
+The native acceptance runner replaces the intermediary
+PowerShell launcher and command interpreter with direct
+ownership of the connector process.
+
+The production connector command line and runtime behavior
+remain unchanged.
+
+### Process ownership
+
+```mermaid
+flowchart TD
+    HOST["Native Host Orchestrator"] --> VERIFY["Revalidate Launch Prerequisites"]
+    VERIFY --> EVIDENCE["Acquire Exclusive Console Evidence"]
+    EVIDENCE --> START["Start Owned Connector"]
+    START --> PROCESS["Production Connector"]
+    START --> OBSERVER["Process Exit Observer"]
+    PROCESS --> EVIDENCE
+    PROCESS --> OBSERVER
+    OBSERVER --> RESULT["Observed Exit Result"]
+    RESULT --> CLEANUP["Release Owned Resources"]
+```
+
+Use a shared internal acceptance process component for
+process acquisition, exit observation, bounded waiting,
+and explicit termination.
+
+Keep host-specific command construction, configuration,
+artifact verification, evidence policy, and acceptance
+decisions in the host orchestration component.
+
+Start the exact qualified executable directly, using
+an explicit argument list and working directory.
+Do not invoke PowerShell, cmd.exe, or another command
+interpreter as an intermediary launcher.
+
+The production connector receives the existing
+declarative configuration argument and the authorized
+external forwarding test option.
+
+Do not change the acceptance runner's global
+working directory.
+
+### Launch prerequisites
+
+Revalidate the selected executable against its previously
+verified artifact identity and digest before execution.
+
+Revalidate production configuration and evidence
+prerequisites before starting the connector.
+Configuration changes must not silently invalidate
+previously qualified launch prerequisites.
+
+Use the validated artifact directory as the connector
+working directory.
+
+Acquire the console evidence file exclusively.
+Never truncate or overwrite existing evidence.
+
+Direct standard output and standard error to the same
+owned file handle without intermediary shell redirection
+or asynchronous console-copy pipelines.
+
+Preserve acquired evidence on subsequent launch or
+execution failure.
+
+These checks reduce observable launch-time inconsistencies
+but do not establish an atomic verified filesystem snapshot.
+
+### Exit observation and bounded waiting
+
+```mermaid
+stateDiagram-v2
+    [*] --> Starting
+    Starting --> StartFailed: Acquisition failure
+    Starting --> Running: Process acquired
+    Running --> Waiting: Observe completion
+    Waiting --> Exited: Actual process exit
+    Waiting --> Waiting: Bounded wait expires
+    Exited --> Released: Resources released
+    StartFailed --> [*]
+    Released --> [*]
+```
+
+A successful process start establishes ownership of
+exactly that process.
+
+Ensure that the corresponding command wait operation
+is executed exactly once.
+
+Retain the actual observed process exit status,
+including unsuccessful termination.
+
+Allow bounded and independently cancellable waiting
+without implicitly terminating the process.
+
+A cancelled wait is not evidence that the process
+has exited.
+
+Do not identify or reacquire an owned process using
+an executable name or an unverified process identifier.
+
+The process component does not decide whether an
+observed exit constitutes successful acceptance.
+
+### Windows process control
+
+The existing production connector receives cooperative
+shutdown requests through its interrupt signal context.
+
+Use an isolated Windows console process group as the
+preferred foundation for targeted cooperative shutdown.
+Qualify console availability and process group behavior
+on Windows before relying on this mechanism.
+
+A targeted control-break event is the intended
+cooperative shutdown mechanism. Never broadcast
+shutdown events to unrelated console processes.
+
+Control delivery must remain associated with the
+owned process and must not target a stale or reused
+process identifier.
+
+Separate cooperative shutdown, bounded exit observation,
+and forced termination.
+
+Forced termination is a recovery action, not evidence
+of successful controlled shutdown.
+
+Do not terminate unrelated processes or claim
+process-tree termination solely from direct child
+process termination.
+
+Integrate the qualified receipt protocol and shutdown
+state machine in the subsequent shutdown coordination
+phase.
+
+### Qualification
+
+Exercise the shared process lifecycle using real local
+test subprocesses without requiring a Hyper-V runtime.
+
+Cover successful execution, acquisition failure,
+unsuccessful exit, bounded waiting, cancellation,
+explicit termination, and resource release.
+
+Qualify host-specific launch composition separately.
+
+Windows process group creation and cooperative control
+delivery require additional native Windows execution
+qualification. Cross-compilation alone is insufficient.
+
+### Native process lifecycle implementation status
+
+The native acceptance implementation provides a shared process
+ownership component in `internal/acceptance/process`.
+
+The component starts explicit executable paths with separate
+argument vectors and an explicit working directory. It does not
+invoke an intermediate command shell.
+
+A successfully started process has exactly one underlying wait
+operation. Concurrent observers receive the retained exit result.
+Cancellation of an observation does not terminate the owned process.
+
+Cooperative interruption and forced termination are independent
+operations. Neither operation constitutes evidence of successful
+acceptance without independent exit observation.
+
+On Windows, owned processes are started in isolated process groups
+without detaching from the current console. Cooperative interruption
+uses a targeted `CTRL_BREAK_EVENT`. The implementation retains the
+original process handle, checks process liveness, verifies current
+console membership, and rejects invalid group identifiers. It never
+uses a broadcast group identifier.
+
+Console membership observation is bounded to 4096 process identifiers.
+Unavailable or oversized observations cause interruption to fail
+closed. Successful signal submission does not establish delivery or
+successful shutdown.
+
+On Linux, cooperative interruption uses the owned process reference
+and `os.Interrupt`.
+
+The native host launch composition additionally:
+
+- Revalidates the selected executable against its previously verified
+  artifact digest and file observation.
+- Revalidates production configuration content against its preflight
+  digest.
+- Rechecks managed evidence destinations before process creation.
+- Acquires console evidence exclusively without overwriting existing
+  evidence.
+- Redirects connector output directly to the owned console evidence file.
+- Retains console evidence ownership until process exit is observed.
+- Preserves acquired evidence when process creation fails.
+
+Artifact and configuration observations do not constitute immutable
+filesystem reservations. Execution requires an appropriately controlled
+artifact directory and execution environment.
+
+Linux subprocess regressions exercise successful and unsuccessful exit,
+cancellable observation, concurrent observers, forced termination,
+and actual cooperative interruption.
+
+Windows process creation and interruption implementations are included
+in the Windows cross-build and static analysis qualification.
+The real Windows console interruption regression requires explicit
+activation using `HVC_TEST_NATIVE_CONSOLE=1` in a native Windows
+console environment.
+
+Native Windows interruption delivery and production Hyper-V connector
+shutdown remain subject to runtime acceptance qualification.
+
+Host readiness, runtime evidence observation, coordinated shutdown
+receipts, and final acceptance orchestration are subsequent
+implementation stages.

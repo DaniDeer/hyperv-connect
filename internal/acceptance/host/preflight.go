@@ -1,6 +1,7 @@
 package host
 
 import (
+	"crypto/sha256"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 type hostPreflight struct {
 	productionConfigPath string
 	configuration        config.CompiledConfig
+	configurationDigest  [sha256.Size]byte
 	evidence             evidenceDestinations
 }
 
@@ -43,7 +45,7 @@ func prepareHostPreflight(
 
 	configPath := filepath.Join(directory, filename)
 
-	compiled, err := loadProductionConfiguration(configPath)
+	compiled, digest, err := loadProductionConfigurationWithDigest(configPath)
 	if err != nil {
 		return hostPreflight{}, err
 	}
@@ -85,6 +87,7 @@ func prepareHostPreflight(
 	return hostPreflight{
 		productionConfigPath: configPath,
 		configuration:        compiled,
+		configurationDigest:  digest,
 		evidence:             evidence,
 	}, nil
 }
