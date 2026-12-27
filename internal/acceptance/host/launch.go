@@ -107,6 +107,10 @@ func startHostConnectorWith(
 		return nil, err
 	}
 
+	if err := validateHostExitEvidenceDestination(preflight.evidence); err != nil {
+		return nil, err
+	}
+
 	console, err := acquireConsoleEvidence(
 		preflight.evidence.consolePath,
 	)

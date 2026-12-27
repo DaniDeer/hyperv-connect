@@ -2800,3 +2800,670 @@ native static analysis, and Windows cross-compilation establish the
 development qualification of the evidence verification implementation.
 Execution on an actual Windows and Hyper-V host remains required for
 native acceptance qualification.
+
+### Native shutdown coordination architecture
+
+Native shutdown coordination composes the previously qualified
+process ownership, live evidence observation, final runtime evidence
+verification, and canonical shutdown receipt contracts.
+
+The shutdown coordinator does not introduce another production
+transport protocol, network listener, or background host process.
+
+The production connector and the existing acceptance scripts remain
+unchanged.
+
+#### Shared shutdown state ownership
+
+The internal acceptance shutdown package owns the role-specific
+shutdown state transitions and correlated receipt identities.
+
+State transitions are independent of operating system facilities,
+console input, filesystem acquisition, and subprocess execution.
+
+The host coordinator progresses through the following states:
+
+- Await inactive runtime baseline.
+- Authorize guest shutdown preparation.
+- Await and validate guest readiness.
+- Establish correlated active runtime evidence.
+- Request cooperative host shutdown.
+- Observe successful owned process termination.
+- Verify independently observed final runtime evidence.
+- Publish the verified host completion receipt.
+- Await and validate guest completion.
+- Complete final shutdown acceptance.
+
+Invalid transitions, unexpected receipt kinds, correlation failures,
+operation failures, cancellation, and expired deadlines invalidate
+the current shutdown run.
+
+Completed and failed states are terminal.
+
+State transitions do not themselves establish the correctness of
+external observations. The owning coordinator must qualify the
+corresponding operation before advancing the state.
+
+Existing receipt parsing, encoding, run identity generation, and
+completion correlation remain the authoritative receipt contracts.
+
+#### Inactive runtime baseline
+
+Shutdown preparation requires the previously qualified recovered
+runtime belonging to the current host instance and VM.
+
+The coordinator observes an eligible periodic metric snapshot
+within a 90-second deadline.
+
+The baseline requires:
+
+- The expected host instance, VM, and recovered runtime identities.
+- A metric snapshot no more than 15 seconds old.
+- Explicit and unambiguous TCP and UDP metric values.
+- Zero active TCP flows.
+- Zero active UDP flows.
+- At least one previously observed UDP request.
+- Request counters that permit the expected subsequent increment.
+
+The observed timestamp, runtime identity, and TCP and UDP request
+counters establish the immutable shutdown baseline.
+
+Historical or unrelated runtime evidence cannot establish the
+shutdown baseline.
+
+The coordinator generates the canonical shutdown run identity and
+publishes the shutdown authorization receipt only after the
+inactive baseline has been qualified.
+
+#### Guest readiness and active flow observation
+
+The coordinator awaits the guest readiness receipt within a
+300-second deadline while observing the owned host process.
+
+The receipt must satisfy the canonical shutdown receipt contract
+and match the current shutdown run identity.
+
+After accepting the readiness receipt, the coordinator records the
+observation boundary for subsequent active flow evidence.
+
+Within a 30-second deadline, the coordinator must observe a fresh
+periodic metric snapshot belonging to the same recovered runtime.
+
+The snapshot must be strictly newer than both the inactive baseline
+and the accepted readiness observation boundary.
+
+The active snapshot requires:
+
+- Exactly one active TCP flow.
+- Exactly one active UDP flow.
+- Exactly one additional TCP request relative to the baseline.
+- Exactly one additional UDP request relative to the baseline.
+
+Missing, malformed, ambiguous, or contradictory metric values cannot
+establish active shutdown evidence.
+
+The qualified active observation is retained for final shutdown
+evidence correlation.
+
+No successful shutdown transition may be inferred solely from an
+operator receipt.
+
+#### Bounded operator receipt acquisition
+
+Operator interaction remains an explicit acceptance boundary.
+
+The native operator input implementation must provide bounded and
+cancellable receipt acquisition.
+
+Receipt framing accepts one bounded line with LF or CRLF termination.
+The receipt payload remains subject to the existing strict canonical
+receipt parser.
+
+Whitespace normalization, receipt rewriting, and acceptance of
+unrelated input are not permitted.
+
+Unexpected input, oversized input, end of input, cancellation, and
+receipt deadlines produce explicit failures.
+
+Before host termination, receipt acquisition also observes the
+owned process completion signal.
+
+A cancelled receipt operation must not leave an abandoned goroutine
+blocked indefinitely on an uninterruptible input operation.
+
+Platform-specific console handling remains outside the shared
+shutdown state machine and receipt codec.
+
+#### Cooperative process termination
+
+The host coordinator requests cooperative termination only after
+the required active shutdown evidence has been established.
+
+The existing process ownership component delivers the interrupt
+to the owned subprocess.
+
+On Windows, the established targeted process group interruption
+contract applies.
+
+The coordinator awaits actual process termination within a
+60-second deadline.
+
+Successful termination requires:
+
+- An observed exit of the originally acquired subprocess.
+- A successful process wait operation.
+- An observed exit code of zero.
+- Closure of the owned console evidence output.
+
+A successful interrupt request does not establish process exit.
+
+Process identifiers must not be used to reacquire an unrelated
+process as a replacement for the existing owned process handle.
+
+Forced termination cannot satisfy successful shutdown acceptance.
+
+#### Failure cleanup
+
+A failed shutdown operation permanently invalidates the run.
+
+Cleanup uses an independent bounded context so that cancellation of
+the acceptance operation does not prevent resource recovery.
+
+If the owned process remains active, cleanup may request cooperative
+termination when an interrupt has not already been requested.
+
+Cleanup permits up to 10 seconds for cooperative process termination.
+
+If the owned process remains active, cleanup may request forced
+termination of that owned process and observe its completion within
+a further five-second deadline.
+
+Cleanup preserves the original acceptance failure and records any
+additional cleanup failures separately.
+
+Generated runtime evidence remains available for diagnosis.
+
+Cleanup must not publish a successful completion receipt or convert
+a failed acceptance run into a successful result.
+
+#### Final shutdown probe verification
+
+Final shutdown verification extends the previously qualified
+independent host runtime evidence verification.
+
+Both console and file evidence must independently establish the
+required final runtime and shutdown probe observations.
+
+Generic runtime evidence verification and shutdown-specific
+verification consume the same acquired final snapshots.
+
+The coordinator must not combine successful generic evidence
+verification with shutdown observations obtained by subsequently
+reopening potentially changed evidence files.
+
+Each final evidence stream must establish:
+
+- The same host instance, VM, and recovered runtime identities.
+- A unique periodic metric observation matching the inactive
+  shutdown baseline.
+- The expected baseline TCP and UDP request counters.
+- Exactly one subsequent completed TCP shutdown probe flow.
+- Exactly one subsequent completed UDP shutdown probe flow.
+- Cancellation of both probe flows following the host shutdown
+  request.
+- Positive and valid UDP transfer counters.
+- UDP received datagram counts not exceeding sent datagram counts.
+  Directional byte counts may differ with request and response sizes.
+- Zero active TCP and UDP flows in the final shutdown snapshot.
+- Exactly one additional TCP and UDP request relative to the
+  inactive baseline.
+
+Final observations must remain consistent with the previously
+qualified active shutdown evidence and runtime ordering.
+
+The final verification result retains the independently qualified
+runtime identities, evidence digests, and correlated shutdown
+probe transfer counters.
+
+Capacity-mode acceptance additionally requires its complete
+capacity and readmission evidence contract.
+
+Generic runtime shutdown verification alone cannot establish
+capacity-mode acceptance.
+
+#### Native process exit evidence
+
+The native host coordinator establishes process exit evidence
+directly through the existing owned subprocess abstraction.
+
+An additional external process observer is not required for native
+shutdown coordination.
+
+The derived exit evidence destination uses the console evidence
+filename with the suffix `.exit.json`.
+
+Its destination must satisfy the host evidence path acceptance
+contract before the production host process is launched.
+
+Existing evidence and conflicting destinations must not be replaced.
+
+The exit evidence report preserves the established schema version
+one and contains the observed process exit code and SHA-256 digest
+of the qualified final console evidence.
+
+Native digest serialization uses canonical lowercase hexadecimal
+representation.
+
+Successful report publication requires a complete report and an
+exclusive publication operation that prevents replacement of an
+existing destination.
+
+Publication must not expose an incomplete report as successfully
+published exit evidence.
+
+The console digest originates from the same acquired final snapshot
+used for runtime and shutdown probe verification.
+
+An unsuccessful process exit remains an acceptance failure.
+Diagnostic information must preserve its actual observed result.
+
+#### Host completion receipt
+
+The host completion receipt is published only after:
+
+- Successful cooperative termination of the owned subprocess.
+- Closure of the console evidence output.
+- Independent verification of both final runtime evidence streams.
+- Correlated shutdown probe verification.
+- Successful publication of the native process exit evidence.
+
+The completion receipt contains the current shutdown run identity
+and the digest of the qualified final console evidence.
+
+The coordinator retains the verified shutdown result rather than
+reacquiring evidence solely to construct the completion receipt.
+
+#### Guest completion and final correlation
+
+The coordinator awaits the guest completion receipt within a
+300-second deadline.
+
+The existing canonical receipt completion correlation verifies
+receipt kinds, the shared shutdown run identity, the host console
+digest, and nondecreasing guest counters.
+
+Guest completion counters are additionally reconciled with the
+retained host shutdown probe UDP transfer observations.
+
+Corresponding datagram counts may differ by at most one.
+
+Corresponding byte counts may differ by at most 4096 bytes.
+
+Counter comparisons must avoid signed arithmetic overflow.
+
+Successful receipt correlation does not replace independent
+host runtime evidence qualification.
+
+A successful shutdown result is available only after every
+required operation and correlation has completed.
+
+#### Qualification boundaries
+
+Shared state transitions, metric observation, shutdown probe
+verification, receipt correlation, exit report publication,
+operator input, and process cleanup are qualified independently.
+
+Regression coverage includes invalid ordering, replayed receipts,
+identity mismatches, missing metrics, stale observations, unexpected
+process exit, cancellation, deadline expiration, evidence mutation,
+destination collisions, and unsuccessful cleanup.
+
+Platform-independent components must remain executable in the
+Linux development environment.
+
+Windows compilation and static analysis establish compatibility
+but do not establish native Windows runtime behavior.
+
+Targeted Windows interruption, interruptible console input,
+filesystem publication behavior, and complete host and guest
+shutdown coordination require subsequent native Windows and
+Hyper-V acceptance qualification.
+
+### Native shutdown coordination implementation
+
+Native host shutdown coordination composes the previously qualified
+process lifecycle, live readiness, structured evidence verification,
+and receipt correlation components.
+
+The implementation separates protocol state, operator communication,
+process termination, evidence publication, and host orchestration.
+
+These responsibilities are implemented in reusable internal packages
+without introducing new external dependencies or duplicating production
+connector lifecycle operations.
+
+#### Shutdown protocol state
+
+The shutdown package owns the host-side shutdown protocol state.
+
+A shutdown state machine is initialized with one validated run identity.
+State transitions enforce the required sequence of baseline verification,
+guest authorization, guest readiness, active evidence verification,
+shutdown request, process exit observation, final evidence verification,
+exit evidence publication, and completion receipt correlation.
+
+Invalid transitions and failed operations cannot establish a successful
+shutdown outcome. Failed and completed states remain terminal.
+
+The state machine does not perform filesystem operations, communicate
+with the operator, or acquire and terminate processes.
+
+External operations are independently qualified before their successful
+completion advances the protocol state.
+
+The coordinating caller owns serialized access to the state machine.
+
+#### Process-bound shutdown readiness
+
+The host readiness observer remains bound to the evidence path and
+completion signal of one acquired host process.
+
+Shutdown readiness establishes an inactive baseline in the recovered
+runtime before authorizing the guest shutdown probe.
+
+Baseline qualification requires a fresh periodic metric snapshot,
+zero active TCP and UDP flows, and explicit cumulative request counters.
+
+The baseline observation is retained with its host instance identity,
+VM identity, runtime identity, timestamp, and directional protocol
+request counters.
+
+Active shutdown evidence must belong to the same recovered runtime
+and follow the accepted guest readiness receipt.
+
+The observation requires exactly one additional TCP request and one
+additional UDP request, with one active flow for each protocol.
+
+Historical observations, counter rollback, additional unexpected
+requests, ambiguous metric timestamps, and inconsistent identities
+cannot qualify the required shutdown progression.
+
+The bounded baseline observation is limited to 90 seconds.
+The subsequent active evidence observation is limited to 30 seconds.
+
+Qualifying periodic metric observations must not be older than
+15 seconds or originate in the future.
+
+#### Final shutdown probe verification
+
+Final shutdown verification extends the independently qualified host
+runtime evidence verifier with shutdown-specific observations.
+
+The console and managed file evidence are each acquired once as
+completed bounded snapshots.
+
+The generic host lifecycle, diagnostic, flow, and logging sink
+verification operations and the shutdown-specific checks operate
+on these same acquired snapshots.
+
+The shutdown verifier independently establishes the expected baseline
+and active observations in both evidence sinks.
+
+It verifies that the final TCP and UDP probe flows are cancelled
+after the runtime shutdown request, with no remaining active flows
+and the exact expected cumulative request progression.
+
+The independently observed UDP probe counters must agree between
+the two logging sinks.
+
+The verified result retains the generic host evidence identity and
+digests together with the qualified shutdown probe counters.
+
+The result does not require subsequent acquisition of either
+evidence file.
+
+#### Guest completion counter correlation
+
+The host shutdown evidence result exposes an independent guest
+counter correlation operation.
+
+Guest completion counters must be positive and represent the
+required balanced guest datagram exchange.
+
+Host and guest observations are compared independently for sent
+datagrams, received datagrams, sent bytes, and received bytes.
+
+The permitted absolute differences are one datagram and 4096 bytes
+for each respective directional counter.
+
+Counter comparisons avoid signed conversion overflow and unsigned
+subtraction underflow.
+
+The host received datagram count must not exceed its sent datagram
+count. Directional byte counts remain independently correlated
+and are not required to have the same ordering.
+
+Guest counter correlation does not replace receipt kind, run identity,
+console digest, or non-decreasing completion counter verification.
+
+#### Native process termination
+
+The host termination component binds cooperative interruption,
+process completion observation, forced termination, and waiting
+to one acquired process.
+
+The normal shutdown path permits one cooperative interrupt attempt
+and requires a successful observed exit with exit code zero.
+
+The controlled process exit observation is bounded to 60 seconds.
+
+An interrupt request alone is not evidence that the process has
+terminated successfully.
+
+Failure cleanup uses an independent context so that cancellation of
+the acceptance operation does not prevent process cleanup.
+
+Cleanup preserves the single cooperative interrupt attempt and
+allows up to ten seconds for graceful process completion.
+
+If the owned process remains active, forced termination is followed
+by a bounded completion observation of up to five seconds.
+
+Forced termination is restricted to the owned process and cannot
+qualify a successful controlled shutdown.
+
+Completion observation releases the acquired console evidence handle
+through the existing host process lifecycle operation.
+
+Cleanup failures remain visible alongside the initiating failure.
+Cleanup does not remove previously acquired runtime evidence.
+
+#### Exit evidence publication
+
+The exit evidence package derives the exit report destination from
+the configured console evidence path by appending `.exit.json`.
+
+The report contains schema version one, exit code zero, and the
+lowercase SHA-256 digest of the independently verified console
+evidence snapshot.
+
+Publication requires an observed successful process exit.
+
+The report digest is obtained from the verified evidence value.
+Publication does not reopen or rehash the console evidence file.
+
+The destination is validated during host preflight and revalidated
+before process acquisition.
+
+Shutdown integration also verifies the destination before starting
+the protocol.
+
+The report is written to a private temporary file in the same
+directory, synchronized, and closed before publication.
+
+Hard-link publication prevents replacement of an existing destination
+and exposes the completed report without exposing a partially written
+report at the destination.
+
+Concurrent publication permits only one successful acquisition of
+the destination.
+
+This publication operation does not establish directory durability
+across a system failure.
+
+A cleanup failure after publication remains an error even if the
+completed report has already become visible.
+
+Native Windows filesystem publication behavior remains subject to
+runtime qualification on the supported host platform.
+
+#### Bounded operator receipt communication
+
+The operator package implements bounded receipt input and canonical
+receipt publication independently of the shutdown state machine.
+
+Input accepts a single complete LF- or CRLF-terminated receipt
+within the 256-byte receipt limit.
+
+The reader does not consume subsequent receipt lines or normalize
+arbitrary input whitespace.
+
+Output emits a canonical receipt followed by one LF.
+
+Receipt observations require bounded contexts and support monitoring
+of the owned process completion signal.
+
+Process completion, cancellation, input failure, malformed receipts,
+and publication failure remain distinguishable error conditions.
+
+Native input and output adapters avoid background reader or writer
+goroutines that could outlive a cancelled acceptance operation.
+
+The native Linux implementation supports terminals and pipes using
+scoped nonblocking descriptor operations.
+
+The original descriptor flags are restored after each operation.
+The supplied descriptors remain owned by the caller.
+
+The native Windows input implementation consumes console keyboard
+events and handles supported key repetitions.
+
+The console input queue requires an exclusive consumer during the
+receipt operation. Concurrent input readers or queue flushing are
+outside the supported ownership contract.
+
+Windows input does not implement a general interactive line editor
+or automatic receipt echoing.
+
+Redirected Windows input and output streams are not supported by
+the native console adapters.
+
+Pending native operations are observed using a 25-millisecond
+polling interval.
+
+The Windows native output adapter uses synchronous console writes
+for bounded canonical receipt content.
+
+Context and process status are checked before and after the
+operation, but a blocked synchronous Windows console call cannot
+be guaranteed to return within the context deadline.
+
+Cancellation and publication errors do not imply that previously
+written console content has been rolled back.
+
+These console behaviors require actual Windows runtime qualification.
+
+#### Shutdown orchestration
+
+The host shutdown coordinator composes the qualified operations
+and owns their ordered progression through the shutdown state machine.
+
+The coordinator publishes authorization only after inactive baseline
+qualification and accepts guest readiness before observing the
+correlated active probe.
+
+Operator receipt input is bounded to 300 seconds per receipt.
+Receipt publication uses a 30-second bounded context.
+
+Pre-exit operator operations are bound to the owned process
+completion signal.
+
+After successful exit observation, operator operations no longer
+require the terminated process to remain active.
+
+Final runtime evidence is verified once after successful process
+completion.
+
+The verified console digest is retained for exit evidence publication
+and the host completion receipt.
+
+The subsequent guest completion receipt must satisfy run identity,
+digest, and completion counter correlation.
+
+A shutdown result is returned only after all required operations
+and protocol transitions succeed.
+
+Failures invalidate the active shutdown state and trigger owned
+process cleanup. The returned error retains relevant cleanup failures.
+
+The coordinator does not attempt to roll back previously published
+receipts or valid evidence files.
+
+Protocol completion establishes successful shutdown coordination,
+not successful completion of the entire acceptance role.
+
+#### Owned host process integration
+
+The owned host shutdown binding connects the coordinator to the
+actual acquired host process and its associated evidence destinations.
+
+The live readiness observer and termination operations must reference
+the same process completion signal.
+
+The bound console evidence path must match the acquired console
+handle, and the required evidence destinations must remain distinct.
+
+Binding validates the required operations without terminating the
+process or publishing evidence.
+
+The owning integration operation establishes termination ownership
+before constructing the remaining shutdown operations.
+
+Failures during binding or coordinator construction trigger cleanup
+through the established termination component.
+
+After coordinator execution begins, the coordinator owns failure
+cleanup. The caller must not perform a duplicate termination sequence
+after transferring that responsibility.
+
+The integration retains the typed verified shutdown evidence result
+rather than reconstructing evidence from paths or receipt content.
+
+#### Qualification and integration boundaries
+
+Development qualification includes preserved RED regressions,
+positive and negative protocol transitions, cancellation, timeout,
+counter boundaries, concurrent report publication, native operator
+descriptor behavior, real subprocess termination, owned process
+binding, and repeated race-enabled observations.
+
+Native static analysis and Windows cross-compilation establish
+additional platform compatibility evidence.
+
+A successful end-to-end shutdown through the production process
+binding remains an integration qualification requirement.
+
+The native host role must still integrate the complete preflight,
+artifact validation, process acquisition, initial readiness,
+capacity qualification where required, managed recovery, and
+shutdown sequence.
+
+Capacity-specific final acceptance requirements remain mandatory
+and are not replaced by a successful shutdown result.
+
+Actual Windows console communication, targeted process interruption,
+filesystem publication, and Hyper-V runtime behavior must be
+qualified on the supported native host platform.
+
+Guest role integration and independent offline verification remain
+separate implementation responsibilities.

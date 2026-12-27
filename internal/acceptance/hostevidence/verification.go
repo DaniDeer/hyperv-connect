@@ -62,20 +62,41 @@ func VerifyHostEvidence(
 	consolePath string,
 	filePath string,
 ) (VerifiedHostEvidence, error) {
+	console, file, err := readHostEvidenceSnapshots(consolePath, filePath)
+	if err != nil {
+		return VerifiedHostEvidence{}, err
+	}
+
+	return verifyHostEvidenceSnapshots(console, file)
+}
+
+// readHostEvidenceSnapshots acquires each final evidence stream once.
+func readHostEvidenceSnapshots(
+	consolePath string,
+	filePath string,
+) (evidence.Snapshot, evidence.Snapshot, error) {
 	console, err := evidence.ReadFinalSnapshot(consolePath)
 	if err != nil {
-		return VerifiedHostEvidence{}, fmt.Errorf(
+		return evidence.Snapshot{}, evidence.Snapshot{}, fmt.Errorf(
 			"host evidence: console observation: %w", err,
 		)
 	}
 
 	file, err := evidence.ReadFinalSnapshot(filePath)
 	if err != nil {
-		return VerifiedHostEvidence{}, fmt.Errorf(
+		return evidence.Snapshot{}, evidence.Snapshot{}, fmt.Errorf(
 			"host evidence: file observation: %w", err,
 		)
 	}
 
+	return console, file, nil
+}
+
+// verifyHostEvidenceSnapshots qualifies the already observed evidence.
+func verifyHostEvidenceSnapshots(
+	console evidence.Snapshot,
+	file evidence.Snapshot,
+) (VerifiedHostEvidence, error) {
 	if console.SameSource(file) {
 		return VerifiedHostEvidence{}, errIdenticalHostEvidenceSource
 	}
