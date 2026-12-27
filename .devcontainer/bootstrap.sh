@@ -34,9 +34,12 @@ echo "Validating development toolchain"
 export PATH="$TOOLCHAIN/bin:$PATH"
 export GOTOOLCHAIN=local
 
-go version
-gopls version
-nixfmt --version
-zensical --version
+"$TOOLCHAIN/bin/go" version
+"$TOOLCHAIN/bin/gopls" version
+"$TOOLCHAIN/bin/nixfmt" --version
+"$TOOLCHAIN/bin/pwsh" --version
+"$TOOLCHAIN/bin/golangci-lint" version
+
+# Zensical is qualified separately by verify-documentation.sh.
 
 echo "Development environment initialized successfully"

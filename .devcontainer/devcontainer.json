@@ -8,7 +8,8 @@
     }
   },
   "remoteUser": "vscode",
-  "postCreateCommand": "bash .devcontainer/bootstrap.sh",
+  "postStartCommand": "bash .devcontainer/bootstrap.sh",
+  "waitFor": "postStartCommand",
   "remoteEnv": {
     "PATH": "${containerWorkspaceFolder}/.devcontainer/.toolchain/bin:${containerEnv:PATH}",
     "GOTOOLCHAIN": "local"
