@@ -3883,3 +3883,474 @@ unchanged.
 Native guest orchestration, offline verification, acceptance package
 integration, and actual Windows and Hyper-V qualification remain
 outstanding.
+
+## Native guest handler architecture
+
+This section defines the proposed native guest implementation.
+It does not establish implemented or qualified guest behavior.
+
+The qualified native host handler remains unchanged.
+
+### Component boundaries
+
+```mermaid
+flowchart TD
+    CLI["Native CLI"] --> GUEST["Guest Orchestration"]
+    GUEST --> NETWORK["Native Network Probes"]
+    GUEST --> SERVICE["Managed Service Lifecycle"]
+    GUEST --> STATE["Guest Shutdown State"]
+    GUEST --> REPORT["Guest Evidence Publication"]
+    NETWORK --> TCP["TCP Probes"]
+    NETWORK --> UDP["UDP Probes"]
+    NETWORK --> DNS["DNS Validation"]
+    NETWORK --> HTTP["HTTP Probes"]
+    NETWORK --> HELD["Held Flow Ownership"]
+    SERVICE --> PROCESS["Qualified Process Management"]
+    STATE --> RECEIPT["Qualified Receipt Contract"]
+    STATE --> OPERATOR["Qualified Operator IO"]
+    REPORT --> PUBLICATION["Atomic Report Publication"]
+```
+
+Keep protocol-specific probes in
+`internal/acceptance/networkprobe`.
+
+Keep guest lifecycle and acceptance orchestration in
+`internal/acceptance/guest`.
+
+Neither package acquires host runtime ownership or modifies
+production connector policy.
+
+Reuse validated profiles, bounded process management,
+receipt correlation, operator IO, and atomic publication.
+
+Evaluate existing standard library capabilities and the
+already pinned DNS library before adding custom protocol
+implementation or dependencies.
+
+### Native probe contracts
+
+| Probe | Required behavior |
+| --- | --- |
+| TCP admission | Source-bound connection to authorized endpoint |
+| TCP rejection | Explicit connection refusal |
+| UDP echo | Exact randomized payload response |
+| UDP rejection | Explicit connection refusal |
+| DNS | Validated request-response correlation |
+| HTTP | Expected gateway response without proxy use |
+| Capacity | Simultaneous admitted and rejected flow observations |
+| Held flows | Explicit socket ownership and bounded release |
+
+Timeouts alone must not establish policy rejection.
+
+Capacity rejection observations remain provisional until
+qualified host evidence confirms the corresponding
+capacity outcomes.
+
+Preserve declared source addresses and endpoint order.
+
+Do not perform implicit destination discovery, network scans,
+proxy fallback, or automatic policy modification.
+
+Use the configured DNS response code for the fixed upstream
+query name `example.invalid`.
+
+Independently verify expected IPv4 answers for configured
+DNS resolution tests.
+
+Validate DNS transaction identity, response flags, question,
+record boundaries, response code, and message completeness.
+
+Preserve UDP datagram boundaries and DNS-over-TCP framing.
+
+Reject malformed responses, unexpected trailing data, invalid
+counter transitions, and incomplete exchanges.
+
+Count only completed and validated DNS exchanges.
+Prevent signed counter overflow before updating counters.
+
+### Probe timing and resource ownership
+
+Preserve the following existing acceptance timing contracts.
+
+| Operation | Baseline |
+| --- | --- |
+| Individual socket operation | 5 seconds |
+| UDP idle expiration | 60 seconds |
+| UDP idle observation grace | 5 seconds |
+| Capacity telemetry observation | 12 seconds |
+| Held flow lifetime | 600 seconds |
+| Shutdown UDP keepalive interval | 15 seconds |
+| TCP admission retry budget | 10 seconds |
+| Maximum TCP admission attempts | 8 |
+| TCP retry initial delay | 100 milliseconds |
+| TCP retry maximum delay | 500 milliseconds |
+
+Respect earlier parent context deadlines.
+
+Retry authorized TCP admission only for the documented
+connection refusal and slot release conditions.
+
+Do not transparently retry negative policy probes.
+
+Preserve the same UDP socket across the initial idle
+expiration observation.
+
+Cancellation must unblock owned socket operations and release
+all acquired resources.
+
+Do not release unrelated sockets or processes.
+
+### Guest acceptance sequence
+
+```mermaid
+flowchart TD
+    PREFLIGHT["Guest Preflight"] --> START["Start Owned Service"]
+    START --> READY["Gateway Readiness"]
+    READY --> INITIAL["Initial Connectivity and Probes"]
+    INITIAL --> MODE{"Capacity Mode"}
+    MODE -->|Yes| CAPACITY["Capacity Qualification"]
+    CAPACITY --> HOLD["Admit and Hold TCP and UDP"]
+    HOLD --> RECOVERY["Managed Transport Recovery"]
+    MODE -->|No| RECOVERY
+    RECOVERY --> RECHECK["Recovered Connectivity and Probes"]
+    RECHECK --> SHUTDOWN["Correlated Host Shutdown"]
+    SHUTDOWN --> RELEASE["Release Owned Resources"]
+    RELEASE --> STOP["Verify Successful Service Stop"]
+    STOP --> COMPLETE["Publish Guest Completion"]
+```
+
+Initially require the fixed managed service
+`hyperv-connect.service` to be loaded, inactive, dead,
+and successful.
+
+Reject pre-existing report destinations.
+
+Create a private report directory and preserve exclusive
+ownership of all generated evidence.
+
+Use explicitly authorized, bounded service operations.
+
+Do not permit profile-selected service names or commands.
+
+Validate the declared interface, exact IPv4 prefix, and
+default route through the configured gateway.
+
+Observe direct gateway HTTP, gateway DNS over UDP and TCP,
+and the configured system resolver independently.
+
+Preserve the distinction between local gateway resolution
+and native host DNS resolution.
+
+### Capacity and recovery coordination
+
+Capacity mode establishes simultaneous TCP and UDP admission,
+observes additional connection attempts, verifies continued
+use of admitted flows, and verifies readmission.
+
+Observe the required UDP idle expiration before reusing
+capacity slots.
+
+Coordinate recovery using an explicitly owned held-flow
+operation rather than an independent unmanaged subprocess.
+
+Observe gateway connectivity before stopping the service.
+
+Verify transport interruption before releasing recovery hold
+sockets and restarting the service.
+
+Require acknowledged socket release before restart.
+
+Verify recovered gateway connectivity and rerun the
+mandatory guest connectivity and network probes.
+
+Use bounded cleanup even if recovery, authorization,
+or subsequent evidence publication fails.
+
+### Guest shutdown protocol
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant G as Guest
+    participant S as Managed Service
+    H->>G: HVC1 SHUTDOWN-AUTHORIZED
+    G->>G: Admit TCP and UDP and validate DNS
+    G->>H: HVC1 SHUTDOWN-READY
+    H->>H: Verify active evidence and control shutdown
+    G->>G: Independently observe transport loss
+    H->>G: HVC1 HOST-STOPPED
+    G->>G: Correlate receipt and release owned sockets
+    G->>S: Stop owned service
+    G->>S: Verify inactive and successful state
+    G->>H: HVC1 GUEST-ACCEPTED
+```
+
+Guest observation and operator receipt input may overlap.
+
+Require both independent transport loss observation and
+the correlated host completion receipt before successful
+guest shutdown completion.
+
+Preserve transport observation evidence independently of
+the operator receipt.
+
+Reject repeated, mismatched, out-of-order, or malformed
+receipts using the qualified canonical codec.
+
+Repeat the host console digest in the guest completion
+receipt.
+
+Require positive, balanced, and nondecreasing completed
+transfer counters.
+
+Cancellation and failure must release owned resources
+without publishing a successful completion receipt.
+
+### Evidence and report compatibility
+
+Preserve the existing guest connectivity and recovery
+report filenames and required TAP semantics.
+
+The initial and recovered connectivity reports retain
+ten mandatory checks and two documented optional skips.
+
+The recovery report retains the three required checks
+and the measured recovery observation.
+
+Preserve phase-specific network evidence and distinguish
+guest observations from host-side verification.
+
+Replace legacy synchronization markers only through an
+explicitly qualified equivalent native ownership contract.
+
+Publish complete reports atomically without overwriting
+existing destinations.
+
+Use standard output for canonical operator receipts and
+standard error for human-readable instructions.
+
+Do not expose credentials or unrestricted application
+payloads in diagnostics.
+
+### Controlled implementation sequence
+
+1. Native network probe foundations and DNS validation.
+2. Authorized and denied TCP and UDP probes.
+3. HTTP and guest connectivity observations.
+4. Initial and recovered probe execution.
+5. External and local service capacity qualification.
+6. Held-flow ownership and coordinated release.
+7. Guest preflight and managed service lifecycle.
+8. Native recovery orchestration.
+9. Guest shutdown state and receipt coordination.
+10. Guest evidence and TAP report publication.
+11. Complete guest handler and native CLI binding.
+12. Canonical repository and behavioral qualification.
+
+Each component requires independently qualified RED and
+GREEN regression milestones.
+
+Preserve the existing host implementation and legacy
+acceptance regressions throughout development.
+
+Real Windows and Hyper-V acceptance remains a separate
+qualification stage.
+
+### Native network probe implementation
+
+The native network probe implementation resides in
+`internal/acceptance/networkprobe`.
+
+The package encapsulates protocol validation, source-bound
+socket operations, probe-specific resource ownership,
+and acceptance phase execution.
+
+It does not depend on profile decoding, operator input,
+guest service management, or host process ownership.
+
+#### Protocol and transport qualification
+
+DNS probes validate correlated transaction identities,
+response flags, question identities, response codes,
+message boundaries, and expected IPv4 answers.
+
+Negative DNS expectations remain distinct from positive
+address-resolution expectations.
+
+UDP DNS exchanges account for successful datagram and
+byte transfers. Counter accumulation rejects inconsistent
+values and integer overflow.
+
+TCP DNS supports complete and split request-response
+exchanges using bounded length-prefixed messages.
+
+HTTP gateway probes validate the expected response
+without using an HTTP proxy or following redirects.
+
+System resolver probes validate the configured resolver
+result independently of direct UDP and TCP DNS exchanges.
+
+Sources and endpoints use typed IPv4 addresses.
+
+Socket operations use bounded contexts and temporary
+deadlines. Cancellation unblocks owned operations.
+Deadline cleanup failures invalidate the affected probe.
+
+TCP and UDP policy rejection requires an explicit,
+unambiguous network refusal. Missing responses alone
+cannot establish policy rejection.
+
+A controlled capacity observation may establish a
+negative connection attempt through a complete bounded
+timeout. Correlated host rejection and metric evidence
+remain necessary for complete capacity acceptance.
+
+#### Initial and recovered probe execution
+
+The package exposes `RunInitial` and `RunRecovered`
+through a typed `ExternalProbeSettings` configuration.
+
+The initial phase executes:
+
+1. Local UDP echo.
+2. First authorized TCP admission.
+3. Second authorized TCP admission.
+4. TCP policy rejection.
+5. UDP policy rejection.
+6. Initial UDP DNS lifecycle observation.
+
+The initial UDP DNS lifecycle validates three successful
+exchanges, observes the configured idle expiration and
+grace interval, and validates one further exchange.
+
+The recovered phase validates both authorized TCP
+admissions and one successful UDP DNS exchange.
+
+Capacity mode permits bounded TCP admission retries
+only for the second authorized connection.
+
+The complete initial phase returns counters for exactly
+four successful DNS exchanges. The recovered phase
+returns counters for exactly one successful exchange.
+
+Failed or incomplete phases do not return successful
+transfer counters.
+
+#### Local connectivity execution
+
+`RunLocalConnectivity` uses a typed
+`LocalConnectivitySettings` configuration.
+
+The operation qualifies the gateway HTTP service,
+gateway DNS over UDP and TCP, gateway DNS through
+the system resolver, host DNS over UDP and TCP,
+and host DNS through the system resolver.
+
+Direct gateway connections are explicitly source-bound.
+System resolver operations use the configured operating
+system resolver.
+
+All expected identities are validated before the first
+network operation.
+
+Guest interface identity, IPv4 configuration, and default
+route observation remain platform lifecycle responsibilities.
+
+#### Capacity phase execution
+
+`RunCapacity` composes the qualified external forwarding
+capacity operations and local gateway service probes.
+
+The capacity sequence includes:
+
+1. External TCP and UDP forwarding capacity.
+2. Local HTTP connection capacity.
+3. Local DNS TCP connection capacity.
+4. Local UDP DNS service validation.
+
+The operation requires consistent external and local
+Guest source addresses.
+
+The complete probe plan is validated before execution.
+
+Successful guest-side capacity observations do not replace
+host-side rejection, admission, cleanup, and metric evidence.
+
+#### Held network flow ownership
+
+`OpenHeldFlow` acquires the first authorized TCP endpoint
+and the authorized UDP endpoint.
+
+The acquisition validates an initial correlated DNS
+exchange before transferring socket ownership.
+
+The returned `HeldFlow` handle encapsulates both sockets
+and accumulated successful DNS counters.
+
+The handle must not be copied after acquisition.
+It requires exclusive ownership and does not permit
+concurrent operations.
+
+`Counters` provides accumulated successful DNS exchange
+counters without exposing the underlying connections.
+
+`HoldForRecovery` observes the held transport until
+an explicit coordinating release signal is received.
+
+The coordinating recovery operation is responsible
+for independently establishing transport interruption
+before requesting release.
+
+An explicit recovery release does not itself constitute
+evidence of transport interruption.
+
+`ObserveShutdown` requires independent observation
+of TCP termination and UDP unavailability.
+
+Deadline management errors, cancellation, invalid DNS
+responses, and ambiguous network errors cannot establish
+successful transport termination.
+
+The held flow lifetime is bounded to 600 seconds.
+UDP keepalive observations are scheduled at 15-second
+intervals from completion of the preceding exchange.
+
+TCP observation uses windows of at most one second.
+Neither completed TCP termination nor observed UDP
+unavailability is repeatedly probed.
+
+Recovery stops UDP keepalive after observing TCP closure
+and awaits the coordinating release request.
+
+A failed or completed lifecycle cannot be restarted
+through the same held flow handle.
+
+`Close` releases the owned sockets explicitly and
+preserves the successful DNS counters. Repeated release
+calls preserve the original release result.
+
+The coordinating caller must await lifecycle completion
+before inspecting counters or releasing sockets.
+
+Receipt correlation and managed guest service termination
+remain separate responsibilities of the guest handler.
+
+#### Qualification boundary
+
+Native network probe components are implemented and
+qualified through deterministic contract regressions,
+boundary regressions, DNS fuzzing, repeated race-enabled
+tests, and native loopback transport integration tests.
+
+The qualification also includes Windows build compatibility
+and canonical native and Windows static analysis.
+
+Windows cross-compilation is not evidence of successful
+execution on the production Windows and Hyper-V host.
+
+The native guest handler, platform lifecycle integration,
+complete behavioral equivalence qualification, and actual
+standard and capacity acceptance execution remain pending.
+
+The existing shell and Python acceptance tools remain
+available as qualification references.
