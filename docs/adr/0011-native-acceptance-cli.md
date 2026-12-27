@@ -2286,3 +2286,270 @@ shutdown remain subject to runtime acceptance qualification.
 Host readiness, runtime evidence observation, coordinated shutdown
 receipts, and final acceptance orchestration are subsequent
 implementation stages.
+
+## Native host readiness and recovery
+
+The native host acceptance controller distinguishes listener
+availability, connected runtime availability, qualified
+connectivity, and qualified recovery.
+
+A successfully started host process does not establish any
+of these conditions independently.
+
+### Observation architecture
+
+```mermaid
+flowchart TD
+    PROCESS["Owned host process"] --> WAIT["Bounded observation"]
+    CONSOLE["Live console evidence"] --> SNAPSHOT["Bounded evidence snapshot"]
+    SNAPSHOT --> DECODE["Strict JSON record decoding"]
+    DECODE --> LIFECYCLE["Lifecycle evaluation"]
+    DECODE --> CONNECTIVITY["Connectivity evaluation"]
+    LIFECYCLE --> WAIT
+    CONNECTIVITY --> WAIT
+    WAIT --> READY["Qualified readiness or recovery"]
+    WAIT --> FAILURE["Process exit, timeout, cancellation, or invalid evidence"]
+```
+
+A reusable internal acceptance evidence component owns live
+evidence acquisition and JSON record decoding.
+
+The host acceptance component owns lifecycle and connectivity
+criteria. Evidence acquisition must not depend on host-specific
+event semantics.
+
+The implementation does not introduce new production
+observability dependencies or change production log events.
+
+### Bounded live evidence observation
+
+Live console evidence is observed using read-only snapshots.
+
+The snapshot contract preserves the existing acceptance
+reader's 16 MiB evidence limit and complete-line semantics.
+
+- Missing evidence is an incomplete observation.
+- Evidence acquisition accepts regular files only.
+- Each observation captures the available file length before reading.
+- Appended bytes beyond the captured length are not consumed.
+- Unexpected truncation or changed file identity is rejected.
+- Only newline-terminated records are evaluated.
+- An incomplete trailing record is ignored until a subsequent observation.
+- Complete records must contain valid UTF-8 JSON objects.
+- Empty or malformed complete records are rejected.
+- Ambiguous duplicate JSON object keys must not be used as evidence.
+- Numeric identity and counter fields must retain integer precision.
+- Unknown event types and additional fields remain forward compatible.
+
+Record decoding must avoid retaining an unbounded collection
+of decoded records. Snapshot evaluation processes records
+within the established evidence size limit.
+
+Observations do not modify evidence, acquire exclusive writer
+ownership, or represent immutable filesystem reservations.
+
+### Owned process-aware observation
+
+Readiness and recovery observations are bounded by explicit
+deadlines and cancellation.
+
+The process exit notification of the already acquired process
+is used directly. Process-name discovery is not required.
+
+A completed process before successful readiness observation
+is an acceptance failure, regardless of its exit code.
+
+Process availability is checked before observation and before
+accepting a successful result.
+
+Polling preserves the existing 500 ms observation interval.
+No detached polling worker or independent process ownership
+is introduced.
+
+Observation cancellation does not itself terminate the host.
+Cleanup remains the responsibility of the process owner.
+
+### Listener and runtime lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Started
+    Started --> Waiting: host.waiting
+    Waiting --> Connected: vm.connected
+    Connected --> RuntimeReady: runtime.started
+    RuntimeReady --> InitialQualified: Initial flow evidence
+    InitialQualified --> RuntimeStopped: runtime.stopped
+    RuntimeStopped --> RuntimeCleaned: runtime.cleanup.completed
+    RuntimeCleaned --> Rewaiting: host.waiting
+    Rewaiting --> Reconnected: vm.connected
+    Reconnected --> RecoveredRuntime: runtime.started
+    RecoveredRuntime --> RecoveryQualified: Recovered flow evidence
+    RecoveryQualified --> [*]
+```
+
+The initial listener readiness observation requires the
+production host startup and waiting events.
+
+Connected runtime availability requires correlated
+`vm.connected` and `runtime.started` events.
+
+The original and recovered runtime identities remain distinct.
+Evidence attributed to the previous runtime cannot establish
+recovered connectivity.
+
+The managed recovery scenario requires completion of the
+previous runtime lifecycle, renewed listener availability,
+and a subsequent runtime connection.
+
+Unexpected additional runtime connections, contradictory
+lifecycle evidence, and premature process termination must
+not establish successful recovery.
+
+### Connectivity qualification
+
+The existing PowerShell acceptance criteria remain the
+behavioral reference for native connectivity evaluation.
+
+Initial connectivity requires:
+
+- At least two successful TCP flow completions.
+- At least one UDP idle expiration with at least three sent
+  and three received datagrams.
+- Exactly one policy rejection per transport protocol.
+- Correlation with the initial runtime identity.
+
+Recovered connectivity requires:
+
+- A second runtime connection.
+- At least two successful TCP flow completions in that runtime.
+- At least one completed UDP idle expiration with positive
+  sent and received datagram counts.
+- No TCP capacity rejection in standard acceptance mode.
+
+Capacity mode preserves its additional exact-count,
+admission-retry ordering, saturation, release, and readmission
+snapshot requirements. Generic lifecycle readiness cannot
+replace these capacity-specific evidence predicates.
+
+The acceptance controller must not report successful
+connectivity solely from lifecycle events.
+
+### Observation deadlines
+
+The existing host orchestrator observation budgets are retained.
+
+| Observation | Timeout |
+| --- | ---: |
+| Initial host startup | 30s |
+| Initial connectivity evidence | 300s |
+| Fresh capacity baseline | 30s |
+| Capacity evidence | 90s |
+| Recovered connectivity evidence | 600s |
+
+These host observation deadlines are independent of the
+existing guest-managed recovery timeout.
+
+Timeouts and cancellation do not relax any acceptance
+criterion or imply successful recovery.
+
+### Qualification strategy
+
+Regression qualification covers:
+
+- Missing, empty, growing, malformed, truncated, and oversized evidence.
+- Complete records followed by incomplete records.
+- Exact numeric decoding and ambiguous JSON rejection.
+- Process termination, cancellation, and observation deadlines.
+- Valid and invalid lifecycle transitions.
+- Initial and recovered flow evidence correlation.
+- Standard and capacity acceptance criteria.
+
+Native Linux regression execution and Windows cross-build
+qualification precede final native Windows and Hyper-V
+acceptance execution.
+
+The production connector and the qualified process lifecycle
+implementation remain unchanged.
+
+### Qualified Native Readiness and Recovery Implementation
+
+The native readiness implementation separates bounded evidence acquisition,
+structured record decoding, semantic qualification, and process-aware waiting.
+
+The `internal/acceptance/evidence` package provides reusable evidence
+observation independently of host-specific acceptance criteria.
+
+Its implementation:
+
+- Limits individual live snapshots to 16 MiB.
+- Observes only complete newline-terminated records.
+- Rejects malformed UTF-8, invalid JSON, duplicate object keys,
+  excessive nesting, and non-object records.
+- Preserves exact unsigned integer values and distinguishes missing
+  fields from explicit zero values.
+- Provides typed access to nested objects and object arrays.
+- Rejects observed file substitution and truncation.
+- Permits concurrent append operations without claiming filesystem
+  immutability or reserving the observed file.
+- Performs bounded observation with process-completion and
+  context-cancellation checks before accepting readiness.
+
+The `internal/acceptance/host` package implements correlated host lifecycle,
+flow, metric, capacity, and recovery qualification.
+
+Lifecycle qualification binds runtime evidence to the host service instance
+and the authorized VM identity. Initial connectivity and recovered
+connectivity are evaluated against their respective runtime identities.
+
+The capacity qualification retains the observed initial runtime baseline and
+requires that baseline to remain observable in subsequent snapshots.
+Saturation requires simultaneous active TCP and UDP flows, matching
+capacity-rejection events, and the expected counter increments.
+
+Capacity readmission requires successful TCP completion, UDP expiration,
+the expected UDP request increase, and a periodic snapshot confirming TCP
+session release with the expected request and rejection counters.
+
+The TCP retry allowance preserves the existing acceptance contract:
+one initial saturation rejection and at most seven preliminary
+readmission rejections before successful readmission.
+
+Recovery qualification requires same-runtime active TCP and UDP evidence
+after readmission, cancellation evidence for both protocols, completed
+runtime cleanup, and successful connectivity through the recovered runtime.
+The previous-runtime active observation must precede the first
+cancellation by no more than fifteen seconds.
+
+Live metric freshness requires an observation age between zero and
+fifteen seconds. Historical saturation evidence remains usable for
+subsequent qualification, but cannot independently establish live readiness.
+
+Missing capacity counter points retain their existing zero-value
+interpretation. Malformed or ambiguous matching metric points are rejected.
+Counters remain within the non-negative signed 64-bit range.
+
+The process-bound host readiness observer uses the existing owned-process
+completion channel and console evidence path. It delegates bounded
+observation to the shared evidence package rather than introducing
+another polling implementation.
+
+| Readiness operation | Maximum duration |
+| --- | ---: |
+| Host listener readiness | 30s |
+| Initial connectivity | 300s |
+| Initial capacity baseline | 30s |
+| Live capacity saturation | 90s |
+| Recovered connectivity | 600s |
+
+Parent context deadlines and cancellation remain effective throughout
+these operations. Process exit is a readiness failure, including when
+the process exits successfully. Historical readiness cannot substitute
+for the required current runtime state.
+
+Process termination, cleanup, operator coordination, and final evidence
+verification remain separate responsibilities.
+
+The module is qualified through focused positive and negative regressions,
+real subprocess observation, race-enabled tests, native static analysis,
+and Windows cross-compilation and static analysis. These development
+checks do not replace execution on a real Windows and Hyper-V host.
