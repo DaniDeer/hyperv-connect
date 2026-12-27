@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// MaxSnapshotBytes bounds the size of one live evidence snapshot.
+// MaxSnapshotBytes bounds the size of one evidence snapshot.
 const MaxSnapshotBytes = 16 * 1024 * 1024
 
 var (
@@ -37,6 +37,7 @@ var (
 // Snapshot contains only complete newline-terminated evidence records.
 type Snapshot struct {
 	complete []byte
+	source   os.FileInfo
 }
 
 // ReadLiveSnapshot observes the current contents of an evidence file.
@@ -48,6 +49,18 @@ func ReadLiveSnapshot(path string) (Snapshot, error) {
 func readLiveSnapshotWith(
 	path string,
 	observe func(io.Reader, int64) (Snapshot, error),
+) (Snapshot, error) {
+	return readEvidenceSnapshotWith(path, observe, false)
+}
+
+// readEvidenceSnapshotWith owns bounded file acquisition and release.
+//
+// Live observations permit file growth. Final observations additionally
+// require stable observed size and modification time.
+func readEvidenceSnapshotWith(
+	path string,
+	observe func(io.Reader, int64) (Snapshot, error),
+	requireStable bool,
 ) (snapshot Snapshot, err error) {
 	if !filepath.IsAbs(path) ||
 		filepath.Clean(path) != path ||
@@ -60,7 +73,7 @@ func readLiveSnapshotWith(
 	}
 
 	initial, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) && !requireStable {
 		return Snapshot{}, nil
 	}
 
@@ -84,17 +97,13 @@ func readLiveSnapshotWith(
 		return Snapshot{}, ErrEvidenceReadFailed
 	}
 
-	if !sameEvidenceFile(initial, opened) {
-		return Snapshot{}, ErrEvidenceChanged
+	if err := validateEvidenceObservation(
+		initial, opened, requireStable,
+	); err != nil {
+		return Snapshot{}, err
 	}
 
-	if opened.Size() < initial.Size() {
-		return Snapshot{}, ErrEvidenceTruncated
-	}
-
-	size := opened.Size()
-
-	snapshot, err = observe(file, size)
+	snapshot, err = observe(file, opened.Size())
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -104,24 +113,48 @@ func readLiveSnapshotWith(
 		return Snapshot{}, ErrEvidenceReadFailed
 	}
 
-	if !sameEvidenceFile(opened, final) {
-		return Snapshot{}, ErrEvidenceChanged
-	}
-
-	if final.Size() < size {
-		return Snapshot{}, ErrEvidenceTruncated
+	if err := validateEvidenceObservation(
+		opened, final, requireStable,
+	); err != nil {
+		return Snapshot{}, err
 	}
 
 	current, err := os.Lstat(path)
-	if err != nil || !sameEvidenceFile(opened, current) {
+	if err != nil {
 		return Snapshot{}, ErrEvidenceChanged
 	}
 
-	if current.Size() < size {
-		return Snapshot{}, ErrEvidenceTruncated
+	if err := validateEvidenceObservation(
+		opened, current, requireStable,
+	); err != nil {
+		return Snapshot{}, err
 	}
 
+	snapshot.source = opened
+
 	return snapshot, nil
+}
+
+func validateEvidenceObservation(
+	first os.FileInfo,
+	second os.FileInfo,
+	requireStable bool,
+) error {
+	if !sameEvidenceFile(first, second) {
+		return ErrEvidenceChanged
+	}
+
+	if second.Size() < first.Size() {
+		return ErrEvidenceTruncated
+	}
+
+	if requireStable &&
+		(second.Size() != first.Size() ||
+			!second.ModTime().Equal(first.ModTime())) {
+		return ErrEvidenceChanged
+	}
+
+	return nil
 }
 
 func sameEvidenceFile(first, second os.FileInfo) bool {

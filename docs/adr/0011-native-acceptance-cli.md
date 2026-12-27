@@ -2553,3 +2553,250 @@ The module is qualified through focused positive and negative regressions,
 real subprocess observation, race-enabled tests, native static analysis,
 and Windows cross-compilation and static analysis. These development
 checks do not replace execution on a real Windows and Hyper-V host.
+
+## Native final runtime evidence verification
+
+Final runtime evidence verification complements live readiness qualification.
+Live observations establish whether the next acceptance operation may proceed.
+Final verification establishes whether the completed execution satisfies the
+required host, runtime, flow, shutdown, and logging evidence contracts.
+
+### Component responsibilities
+
+The shared `internal/acceptance/evidence` package owns bounded evidence
+acquisition, strict JSON decoding, typed field access, and deterministic
+record representation.
+
+A dedicated `internal/acceptance/hostevidence` package owns semantic
+verification of completed host evidence. It must remain independent of
+Windows process acquisition, operator interaction, and Hyper-V APIs.
+
+Both native host acceptance and offline verification consume the same
+final evidence verification implementation.
+
+The existing live readiness evaluators remain independent because
+historical lifecycle success does not establish current readiness,
+and a completed shutdown is not a valid live readiness state.
+
+### Final evidence acquisition
+
+Final evidence acquisition must use the existing bounded observation
+and structured decoding foundations rather than introducing a second
+JSON parsing implementation.
+
+Unlike live snapshots, final evidence must:
+
+- Exist and contain at least one complete record.
+- Consist of regular files without symbolic link substitution.
+- Remain within the 16 MiB per-file evidence limit.
+- End on a complete record boundary without discarded trailing data.
+- Remain consistent in observed file identity, size, and modification time
+  throughout acquisition.
+
+Native host acceptance acquires final evidence after the owned process has
+exited and its output resources have been released.
+
+Offline verification does not assume ownership of the supplied files.
+File observations do not constitute an immutable filesystem reservation
+or cryptographic proof of authenticity.
+
+### Structured record identity
+
+Every final evidence record must provide a non-empty event name, the
+expected service identity, a supported logging level, and the same
+32-character lowercase hexadecimal service instance identity.
+
+Runtime-scoped events must contain both VM and runtime identities.
+VM references use the existing lowercase hexadecimal representation,
+and runtime identities must be positive exact integers.
+
+Host-scoped events must not carry runtime identity fields.
+
+All runtime-scoped records must refer to the same authorized VM and
+one of the observed runtime instances.
+
+Independent logging failure diagnostics invalidate successful acceptance,
+even when the managed logger identity is unavailable.
+
+### Complete host and runtime lifecycle
+
+Final lifecycle verification requires the declarative host configuration,
+one authorized VM, and the required external TCP and UDP test forwarding.
+
+The controlled native acceptance run requires the initial runtime and
+one recovered runtime, with sequential runtime identities and completed
+cleanup before replacement.
+
+The initial runtime must demonstrate transport interruption. The final
+runtime must terminate after the host shutdown request.
+
+The host shutdown request, completed runtime cleanup, and final host stop
+must appear in the required order. The host stop is the final record.
+
+The runtime evaluator verifies gateway initialization, native host DNS
+configuration, transport establishment, and the complete lifecycle of
+the required DHCP, DNS, HTTP, and UDP services.
+
+Runtime shutdown verification preserves the required ordered shutdown
+steps, non-negative durations, zero remaining active handlers, and the
+unique final shutdown metric snapshot after all shutdown steps complete.
+
+### Failure and transport diagnostic correlation
+
+Explicit host, runtime, service, telemetry, metric worker, metric
+collection, and logging failure events invalidate final acceptance.
+
+An error-level record is not accepted merely because its text resembles
+an expected transport interruption.
+
+The existing narrow dependency diagnostic exception is preserved.
+The diagnostic must identify the expected dependency and transport
+category, report no suppressed events, and correlate to exactly one
+eligible interrupted transport-end event within one second.
+
+Correlation uses the same service instance and the latest established
+runtime at the diagnostic position. A previous runtime cannot qualify a
+diagnostic emitted after a replacement runtime is established.
+
+Transport closure attributed to host shutdown additionally requires
+a preceding host shutdown request.
+
+### Final flow and metric evidence
+
+Each runtime must demonstrate successful TCP flows and bidirectional
+UDP transfer through the authorized external test forwarding mode.
+
+Final flow verification reconciles observed events with cumulative
+metric sums. Counter comparisons must use exact, bounded integer
+arithmetic without overflow or floating-point coercion.
+
+The initial runtime requires TCP and UDP policy rejection evidence and
+UDP idle expiration with the required datagram counts.
+
+The final runtime requires active UDP evidence before the host shutdown
+boundary and subsequent UDP cancellation with matching completion metrics.
+
+All runtimes must finish with zero active TCP and UDP flows.
+
+Final metric verification requires the expected snapshot schema and
+service identity, at most 128 metric points, and unique matching sums
+with their required dimensions, temporality, and monotonicity.
+
+Unlike capacity baseline observation, required final metric points
+must be explicitly present. An absent final active-flow counter
+cannot be interpreted as evidence of zero remaining active flows.
+
+Mode-specific capacity and readmission criteria remain mandatory in
+addition to final runtime verification.
+
+### Console and file evidence equivalence
+
+Both logging sinks must independently satisfy final evidence verification.
+
+Critical non-debug host, VM, runtime, network, service, DNS, flow, and metric
+records, together with error-level dependency diagnostics, are compared
+between the console and file sinks.
+
+Comparison excludes only the top-level record timestamp and is independent
+of JSON object property ordering. Nested fields, exact numeric values,
+event multiplicity, and all other record content remain significant.
+
+Deterministic bounded signatures support content comparison without
+retaining additional copies of arbitrary diagnostic messages.
+
+Logging sink equivalence does not replace independent lifecycle
+verification in each sink.
+
+### Qualification and ownership boundaries
+
+The completed host evidence verifier must not start or terminate
+processes, modify evidence files, or emit successful acceptance receipts.
+
+Process exit evidence, receipt correlation, acceptance report generation,
+and operator coordination remain separate integration responsibilities.
+
+Development qualification includes strict positive and negative
+regressions, malformed and incomplete evidence, lifecycle ordering,
+transport diagnostic correlation, metric reconciliation, sink equivalence,
+and Windows build compatibility.
+
+Native Windows and Hyper-V execution remains a separate acceptance gate.
+
+### Native final runtime evidence implementation
+
+The final runtime evidence implementation separates reusable evidence
+observation from host-specific acceptance semantics.
+
+The evidence package provides bounded final snapshot acquisition,
+strict structured record decoding, exact unsigned integer access,
+field presence and cardinality inspection, structured object arrays,
+deterministic record digests, and observed source identity comparison.
+
+Final snapshots require non-empty, complete newline-terminated evidence
+within the sixteen-mebibyte observation limit. File acquisition checks
+the observed regular file identity, size, and modification time before
+accepting the completed observation.
+
+The snapshot digest represents the exact observed bytes, including
+original line endings. Observed file identities distinguish independent
+files from aliases of the same underlying file, including hardlinks.
+
+The host evidence package independently verifies the following
+properties for each completed logging sink:
+
+- Consistent host process instance and authorized VM identities.
+- Exactly two sequential runtime lifecycles with completed recovery.
+- Required runtime service initialization and ordered shutdown.
+- Valid transport termination and narrowly correlated dependency errors.
+- Successful TCP connectivity in both runtime lifecycles.
+- Bidirectional UDP transfer evidence and initial policy rejection.
+- Initial UDP idle expiration and controlled final UDP cancellation.
+- Cumulative metric reconciliation and zero remaining active flows.
+
+Final metric snapshots require schema version one, the expected service
+identity, and no more than 128 structured metric points.
+
+Required sums must be unique and match the expected protocol, dimension,
+aggregation type, cumulative temporality, and monotonicity contract.
+Optional sums distinguish missing observations from explicit zero values.
+Malformed or ambiguous matching observations are rejected.
+
+Metric values retain their exact unsigned integer representation.
+Observed UDP transfer totals are accumulated with overflow checks.
+Final cumulative counters must account for at least the qualifying
+recorded transfer and completion observations.
+
+Critical logging sink equivalence compares deterministic SHA-256
+record signatures and their multiplicities. Only top-level timestamps
+are excluded from the signatures. Nested object keys are serialized
+deterministically, while array order and JSON number representations
+remain significant.
+
+The comparison excludes DEBUG records and unrelated informational
+records from the critical event set. All records remain subject to
+structured decoding and host identity validation.
+
+The public `hostevidence.VerifyHostEvidence` operation independently
+qualifies both final logging sinks before checking their equivalence.
+
+The resulting `VerifiedHostEvidence` value contains the verified host
+instance identity, VM identity, runtime count, and observed SHA-256
+digests of both evidence files.
+
+No partially qualified result is returned after a verification failure.
+The verified result represents completed observations rather than
+reserved files or continuously maintained filesystem invariants.
+
+The implementation does not introduce external dependencies or
+duplicate the production connector's logging and metric facilities.
+
+Native process exit qualification, shutdown receipt correlation,
+operator coordination, capacity-specific orchestration, and integration
+with the native host and offline verification handlers remain separate
+responsibilities.
+
+Focused positive and negative regressions, race-enabled qualification,
+native static analysis, and Windows cross-compilation establish the
+development qualification of the evidence verification implementation.
+Execution on an actual Windows and Hyper-V host remains required for
+native acceptance qualification.
