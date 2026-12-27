@@ -3467,3 +3467,419 @@ qualified on the supported native host platform.
 
 Guest role integration and independent offline verification remain
 separate implementation responsibilities.
+
+## Native host handler integration
+
+The native host handler composes the qualified acceptance components
+into one complete host acceptance execution.
+
+The integration does not introduce alternative production configuration,
+artifact verification, process lifecycle, receipt protocol, or runtime
+evidence implementations.
+
+The executable composition root supplies the host handler through the
+existing native command runner dependency contract.
+
+The command runner remains responsible for argument handling, profile
+loading, role dispatch, and canonical command exit classification.
+
+The host acceptance package remains responsible for orchestration
+details and the ownership of host acceptance resources.
+
+### Complete host execution sequence
+
+```mermaid
+flowchart TD
+    HOST["Native Host Handler"] --> PREFLIGHT["Read-only Preflight"]
+    PREFLIGHT --> ARTIFACTS["Artifact Verification"]
+    ARTIFACTS --> REGRESSIONS["Native Regression Execution"]
+    REGRESSIONS --> REPORT["Regression TAP Evidence"]
+    REPORT --> ACQUIRE["Acquire Owned Connector"]
+
+    ACQUIRE --> LISTENER["Listener Readiness"]
+    LISTENER --> INITIAL["Initial Connectivity"]
+    INITIAL --> MODE{"Acceptance Mode"}
+
+    MODE -->|Standard| RECOVERY["Managed Recovery"]
+    MODE -->|Capacity| CAPACITY["Capacity Qualification"]
+    CAPACITY --> RECOVERY
+
+    RECOVERY --> SHUTDOWN["Shutdown Coordination"]
+    SHUTDOWN --> FINAL["Final Evidence Verification"]
+    FINAL --> MODESPECIFIC["Mode-specific Verification"]
+    MODESPECIFIC --> RECEIPTS["Completion Receipt Correlation"]
+    RECEIPTS --> ACCEPTANCE["Final Acceptance Report"]
+```
+
+Validate the acceptance mode and required integration dependencies
+before acquiring runtime resources.
+
+Resolve the configured artifact directory once and retain the resolved
+directory throughout subsequent qualification and process acquisition.
+
+Do not modify the declared production configuration or silently change
+the supplied acceptance mode.
+
+Complete all required read-only preflight and artifact identity
+operations before launching native regression executables.
+
+The required regression and final acceptance report destinations
+must be validated before process acquisition.
+
+Existing evidence or report destinations must not be overwritten.
+
+The host handler must not establish successful completion by returning
+a partially qualified result.
+
+### Native regression execution
+
+Native regression execution is a required independent phase for both
+standard and capacity acceptance modes.
+
+Execute the following previously verified test executables:
+
+| Executable | Go test timeout |
+| --- | --- |
+| `hyperv-connect-host.test.exe` | 120 seconds |
+| `hyperv-connect-gateway.test.exe` | 180 seconds |
+| `hyperv-connect-dependencylog.test.exe` | 120 seconds |
+
+Preserve the existing Go test arguments for verbose execution and
+one uncached test execution.
+
+Use direct executable invocation with a separate argument vector
+and the verified artifact working directory.
+
+Revalidate each executable against its verified artifact identity
+immediately before process acquisition.
+
+Execute the test suites sequentially.
+
+Use the qualified process lifecycle component to acquire each
+regression process and independently observe its exit status.
+
+The test executable's internal Go test timeout does not replace
+an independently bounded acceptance observation deadline.
+
+Cancellation, timeout, unsuccessful exit, unavailable executable,
+or incomplete process cleanup prevents regression qualification.
+
+Only successfully acquired processes may be terminated by the
+acceptance implementation.
+
+Cleanup uses independent bounded observation when the normal
+acceptance context has already been cancelled.
+
+Preserve the regression diagnostic output without treating arbitrary
+test output text as independently verified process completion.
+
+Do not require the native host handler to execute the legacy
+PowerShell orchestration scripts.
+
+Legacy evidence regression suites remain part of repository
+qualification during the migration.
+
+The production connector must not be started unless all three
+native regression suites have completed successfully.
+
+### Host acceptance report ownership
+
+Preserve the established machine-readable regression and final
+host acceptance TAP evidence contracts.
+
+The regression report and final acceptance report are distinct
+acceptance artifacts with separate publication phases.
+
+Use the established `host-regression.tap` and
+`host-acceptance.tap` destinations in the artifact directory.
+
+Validate report destination freshness and prevent collisions with
+production configuration, runtime evidence, and verified artifacts.
+
+Publication must not overwrite previously generated evidence.
+
+Reuse the qualified no-replacement evidence publication approach
+where appropriate rather than introducing a second filesystem
+publication mechanism with weaker guarantees.
+
+Regression report success requires the independently verified
+environment, artifact identity, and successful native regression
+process results.
+
+Final acceptance report success requires the complete runtime
+qualification and successful shutdown receipt correlation.
+
+A successful regression report from an earlier phase does not
+establish successful final host acceptance.
+
+Failure handling preserves generated evidence and does not fabricate
+successful results for incomplete phases.
+
+The native report representation must retain the required existing
+qualification semantics, including regression execution, structured
+runtime evidence, recovery, logging sink equivalence, and observed host
+process exit.
+
+### Runtime orchestration ownership
+
+The host handler owns a successfully acquired connector process until
+shutdown coordination ownership has been explicitly transferred.
+
+Any failure before that transfer must trigger cleanup through the
+qualified owned-process termination component.
+
+After transfer, the shutdown coordinator owns its failure cleanup.
+
+The outer handler must not repeat termination or release operations
+owned by the shutdown coordinator.
+
+An observed unsuccessful process exit, incomplete observation, or
+cleanup failure cannot qualify successful acceptance.
+
+The handler must preserve the primary failure and relevant
+independent cleanup failures.
+
+The connector process must remain associated with the verified
+artifact directory, production configuration, and acquired console
+evidence resources.
+
+### Operator phase coordination
+
+The native host handler provides the operator with the information
+necessary to start and coordinate the guest acceptance procedure.
+
+The instruction to start guest acceptance is published only after
+the listener readiness observation succeeds.
+
+Human-readable phase instructions remain distinct from canonical
+machine-readable shutdown receipts.
+
+Operator communication must not expose arbitrary production
+configuration content or unvalidated underlying error messages.
+
+Reuse the qualified native operator receipt adapters and shared
+run identity contract.
+
+Generate one shutdown run identity for each host acceptance run.
+
+The shutdown coordinator retains ownership of authorization,
+readiness receipt observation, shutdown initiation, host completion
+publication, and guest completion correlation.
+
+Do not publish a successful overall acceptance status merely because
+an individual readiness or shutdown receipt operation succeeded.
+
+Console input and output retain their documented exclusive ownership
+and native platform restrictions.
+
+### Mode-specific runtime qualification
+
+Standard acceptance requires the existing initial connectivity,
+policy rejection, idle expiration, managed recovery, recovered
+connectivity, and coordinated shutdown evidence.
+
+Capacity acceptance requires all standard acceptance properties
+together with the complete capacity qualification sequence.
+
+Capacity mode additionally qualifies the initial inactive TCP
+and active UDP baseline, simultaneous saturation, bounded admission
+retries, TCP session release, UDP idle expiration, readmission,
+and the active flow cancellation evidence required for recovery.
+
+Retain the originally observed capacity baseline as a typed
+acceptance value throughout subsequent execution.
+
+Do not reacquire or redefine the baseline after capacity
+qualification has started.
+
+Live saturation readiness requires a fresh observation.
+
+Final capacity verification must instead evaluate the historical
+sequence and its ordering relative to the retained baseline.
+
+Do not require an initial runtime metric timestamp to remain fresh
+relative to the wall clock after managed recovery and final shutdown.
+
+### Final capacity evidence composition
+
+The existing live capacity evaluator includes active runtime
+and live observation requirements.
+
+A completed host evidence stream must not be rejected merely
+because its runtime has already stopped successfully.
+
+Reuse the existing capacity observation decoding and progression
+predicates for final capacity verification.
+
+Keep live process observation and final evidence verification
+as distinct composition operations.
+
+The final capacity verifier requires the original baseline
+identity, baseline timestamp, and baseline counter values.
+
+It qualifies the complete initial-runtime capacity progression
+and the required recovery cancellation observations.
+
+Generic final runtime lifecycle and flow reconciliation remain
+independently required.
+
+Capacity-specific final qualification must be performed separately
+against both completed logging sinks.
+
+The final shutdown evidence composition must provide these
+mode-specific checks with the same acquired snapshots used for
+generic lifecycle and shutdown evidence verification.
+
+Do not acquire new final evidence snapshots solely to repeat
+capacity verification.
+
+The existing generic and standard shutdown evidence entry points
+remain available without requiring capacity-specific knowledge.
+
+Introduce additional final verification composition through a
+focused explicit integration contract.
+
+A capacity verification failure prevents host completion receipt
+publication and successful final acceptance.
+
+The mode-specific verification operation cannot modify evidence,
+terminate processes, or publish acceptance success.
+
+### Acceptance completion
+
+Overall host acceptance requires successful completion of all
+applicable phases:
+
+- Native environment and configuration preflight.
+- Verified artifact identity and build metadata.
+- Successful native regression execution.
+- Initial listener and connectivity readiness.
+- Capacity qualification when required by the acceptance mode.
+- Managed recovery and recovered connectivity.
+- Cooperative process shutdown and successful observed exit.
+- Independent final runtime evidence verification.
+- Mode-specific final evidence qualification.
+- Correlated guest completion receipt.
+- Required acceptance evidence publication.
+
+The final acceptance report and returned successful command result
+must follow these qualification operations.
+
+A valid host completion receipt is not by itself evidence that
+the guest completion receipt has been accepted or that the
+overall host acceptance role has completed.
+
+### Composition root and cancellation
+
+Bind the native host handler in the existing command dependency
+composition root.
+
+Do not move host orchestration logic into argument parsing,
+profile loading, or command dispatch.
+
+Keep guest and offline verification handlers independently owned
+and unavailable until their respective integration milestones
+are explicitly implemented.
+
+The executable entry point must support cooperative cancellation
+of an active host acceptance execution.
+
+Parent cancellation must reach readiness observation, regression
+observation, and operator communication where supported.
+
+Cancellation must not disable independent owned-process cleanup.
+
+An unsuccessful or cancelled acceptance operation cannot return
+the successful native command exit classification.
+
+### Integration qualification boundaries
+
+Qualify the integration through deterministic operation
+composition regressions and independently owned process tests.
+
+Verify successful standard and capacity execution sequences,
+failure at each required phase, cancellation, deadline expiration,
+report publication conflicts, and cleanup ownership transfer.
+
+Verify that missing or failed native regression execution prevents
+production connector acquisition.
+
+Verify that failed capacity-specific final evidence qualification
+prevents successful host completion publication.
+
+Previously qualified component regressions remain protected.
+
+Development qualification includes race-enabled regressions,
+native static analysis, and Windows build compatibility.
+
+Artifact packaging, native Windows console behavior, native
+regression execution, and actual Hyper-V runtime acceptance require
+separate qualification before the legacy host orchestration is
+replaced operationally.
+
+Concurrent multi-VM acceptance and scaling remain outside the
+current single-VM integration scope.
+
+### Native host handler implementation
+
+The native host handler composes the qualified host acceptance
+components through `internal/acceptance/host.Run`.
+
+The command entry point binds the validated host role to this
+function without duplicating orchestration logic.
+
+The handler executes preflight, artifact verification, run identity
+generation, report destination revalidation, native regression
+execution, regression report publication, connector acquisition,
+runtime qualification, controlled shutdown, and final acceptance
+report publication in that order.
+
+The connector is acquired only after successful native regression
+qualification and publication of the regression TAP report.
+
+One termination coordinator is retained throughout the acquired
+process lifecycle. Runtime orchestration transfers cleanup
+responsibility to the shutdown coordinator without reacquiring
+the process or replacing its termination coordinator.
+
+Cancellation immediately following connector acquisition does
+not bypass runtime ownership or cleanup.
+
+Standard mode applies generic final shutdown verification.
+Capacity mode additionally qualifies the retained initial capacity
+baseline against both independently acquired final evidence snapshots.
+
+Canonical receipts use standard output. Human-readable instructions,
+native regression output, and diagnostics use standard error.
+
+Instruction and receipt publication share bounded native writing
+mechanics with separate validation contracts.
+
+Guest execution is announced only after host listener readiness
+has been qualified.
+
+Interrupt and termination signals cancel the command execution
+context. Failure cleanup retains independent bounded deadlines.
+
+Native exit reports and host TAP reports share exclusive atomic
+publication. Existing destinations are never overwritten.
+
+A successfully published regression report is preserved following
+subsequent runtime or shutdown failure.
+
+Final acceptance report publication requires successful shutdown
+completion, including guest receipt and transfer counter correlation.
+
+Focused regression development, race-enabled qualification, native
+static analysis, Windows cross-compilation, and Linux executable
+dispatch tests establish development qualification of the handler.
+
+Native synchronous console calls retain the documented operating
+system limitations.
+
+The production connector and the legacy acceptance tooling remain
+unchanged.
+
+Native guest orchestration, offline verification, acceptance package
+integration, and actual Windows and Hyper-V qualification remain
+outstanding.

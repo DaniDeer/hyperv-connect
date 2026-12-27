@@ -111,6 +111,10 @@ func startHostConnectorWith(
 		return nil, err
 	}
 
+	if err := validateHostReportDestinations(preflight.evidence, false); err != nil {
+		return nil, err
+	}
+
 	console, err := acquireConsoleEvidence(
 		preflight.evidence.consolePath,
 	)

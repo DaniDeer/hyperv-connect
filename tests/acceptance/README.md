@@ -105,8 +105,16 @@ Do not commit local profiles or acceptance evidence.
 The profile examples are qualified through the public
 Go profile loading and decoding interfaces.
 
-The native Go command execution and integrated Windows
-and Hyper-V acceptance remain under development.
+The native Go host handler is implemented, including artifact
+verification, regression execution, runtime qualification,
+controlled shutdown, and TAP report publication.
+
+The native guest and offline verification handlers and acceptance
+package integration remain under development.
+
+Actual Windows and Hyper-V qualification is still required.
+The native Go host handler does not yet replace the complete
+legacy acceptance procedure.
 
 The existing reference scripts and the following
 acceptance procedures remain applicable during migration.

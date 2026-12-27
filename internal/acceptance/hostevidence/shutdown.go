@@ -74,19 +74,12 @@ func VerifyHostShutdownEvidence(
 	filePath string,
 	expected ShutdownExpectation,
 ) (VerifiedHostShutdownEvidence, error) {
-	if !expected.valid() {
-		return VerifiedHostShutdownEvidence{}, errInvalidShutdownProbe
-	}
-
-	console, file, err := readHostEvidenceSnapshots(
+	return verifyHostShutdownEvidence(
 		consolePath,
 		filePath,
+		expected,
+		nil,
 	)
-	if err != nil {
-		return VerifiedHostShutdownEvidence{}, err
-	}
-
-	return verifyObservedShutdownEvidence(console, file, expected)
 }
 
 func verifyObservedShutdownEvidence(

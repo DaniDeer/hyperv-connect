@@ -1358,8 +1358,26 @@ Receipt ordering and replay rejection remain the
 responsibility of the shutdown state machine and its
 integration.
 
-Operator input, typed evidence validation, and orchestration
-integration remain outstanding.
+The native host handler now integrates bounded operator input,
+typed evidence validation, artifact qualification, owned process
+management, native regression execution, and shutdown coordination.
+
+Standard and capacity modes share the same host orchestration.
+Capacity mode additionally qualifies the retained capacity baseline
+against both final evidence snapshots.
+
+Canonical receipts remain separate from human-readable operator
+instructions and regression output.
+
+Regression and final acceptance TAP reports use exclusive atomic
+publication without replacing pre-existing destinations.
+
+The native host handler is implemented. Native guest orchestration,
+offline verification, package integration, and actual Windows and
+Hyper-V acceptance remain outstanding.
+
+See [ADR-0011](adr/0011-native-acceptance-cli.md) for the complete
+implementation and qualification boundaries.
 
 ### Compatibility and Regression
 

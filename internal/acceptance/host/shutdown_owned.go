@@ -33,13 +33,34 @@ func bindOwnedHostShutdownOperations(
 	input operator.ByteInput,
 	output operator.LineOutput,
 ) (hostShutdownOperations, error) {
+	return bindOwnedHostShutdownOperationsWithVerifier(
+		owned,
+		destinations,
+		termination,
+		input,
+		output,
+		hostevidence.VerifyHostShutdownEvidence,
+	)
+}
+
+// bindOwnedHostShutdownOperationsWithVerifier preserves process
+// ownership while selecting the final evidence verification contract.
+func bindOwnedHostShutdownOperationsWithVerifier(
+	owned *hostProcess,
+	destinations evidenceDestinations,
+	termination *hostTermination,
+	input operator.ByteInput,
+	output operator.LineOutput,
+	verify hostShutdownFinalVerifier,
+) (hostShutdownOperations, error) {
 	if owned == nil ||
 		termination == nil ||
 		!termination.valid() ||
 		termination.interruptAttempted ||
 		termination.cleanupStarted ||
 		input == nil ||
-		output == nil {
+		output == nil ||
+		verify == nil {
 		return hostShutdownOperations{},
 			errHostShutdownCoordinationUnavailable
 	}
@@ -84,7 +105,7 @@ func bindOwnedHostShutdownOperations(
 		verifyFinal: func(
 			expected hostevidence.ShutdownExpectation,
 		) (hostShutdownVerified, error) {
-			verified, err := hostevidence.VerifyHostShutdownEvidence(
+			verified, err := verify(
 				destinations.consolePath,
 				destinations.filePath,
 				expected,
@@ -130,12 +151,46 @@ func coordinateOwnedHostShutdown(
 		return hostevidence.VerifiedHostShutdownEvidence{}, err
 	}
 
-	operations, err := bindOwnedHostShutdownOperations(
+	return coordinateOwnedHostShutdownWithTermination(
+		ctx,
+		runID,
 		owned,
 		destinations,
 		termination,
 		input,
 		output,
+		hostevidence.VerifyHostShutdownEvidence,
+	)
+}
+
+// coordinateOwnedHostShutdownWithTermination accepts ownership of
+// the termination coordinator established at process acquisition.
+//
+// Unrelated or previously consumed termination coordinators are
+// rejected without performing operations on their processes.
+// For a valid transfer, all subsequent failures own cleanup.
+func coordinateOwnedHostShutdownWithTermination(
+	ctx context.Context,
+	runID string,
+	owned *hostProcess,
+	destinations evidenceDestinations,
+	termination *hostTermination,
+	input operator.ByteInput,
+	output operator.LineOutput,
+	verify hostShutdownFinalVerifier,
+) (hostevidence.VerifiedHostShutdownEvidence, error) {
+	if !ownsHostTermination(owned, termination) {
+		return hostevidence.VerifiedHostShutdownEvidence{},
+			errHostShutdownCoordinationUnavailable
+	}
+
+	operations, err := bindOwnedHostShutdownOperationsWithVerifier(
+		owned,
+		destinations,
+		termination,
+		input,
+		output,
+		verify,
 	)
 	if err != nil {
 		return hostevidence.VerifiedHostShutdownEvidence{},

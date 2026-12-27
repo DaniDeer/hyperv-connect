@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/DaniDeer/hyperv-connect/internal/acceptance/process"
+	"github.com/DaniDeer/hyperv-connect/internal/acceptance/reportfile"
 )
 
 const (
@@ -95,75 +96,35 @@ func Publish(
 	return publishReportWith(path, value, os.Link)
 }
 
-// publishReportWith writes a complete report to a temporary file
-// before publishing its final name without replacement.
-//
-// The temporary file is acquired in the destination directory.
-// Linking the closed file establishes the final name atomically
-// on filesystems supporting hardlinks.
+// publishReportWith preserves the exit evidence encoding and error
+// contract while delegating filesystem publication to reportfile.
 func publishReportWith(
 	path string,
 	value report,
 	link func(string, string) error,
-) (result error) {
-	if link == nil {
-		return ErrReportPublicationFailed
-	}
-
-	_, err := os.Lstat(path)
-
-	switch {
-	case err == nil:
-		return ErrReportExists
-
-	case !errors.Is(err, os.ErrNotExist):
-		return ErrReportPublicationFailed
-	}
-
-	// #nosec G304 G703 -- Creates a uniquely named temporary file in the validated evidence destination directory.
-	temporary, err := os.CreateTemp(
-		filepath.Dir(path),
-		".hvc-exit-report-*",
-	)
+) error {
+	contents, err := json.Marshal(value)
 	if err != nil {
 		return ErrReportPublicationFailed
 	}
 
-	temporaryPath := temporary.Name()
+	contents = append(contents, '\n')
 
-	defer func() {
-		// #nosec G703 -- Removes only the temporary filename returned by CreateTemp.
-		if err := os.Remove(temporaryPath); err != nil &&
-			!errors.Is(err, os.ErrNotExist) {
-			result = errors.Join(result, ErrReportPublicationFailed)
-		}
-	}()
-
-	writeErr := json.NewEncoder(temporary).Encode(value)
-
-	if writeErr == nil {
-		writeErr = temporary.Sync()
+	err = reportfile.PublishWithLink(path, contents, link)
+	if err == nil {
+		return nil
 	}
 
-	closeErr := temporary.Close()
-
-	if writeErr != nil || closeErr != nil {
-		return ErrReportPublicationFailed
-	}
-
-	if err := link(temporaryPath, path); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return ErrReportExists
+	if errors.Is(err, reportfile.ErrExists) {
+		if errors.Is(err, reportfile.ErrPublicationFailed) {
+			return errors.Join(
+				ErrReportExists,
+				ErrReportPublicationFailed,
+			)
 		}
 
-		// Some operating systems report a different error when
-		// the competing destination is a directory or link.
-		if _, statErr := os.Lstat(path); statErr == nil {
-			return ErrReportExists
-		}
-
-		return ErrReportPublicationFailed
+		return ErrReportExists
 	}
 
-	return nil
+	return ErrReportPublicationFailed
 }

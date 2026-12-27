@@ -192,6 +192,16 @@ func TestNativeAcceptanceExecutable(t *testing.T) {
 	for _, role := range roles {
 		help := nativeAcceptanceHelp(t, cli.Command(role))
 
+		executionName := role + " unavailable execution"
+		executionDiagnostic := "acceptance execution unavailable\n"
+
+		// The native host handler is bound and rejects this isolated
+		// execution environment. Guest and verify remain unbound.
+		if role == "host" {
+			executionName = role + " rejected execution"
+			executionDiagnostic = "acceptance execution failed\n"
+		}
+
 		tests = append(tests,
 			testCase{
 				name:   role + " short help",
@@ -204,14 +214,14 @@ func TestNativeAcceptanceExecutable(t *testing.T) {
 				stdout: help,
 			},
 			testCase{
-				name: role + " unavailable execution",
+				name: executionName,
 				args: []string{
 					role,
 					"--profile",
 					profiles[role],
 				},
 				exitCode: 1,
-				stderr:   "acceptance execution unavailable\n",
+				stderr:   executionDiagnostic,
 			},
 			testCase{
 				name: role + " profile equals form",
@@ -220,7 +230,7 @@ func TestNativeAcceptanceExecutable(t *testing.T) {
 					"--profile=" + profiles[role],
 				},
 				exitCode: 1,
-				stderr:   "acceptance execution unavailable\n",
+				stderr:   executionDiagnostic,
 			},
 		)
 

@@ -47,12 +47,29 @@ func NewNativeOutput(file *os.File) (LineOutput, error) {
 // newNativeLineOutput publishes one bounded canonical receipt line,
 // checking context and process termination around each write attempt.
 func newNativeLineOutput(attempt nativeLineAttempt) LineOutput {
+	return newNativeBoundedLineOutput(
+		attempt,
+		validNativeOutputLine,
+		ErrInvalidReceiptLine,
+	)
+}
+
+// newNativeBoundedLineOutput shares native publication mechanics
+// while preserving the validation contract of each output channel.
+func newNativeBoundedLineOutput(
+	attempt nativeLineAttempt,
+	validate func(string) bool,
+	invalidLine error,
+) LineOutput {
 	return func(
 		ctx context.Context,
 		processDone <-chan struct{},
 		line string,
 	) error {
-		if !boundedOperatorContext(ctx) || attempt == nil {
+		if !boundedOperatorContext(ctx) ||
+			attempt == nil ||
+			validate == nil ||
+			invalidLine == nil {
 			return ErrInvalidOperation
 		}
 
@@ -60,8 +77,8 @@ func newNativeLineOutput(attempt nativeLineAttempt) LineOutput {
 			return err
 		}
 
-		if !validNativeOutputLine(line) {
-			return ErrInvalidReceiptLine
+		if !validate(line) {
+			return invalidLine
 		}
 
 		remaining := []byte(line)

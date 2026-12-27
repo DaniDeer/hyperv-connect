@@ -3195,6 +3195,42 @@ They do not establish end-to-end lifecycle integration,
 authenticated evidence exchange, or native Hyper-V
 acceptance.
 
+### Native Host Acceptance Handler Qualification
+
+The native host acceptance handler was implemented through
+incremental RED/GREEN regression development.
+
+| Focused development qualification | Result |
+| --- | --- |
+| Native host handler and CLI binding | Passed |
+| Repeated race-enabled native binding regressions | Passed |
+| Combined acceptance package statement coverage | 93.4% |
+| Native CLI dependency binding statement coverage | 100% |
+| Native static analysis | Passed |
+| Built Linux executable static help | Passed |
+| Built Linux executable unsuccessful host dispatch | Passed |
+| Windows AMD64 cross-compilation | Passed |
+| Windows static analysis | Passed |
+| Native and Windows extended linting | Zero issues |
+
+The qualification covers native regression execution, mode-specific
+runtime evidence, exclusive report publication, process ownership,
+shutdown coordination, and bounded operator communication.
+
+The Linux executable dispatch observation establishes that the
+native host handler is connected to the command entry point.
+It does not establish native Windows execution.
+
+Statement coverage represents the observed development regression
+suite and does not constitute exhaustive correctness verification.
+
+Complete canonical repository qualification is required for
+milestone integration.
+
+Native guest execution, offline verification, acceptance package
+integration, and actual Windows and Hyper-V acceptance remain
+outstanding.
+
 ## Decision
 
 Pending evaluation.

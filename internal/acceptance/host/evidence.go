@@ -88,5 +88,9 @@ func prepareEvidenceDestinations(
 		return evidenceDestinations{}, err
 	}
 
+	if err := validateHostReportDestinations(destinations, true); err != nil {
+		return evidenceDestinations{}, err
+	}
+
 	return destinations, nil
 }
