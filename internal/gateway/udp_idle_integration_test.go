@@ -241,8 +241,11 @@ func TestUDPForwarderIdleExpiration(t *testing.T) {
 			t.Fatal("active UDP flow was recreated")
 		}
 
-		if r.lifecycle.Active() != 1 {
-			t.Fatal("active UDP flow terminated prematurely")
+		// The initial synchronous dispatch may still own its handler
+		// while the asynchronous UDP flow is already exchanging data.
+		// Both handlers belong to the same admitted flow.
+		if active := r.lifecycle.Active(); active < 1 || active > 2 {
+			t.Fatalf("unexpected active UDP handler count: %d", active)
 		}
 
 		if metric("active", "", "") != 1 {
