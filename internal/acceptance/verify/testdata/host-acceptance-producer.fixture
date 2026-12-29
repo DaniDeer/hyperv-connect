@@ -1,0 +1,18 @@
+TAP version 13
+ok 1 - Hypervisor present
+ok 2 - Hyper-V Virtual Machine Management running
+ok 3 - Host binary integrity
+ok 4 - Test binary integrity
+ok 5 - Gateway test binary integrity
+ok 6 - Dependency diagnostic test binary integrity
+ok 7 - Windows regression explicitly skipped # SKIP
+ok 8 - Windows gateway regression explicitly skipped # SKIP
+ok 9 - Windows dependency regression explicitly skipped # SKIP
+ok 10 - Console and file structured JSON evidence
+ok 11 - Console runtime lifecycle and recovery
+ok 12 - File runtime lifecycle and recovery
+ok 13 - Console TCP UDP policy and metric evidence
+ok 14 - File TCP UDP policy and metric evidence
+ok 15 - Matching critical logging sink evidence
+ok 16 - Successful host process exit
+1..16

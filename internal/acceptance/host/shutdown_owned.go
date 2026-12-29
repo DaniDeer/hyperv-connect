@@ -179,8 +179,32 @@ func coordinateOwnedHostShutdownWithTermination(
 	output operator.LineOutput,
 	verify hostShutdownFinalVerifier,
 ) (hostevidence.VerifiedHostShutdownEvidence, error) {
+	verified, _, err := coordinateOwnedHostShutdownWithObservation(
+		ctx, runID, owned, destinations, termination, input, output, verify,
+	)
+
+	return verified, err
+}
+
+// coordinateOwnedHostShutdownWithObservation preserves the same
+// shutdown ownership contract and additionally returns the retained
+// observations from a successfully completed coordinator.
+func coordinateOwnedHostShutdownWithObservation(
+	ctx context.Context,
+	runID string,
+	owned *hostProcess,
+	destinations evidenceDestinations,
+	termination *hostTermination,
+	input operator.ByteInput,
+	output operator.LineOutput,
+	verify hostShutdownFinalVerifier,
+) (
+	hostevidence.VerifiedHostShutdownEvidence,
+	hostOfflineShutdownObservation,
+	error,
+) {
 	if !ownsHostTermination(owned, termination) {
-		return hostevidence.VerifiedHostShutdownEvidence{},
+		return hostevidence.VerifiedHostShutdownEvidence{}, hostOfflineShutdownObservation{},
 			errHostShutdownCoordinationUnavailable
 	}
 
@@ -193,7 +217,7 @@ func coordinateOwnedHostShutdownWithTermination(
 		verify,
 	)
 	if err != nil {
-		return hostevidence.VerifiedHostShutdownEvidence{},
+		return hostevidence.VerifiedHostShutdownEvidence{}, hostOfflineShutdownObservation{},
 			errors.Join(err, termination.cleanup()) //nolint:contextcheck // Cleanup must survive acceptance cancellation.
 	}
 
@@ -202,21 +226,27 @@ func coordinateOwnedHostShutdownWithTermination(
 		operations,
 	)
 	if err != nil {
-		return hostevidence.VerifiedHostShutdownEvidence{},
+		return hostevidence.VerifiedHostShutdownEvidence{}, hostOfflineShutdownObservation{},
 			errors.Join(err, termination.cleanup()) //nolint:contextcheck // Cleanup must survive acceptance cancellation.
 	}
 
 	// The coordinator owns all subsequent failure cleanup.
 	verified, err := coordinator.run(ctx)
 	if err != nil {
-		return hostevidence.VerifiedHostShutdownEvidence{}, err
+		return hostevidence.VerifiedHostShutdownEvidence{}, hostOfflineShutdownObservation{}, err
 	}
 
 	result, ok := verified.(ownedHostShutdownEvidence)
 	if !ok {
-		return hostevidence.VerifiedHostShutdownEvidence{},
+		return hostevidence.VerifiedHostShutdownEvidence{}, hostOfflineShutdownObservation{},
 			errHostShutdownCoordinationUnavailable
 	}
 
-	return result.VerifiedHostShutdownEvidence, nil
+	observation, err := coordinator.qualifiedOfflineShutdown()
+	if err != nil {
+		return hostevidence.VerifiedHostShutdownEvidence{},
+			hostOfflineShutdownObservation{}, err
+	}
+
+	return result.VerifiedHostShutdownEvidence, observation, nil
 }

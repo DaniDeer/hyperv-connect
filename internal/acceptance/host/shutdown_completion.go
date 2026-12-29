@@ -70,9 +70,9 @@ func (c *hostShutdownCoordinator) verifyAndPublish(
 		return nil, err
 	}
 
-	verified, err := c.operations.verifyFinal(
-		shutdownExpectation(active),
-	)
+	expected := shutdownExpectation(active)
+
+	verified, err := c.operations.verifyFinal(expected)
 	if err != nil {
 		return nil, err
 	}
@@ -125,6 +125,9 @@ func (c *hostShutdownCoordinator) verifyAndPublish(
 		return nil, err
 	}
 
+	c.offline.expected = expected
+	c.offline.stopped = stopped
+
 	return verified, nil
 }
 
@@ -155,5 +158,11 @@ func (c *hostShutdownCoordinator) completeShutdown(
 		return err
 	}
 
-	return c.state.Complete()
+	if err := c.state.Complete(); err != nil {
+		return err
+	}
+
+	c.offline.accepted = guest
+
+	return nil
 }

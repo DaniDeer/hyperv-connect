@@ -107,5 +107,7 @@ func (c *hostShutdownCoordinator) authorizeAndObserveActive(
 		return hostShutdownActive{}, err
 	}
 
+	c.offline.ready = ready
+
 	return active, nil
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/DaniDeer/hyperv-connect/internal/acceptance/guest"
 	"github.com/DaniDeer/hyperv-connect/internal/acceptance/host"
+	"github.com/DaniDeer/hyperv-connect/internal/acceptance/verify"
 )
 
 func main() {
@@ -22,12 +23,15 @@ func main() {
 		os.Args[1:],
 		os.Stdout,
 		os.Stderr,
-		nativeCommandDependencies(
-			os.Stdin,
-			os.Stdout,
-			os.Stderr,
-			host.Run,
-			guest.Run,
+		bindNativeVerify(
+			nativeCommandDependencies(
+				os.Stdin,
+				os.Stdout,
+				os.Stderr,
+				host.Run,
+				guest.Run,
+			),
+			verify.Run,
 		),
 	)
 

@@ -241,13 +241,13 @@ networking behavior or weakening qualification requirements.
 | --- | --- | --- |
 | HVC-AT02.1 | Architecture and acceptance contracts | Architecture accepted |
 | HVC-AT02.2 | CLI and configuration foundation | Implemented |
-| HVC-AT02.3 | Typed evidence validation | Host verification implemented; offline verification pending |
+| HVC-AT02.3 | Typed evidence validation | Implemented and development-qualified |
 | HVC-AT02.4 | Native network probes | Implemented and guest-integrated; actual runtime qualification pending |
 | HVC-AT02.5 | Platform lifecycle management | Host and guest lifecycle implemented; actual runtime qualification pending |
-| HVC-AT02.6 | Acceptance orchestration | Native host and guest handlers development-qualified; offline handler pending |
-| HVC-AT02.7 | Build and acceptance packaging | Artifact verification implemented; packaging integration pending |
-| HVC-AT02.8 | Behavioral equivalence qualification | Planned |
-| HVC-AT02.9 | Native standard and capacity acceptance | Planned |
+| HVC-AT02.6 | Acceptance orchestration | Native host, guest, and verify handlers development-qualified |
+| HVC-AT02.7 | Build and acceptance packaging | Native Windows and Linux packaging development-qualified |
+| HVC-AT02.8 | Behavioral equivalence qualification | Standard offline integration passed; complete equivalence pending |
+| HVC-AT02.9 | Native standard and capacity acceptance | Actual Windows and Hyper-V qualification pending |
 | HVC-AT02.10 | Legacy tooling retirement and integration | Planned |
 
 The existing acceptance implementation remains available

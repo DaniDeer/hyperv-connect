@@ -10,9 +10,9 @@ import (
 // validateHostReportDestinations validates the canonical TAP report
 // destinations without acquiring or modifying filesystem resources.
 //
-// Both report destinations must be fresh before native regression
-// execution. After successful regression publication, only the final
-// acceptance report must remain fresh.
+// All report destinations must be fresh before native regression
+// execution. After successful regression publication, the offline
+// context and final acceptance report must remain fresh.
 //
 // Path collision checks remain mandatory in both phases.
 //
@@ -61,9 +61,12 @@ func validateHostReportDestinations(
 		hostAcceptanceReportFilename,
 	)
 
+	contextPath := filepath.Join(directory, hostOfflineContextFilename)
+
 	for _, reportPath := range [...]string{
 		regressionPath,
 		acceptancePath,
+		contextPath,
 	} {
 		for _, evidencePath := range evidencePaths {
 			if err := validateDistinctEvidenceDestinations(
@@ -79,6 +82,10 @@ func validateHostReportDestinations(
 		if err := validateEvidenceDestination(regressionPath); err != nil {
 			return err
 		}
+	}
+
+	if err := validateEvidenceDestination(contextPath); err != nil {
+		return err
 	}
 
 	return validateEvidenceDestination(acceptancePath)

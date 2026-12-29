@@ -3270,9 +3270,65 @@ The qualification establishes development readiness of the
 integrated native host and guest handlers. Windows compilation
 does not establish native Windows runtime behavior.
 
-Independent offline verification, acceptance packaging,
-complete behavioral equivalence, and actual Windows and
-Hyper-V acceptance remain outstanding.
+At that milestone, independent offline verification,
+acceptance packaging, complete behavioral equivalence, and
+actual Windows and Hyper-V acceptance remained outstanding.
+
+### December 29, 2026 Native Offline Integration Qualification
+
+The native offline verification handler, all three CLI
+bindings, and native acceptance packaging were subsequently
+development-qualified.
+
+Independent behavioral RED regressions were preserved
+through implementation and supplementary boundary
+qualification. A producer and consumer TAP description
+mismatch identified during integration was corrected without
+weakening the exact TAP contract.
+
+| Development qualification | Result |
+| --- | --- |
+| Host and guest offline evidence verification | Passed |
+| Native offline orchestration and CLI binding | Passed |
+| Real Windows artifact checksum and build identity verification | Passed |
+| Native Windows and Linux package contents | Passed |
+| Packaged Linux CLI static help and profile validation | Passed |
+| Positive standard offline verification through packaged CLI | Passed |
+| Repeated positive standard offline verification | Passed |
+| Seven integrated evidence rejection boundaries | Passed |
+| Read-only evidence acquisition | Passed |
+| Complete race-enabled acceptance component suite | Passed |
+| Combined acceptance statement coverage | 95.0% |
+| Windows build compatibility | Passed |
+| Canonical code, infrastructure, and formatting checks | Passed |
+| Protected identities and exact change scope | Passed |
+
+The positive integration used actual Windows build artifacts
+and the native Linux acceptance executable built from a
+clean, isolated qualification source snapshot.
+
+Host and guest runtime evidence came from independently
+qualified synthetic test fixtures. No actual Windows or
+Hyper-V acceptance run was performed by this integration.
+
+The negative integration cases rejected:
+
+- Incorrect expected source revision.
+- Foreign guest run identity.
+- Inconsistent guest completion counter.
+- Missing host regression TAP report.
+- Changed final host logging evidence.
+- Noncanonical host acceptance TAP description.
+- Mismatched acceptance mode.
+
+Artifact and original evidence digests remained unchanged
+before and after verification.
+
+The qualification establishes the complete standard offline
+implementation path. It does not establish a successful
+actual standard or capacity acceptance run, a complete
+positive capacity replay, or behavioral equivalence with
+the legacy acceptance implementation.
 
 ## Decision
 

@@ -73,6 +73,7 @@ type hostShutdownCoordinator struct {
 	runID      string
 	state      *shutdown.Host
 	operations hostShutdownOperations
+	offline    hostOfflineShutdownObservation
 }
 
 // newHostShutdownCoordinator creates a shutdown coordinator for one

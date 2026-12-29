@@ -76,7 +76,12 @@ See the [Project README](../../README.md).
 | `network-probes.py` | Native TCP and UDP acceptance probes |
 | `network-probes-test.py` | Network probe regression tests |
 | `recovery-test.py` | Managed recovery regression tests |
-| `guest-profile.example.env` | Guest acceptance profile template |
+| `hyperv-connect-acceptance.exe` | Native Windows/amd64 acceptance CLI |
+| `hyperv-connect-acceptance` | Native Linux/amd64 acceptance CLI |
+| `host-profile.example.yaml` | Native host acceptance profile |
+| `guest-profile.example.yaml` | Native guest acceptance profile |
+| `verify-profile.example.yaml` | Native offline verification profile |
+| `guest-profile.example.env` | Legacy guest acceptance profile template |
 | `host-telemetry.example.yaml` | Host telemetry configuration fragment |
 | `capacity-resources.example.yaml` | Deliberately low resource-limit fragment for isolated capacity tests |
 | `README.md` | Acceptance runbook |
@@ -114,19 +119,97 @@ preflight, managed service lifecycle, initial and recovered
 connectivity, capacity qualification, transport recovery,
 correlated shutdown, and TAP report publication.
 
-Both native handlers and their CLI bindings have passed
+All three native handlers and their CLI bindings have passed
 development qualification, including race-enabled component
 tests and supplementary boundary regressions.
 
-Independent offline verification and acceptance package
-integration remain under development.
+The canonical package includes both native acceptance
+executables and all three public YAML profile examples.
 
-Actual Windows and Hyper-V qualification is still required.
+### Native CLI Invocation
+
+Build the acceptance package from a clean committed source
+state using `scripts/build-acceptance.sh`.
+
+Verify the supplied checksum manifest after extracting the
+package. Prepare operator-controlled copies of the example
+profiles before starting acceptance.
+
+The native Windows host entry point is:
+
+```powershell
+.\hyperv-connect-acceptance.exe host --profile host-profile.local.yaml
+```
+
+The native Linux guest entry point is:
+
+```bash
+./hyperv-connect-acceptance guest --profile guest-profile.local.yaml
+```
+
+The offline verification entry point on Linux is:
+
+```bash
+./hyperv-connect-acceptance verify --profile verify-profile.local.yaml
+```
+
+These are invocation contracts, not a replacement for the
+actual system qualification procedure.
+
+### Offline Verification Evidence
+
+The verification profile identifies the artifact directory,
+host evidence directory, guest evidence directory, and
+expected complete source revision.
+
+The artifact directory contains the complete checksum-verified
+acceptance package, including `SHA256SUMS` and `build-info.txt`.
+
+The host evidence directory contains:
+
+- `host-qualification.json`.
+- The configured final console and managed logging files.
+- The corresponding console exit report ending in `.exit.json`.
+- `host-regression.tap` and `host-acceptance.tap`.
+
+Standard guest evidence contains:
+
+- `network-initial.log` and `guest.tap`.
+- `recovery.tap`.
+- `network-recovered.log` and `guest-recovered.tap`.
+- `network-shutdown.log`.
+
+Capacity mode additionally requires `network-capacity.log`
+and `network-hold.log`, together with the retained and
+independently verified host capacity baseline.
+
+The verifier checks both structured host logging sinks,
+process exit, exact TAP contracts, guest network evidence,
+run identity, console digest, and exact completion receipt
+correlation.
+
+Successful verification returns exit code 0. Evidence or
+execution failures return exit code 1. Invalid invocations
+or profiles return exit code 2.
+
+Offline verification does not modify the supplied files,
+start processes, manage services, or perform live probes.
+
+### Development Qualification Status
+
+Standard offline verification passed end-to-end through
+the actual packaged Linux executable with real Windows
+artifacts and independently qualified synthetic runtime
+evidence. Seven negative integration cases also passed.
+
+Actual standard and capacity acceptance on Windows and
+Hyper-V, complete positive capacity replay, and behavioral
+equivalence are still required.
+
 The native Go handlers do not yet replace the complete
-legacy acceptance procedure.
-
-The existing reference scripts and the following
-acceptance procedures remain applicable during migration.
+legacy acceptance procedure. The existing reference scripts
+and the following acceptance procedures remain applicable
+during migration.
 
 ## Automated Native Acceptance
 

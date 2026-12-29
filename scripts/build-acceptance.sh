@@ -39,28 +39,40 @@ mkdir "$package"
 echo "=== Build Windows host ==="
 
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
-    go build -mod=readonly -trimpath \
+    go build -mod=readonly -trimpath -buildvcs=true \
     -o "$package/hyperv-connect-host.exe" \
     ./cmd/host
+
+echo "=== Build native acceptance executables ==="
+
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+    go build -mod=readonly -trimpath -buildvcs=true -buildmode=exe \
+    -o "$package/hyperv-connect-acceptance.exe" \
+    ./cmd/acceptance
+
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -mod=readonly -trimpath -buildvcs=true -buildmode=exe \
+    -o "$package/hyperv-connect-acceptance" \
+    ./cmd/acceptance
 
 echo "=== Build Windows host tests ==="
 
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
-    go test -mod=readonly -trimpath -c \
+    go test -mod=readonly -trimpath -buildvcs=true -c \
     -o "$package/hyperv-connect-host.test.exe" \
     ./cmd/host
 
 echo "=== Build Windows gateway tests ==="
 
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
-    go test -mod=readonly -trimpath -c \
+    go test -mod=readonly -trimpath -buildvcs=true -c \
     -o "$package/hyperv-connect-gateway.test.exe" \
     ./internal/gateway
 
 echo "=== Build Windows dependency diagnostic tests ==="
 
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
-    go test -mod=readonly -trimpath -c \
+    go test -mod=readonly -trimpath -buildvcs=true -c \
     -o "$package/hyperv-connect-dependencylog.test.exe" \
     ./internal/dependencylog
 
@@ -87,6 +99,9 @@ cp tests/acceptance/host.ps1 \
     tests/acceptance/run-guest-test.py \
     tests/acceptance/run-host.ps1 \
     tests/acceptance/run-host-test.ps1 \
+    tests/acceptance/host-profile.example.yaml \
+    tests/acceptance/guest-profile.example.yaml \
+    tests/acceptance/verify-profile.example.yaml \
     tests/acceptance/guest-profile.example.env \
     tests/acceptance/host-telemetry.example.yaml \
     tests/acceptance/capacity-resources.example.yaml \
@@ -125,6 +140,8 @@ echo "=== Generate and verify checksums ==="
 
     sha256sum \
         hyperv-connect-host.exe \
+        hyperv-connect-acceptance.exe \
+        hyperv-connect-acceptance \
         hyperv-connect-host.test.exe \
         hyperv-connect-gateway.test.exe \
         hyperv-connect-dependencylog.test.exe \
@@ -149,6 +166,9 @@ echo "=== Generate and verify checksums ==="
         run-guest-test.py \
         run-host.ps1 \
         run-host-test.ps1 \
+        host-profile.example.yaml \
+        guest-profile.example.yaml \
+        verify-profile.example.yaml \
         guest-profile.example.env \
         host-telemetry.example.yaml \
         capacity-resources.example.yaml \

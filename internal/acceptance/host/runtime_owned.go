@@ -58,6 +58,9 @@ func bindOwnedHostRuntimeOperations(
 		return hostRuntimeOperations{}, err
 	}
 
+	var completed hostOfflineShutdownObservation
+	var verifiedIdentity hostOfflineEvidenceIdentity
+
 	return hostRuntimeOperations{
 		done:            observer.done,
 		waitForListener: observer.waitForListener,
@@ -73,7 +76,7 @@ func bindOwnedHostRuntimeOperations(
 			runID string,
 			verify hostShutdownFinalVerifier,
 		) error {
-			_, err := coordinateOwnedHostShutdownWithTermination(
+			verified, observation, err := coordinateOwnedHostShutdownWithObservation(
 				ctx,
 				runID,
 				owned,
@@ -83,8 +86,36 @@ func bindOwnedHostRuntimeOperations(
 				output,
 				verify,
 			)
+			if err != nil {
+				return err
+			}
 
-			return err
+			host := verified.HostEvidence()
+
+			completed = observation
+			verifiedIdentity = hostOfflineEvidenceIdentity{
+				instanceID:    host.InstanceID(),
+				vmID:          host.VMID(),
+				runtimeCount:  host.RuntimeCount(),
+				consoleDigest: host.ConsoleDigest(),
+				fileDigest:    host.FileDigest(),
+			}
+
+			return nil
+		},
+		publishOfflineContext: func(
+			ctx context.Context,
+			mode profile.Mode,
+			baseline hostCapacityBaseline,
+		) error {
+			return publishBoundHostOfflineContext(
+				ctx,
+				mode,
+				baseline,
+				destinations,
+				completed,
+				verifiedIdentity,
+			)
 		},
 		cleanup: termination.cleanup,
 	}, nil

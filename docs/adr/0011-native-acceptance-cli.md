@@ -4420,9 +4420,79 @@ This development milestone does not establish complete
 behavioral equivalence or successful execution on actual
 Windows and Hyper-V environments.
 
-Independent offline verification, acceptance package
-integration, and actual standard and capacity acceptance
-remain outstanding.
+At that development milestone, independent offline
+verification, acceptance package integration, and actual
+standard and capacity acceptance remained outstanding.
 
 The existing shell and Python acceptance tools remain
 available as qualification references.
+
+### Offline verification and native packaging
+
+All three native CLI roles are implemented and
+development-qualified.
+
+The host retains a versioned qualification context in
+`host-qualification.json` after successful shutdown
+coordination. The context records the actual shutdown
+expectation, correlated receipts, logging sink identities
+and digest, and the capacity baseline when required.
+
+Offline verification independently acquires and validates:
+
+- The complete artifact checksum manifest, declared source
+  revision, and required host executable build identities.
+- The retained host qualification context and both final
+  structured logging sinks.
+- Host process exit evidence and shutdown counter correlation.
+- The exact host regression and acceptance TAP contracts.
+- Guest connectivity, transport recovery, shutdown evidence,
+  and the additional capacity evidence when required.
+
+The verifier correlates the guest completion with the
+independently observed console digest and requires exact
+equality with the completion receipt accepted by the host.
+
+Verification is fail-closed and read-only. It does not launch
+the connector, manage guest services, perform network probes,
+publish evidence, or return successful partial qualification.
+
+The canonical acceptance package includes the native
+Windows/amd64 and Linux/amd64 acceptance executables,
+all three public YAML profile examples, existing host
+executables and regression binaries, and the retained
+reference tooling. All packaged files, except the checksum
+manifest itself, are covered by the checksum manifest.
+
+The package is built from a clean committed source state.
+Embedded executable metadata and source revision are checked
+independently of the declared build metadata.
+
+### Final development integration qualification
+
+The complete standard offline verification path passed
+through the actual packaged Linux acceptance executable,
+using real Windows build artifacts and synthetic, independently
+qualified host and guest evidence.
+
+The integration also rejected an incorrect source revision,
+a foreign run identifier, inconsistent completion counters,
+missing TAP evidence, changed structured logging evidence,
+a noncanonical host TAP description, and a mismatched mode.
+
+Original evidence and artifact contents remained unchanged
+during verification.
+
+Combined acceptance statement coverage reached 95.0%.
+Race-enabled regressions, Windows build compatibility,
+canonical code checks, infrastructure checks, and formatting
+checks passed.
+
+This establishes implementation and development integration
+readiness, not actual Windows or Hyper-V acceptance.
+A complete positive capacity replay, actual standard and
+capacity acceptance, and behavioral equivalence remain
+outstanding.
+
+Legacy tooling retirement remains conditional on successful
+native system qualification.

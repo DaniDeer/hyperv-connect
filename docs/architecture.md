@@ -1265,8 +1265,9 @@ for the package architecture decision.
 The native acceptance CLI architecture is defined in
 [ADR-0011](adr/0011-native-acceptance-cli.md).
 
-The first implemented component is the local shutdown
-state machine in `internal/acceptance/orchestrator`.
+The local shutdown state machine in
+`internal/acceptance/orchestrator` is an independently
+qualified foundation of the native acceptance implementation.
 
 ```mermaid
 flowchart TD
@@ -1294,8 +1295,8 @@ Deterministic regressions cover successful sequences,
 invalid transitions, failure events, terminal state
 immutability, and uninitialized state rejection.
 
-The implemented state machine is currently a qualified
-component, not a complete native acceptance application.
+The state machine remains an independent component.
+It does not itself establish successful acceptance execution.
 
 #### Synchronization Receipts
 
@@ -1384,25 +1385,59 @@ and exclusive evidence publication.
 flowchart TD
     CLI["Native acceptance CLI"] --> HOST["Host handler"]
     CLI --> GUEST["Guest handler"]
+    CLI --> VERIFY["Offline verify handler"]
     HOST --> ARTIFACT["Artifact and regression qualification"]
     HOST --> OBSERVE["Runtime and evidence observation"]
     GUEST --> SERVICE["Managed guest service"]
     GUEST --> PROBES["Network and capacity probes"]
     HOST --> SHUTDOWN["Correlated shutdown protocol"]
     GUEST --> SHUTDOWN
-    SHUTDOWN --> EVIDENCE["Independent TAP and receipt evidence"]
+    SHUTDOWN --> HOSTREPORT["Host context, logs, exit and TAP"]
+    SHUTDOWN --> GUESTREPORT["Guest network and TAP evidence"]
+    PACKAGE["Qualified artifact package"] --> VERIFY
+    HOSTREPORT --> VERIFY
+    GUESTREPORT --> VERIFY
+    VERIFY --> RESULT["Correlated offline result"]
 ```
 
 Capacity recovery and shutdown explicitly coordinate held-flow
 ownership with transport observations and resource release.
 Operational failures remain distinct from observed transport loss.
 
-Both native handlers and their CLI bindings are implemented
-and development-qualified.
+All three native handlers and their CLI bindings are
+implemented and development-qualified.
 
-Independent offline verification, acceptance package integration,
-complete behavioral equivalence, and actual Windows and Hyper-V
-acceptance remain outstanding.
+#### Offline Verification and Package Integration
+
+The host publishes a versioned qualification context containing
+the actual shutdown baseline, accepted receipts, logging
+sink identity and digest information, and the retained
+capacity baseline where applicable.
+
+The offline verify handler independently checks the artifact
+package, final structured host evidence, successful process
+exit, exact TAP contracts, and guest network and shutdown
+evidence. The accepted host and guest completion receipts
+must match exactly.
+
+Capacity mode additionally replays the capacity evidence
+contract against the same independently acquired host
+logging snapshots.
+
+Offline verification does not perform live acceptance
+operations and does not modify supplied evidence.
+
+The native acceptance archive includes Windows/amd64 and
+Linux/amd64 CLI executables and public YAML profiles.
+The existing reference tooling remains available.
+
+The standard offline integration path has passed through
+the actual packaged executable with real Windows artifacts
+and synthetic qualified runtime evidence.
+
+A complete positive capacity replay, complete behavioral
+equivalence, and actual Windows and Hyper-V acceptance
+remain outstanding.
 
 See [ADR-0011](adr/0011-native-acceptance-cli.md) for the complete
 implementation and qualification boundaries.

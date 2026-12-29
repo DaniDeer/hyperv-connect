@@ -26,6 +26,7 @@ type hostRuntimeOperations struct {
 	waitForCapacitySaturation  func(context.Context, hostCapacityBaseline) error
 	waitForRecovery            func(context.Context, bool, hostCapacityBaseline) error
 	shutdown                   func(context.Context, string, hostShutdownFinalVerifier) error
+	publishOfflineContext      func(context.Context, profile.Mode, hostCapacityBaseline) error
 	cleanup                    func() error
 }
 
@@ -212,5 +213,19 @@ func runHostRuntime(
 
 	transferred = true
 
-	return operations.shutdown(ctx, runID, verify)
+	if err := operations.shutdown(ctx, runID, verify); err != nil {
+		return err
+	}
+
+	if operations.publishOfflineContext == nil {
+		return nil
+	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	err = operations.publishOfflineContext(ctx, mode, baseline)
+
+	return errors.Join(err, ctx.Err())
 }
