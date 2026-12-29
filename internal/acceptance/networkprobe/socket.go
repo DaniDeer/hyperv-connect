@@ -44,6 +44,33 @@ func probeContextStatus(
 	return nil
 }
 
+// dialProbeNative performs a source-bound acquisition using the
+// validated endpoint and bounded context supplied by the coordinator.
+func dialProbeNative(
+	ctx context.Context,
+	network string,
+	source netip.Addr,
+	target netip.AddrPort,
+) (net.Conn, error) {
+	local := netip.AddrPortFrom(source, 0)
+	dialer := net.Dialer{}
+
+	switch network {
+	case "tcp4":
+		dialer.LocalAddr = net.TCPAddrFromAddrPort(local)
+	case "udp4":
+		dialer.LocalAddr = net.UDPAddrFromAddrPort(local)
+	default:
+		return nil, errInvalidProbeSocket
+	}
+
+	return dialer.DialContext(
+		ctx,
+		network,
+		target.String(),
+	)
+}
+
 // dialProbe acquires a source-bound TCP or UDP connection.
 // Ownership transfers to the caller only after successful
 // acquisition within the effective context deadline.
@@ -53,48 +80,15 @@ func dialProbe(
 	source netip.Addr,
 	target netip.AddrPort,
 ) (net.Conn, error) {
-	if ctx == nil || !validProbeEndpoint(network, source, target) {
-		return nil, errInvalidProbeSocket
-	}
-
-	bounded, cancel := context.WithTimeout(ctx, probeSocketTimeout)
-	defer cancel()
-
-	if err := bounded.Err(); err != nil {
-		return nil, err
-	}
-
-	local := netip.AddrPortFrom(source, 0)
-	dialer := net.Dialer{}
-
-	switch network {
-	case "tcp4":
-		dialer.LocalAddr = net.TCPAddrFromAddrPort(local)
-	case "udp4":
-		dialer.LocalAddr = net.UDPAddrFromAddrPort(local)
-	}
-
-	conn, err := dialer.DialContext(
-		bounded,
+	conn, observation := observeProbeSocketDialWith(
+		ctx,
 		network,
-		target.String(),
+		source,
+		target,
+		dialProbeNative,
 	)
 
-	deadline, _ := bounded.Deadline()
-
-	if status := probeContextStatus(bounded, deadline); status != nil {
-		if conn != nil {
-			return nil, errors.Join(status, conn.Close())
-		}
-
-		return nil, status
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	return conn, nil
+	return conn, observation.legacyDialError()
 }
 
 // runProbeIO performs one exclusively owned socket operation.
@@ -105,49 +99,12 @@ func runProbeIO(
 	ctx context.Context,
 	conn net.Conn,
 	operation func(net.Conn) error,
-) (result error) {
-	if ctx == nil || conn == nil || operation == nil {
-		return errInvalidProbeSocket
-	}
+) error {
+	observation := observeProbeSocketIO(
+		ctx,
+		conn,
+		operation,
+	)
 
-	bounded, cancel := context.WithTimeout(ctx, probeSocketTimeout)
-	defer cancel()
-
-	if err := bounded.Err(); err != nil {
-		return err
-	}
-
-	deadline, _ := bounded.Deadline()
-
-	if err := conn.SetDeadline(deadline); err != nil {
-		return err
-	}
-
-	interrupted := make(chan error, 1)
-
-	stop := context.AfterFunc(bounded, func() {
-		interrupted <- conn.SetDeadline(time.Now())
-	})
-
-	defer func() {
-		var interruptErr error
-
-		// If cancellation started, wait for its deadline update
-		// before clearing the temporary operation deadline.
-		if !stop() {
-			interruptErr = <-interrupted
-		}
-
-		if status := probeContextStatus(bounded, deadline); status != nil {
-			result = status
-		}
-
-		result = errors.Join(
-			result,
-			interruptErr,
-			conn.SetDeadline(time.Time{}),
-		)
-	}()
-
-	return operation(conn)
+	return observation.legacyIOError()
 }

@@ -59,36 +59,74 @@ type Process struct {
 	waitErr error
 }
 
-// Start starts a process without an intermediary command shell.
-func Start(spec Spec) (*Process, error) {
-	if !filepath.IsAbs(spec.Executable) ||
-		filepath.Clean(spec.Executable) != spec.Executable ||
-		strings.ContainsRune(spec.Executable, '\x00') ||
-		!filepath.IsAbs(spec.WorkingDirectory) ||
-		filepath.Clean(spec.WorkingDirectory) != spec.WorkingDirectory ||
-		strings.ContainsRune(spec.WorkingDirectory, '\x00') ||
-		spec.Output == nil {
-		return nil, ErrInvalidSpec
+// validLaunchSpec validates the common direct invocation contract.
+func validLaunchSpec(
+	executable string,
+	workingDirectory string,
+	arguments []string,
+) bool {
+	if !filepath.IsAbs(executable) ||
+		filepath.Clean(executable) != executable ||
+		strings.ContainsRune(executable, '\x00') ||
+		!filepath.IsAbs(workingDirectory) ||
+		filepath.Clean(workingDirectory) != workingDirectory ||
+		strings.ContainsRune(workingDirectory, '\x00') {
+		return false
 	}
 
-	for _, argument := range spec.Arguments {
+	for _, argument := range arguments {
 		if strings.ContainsRune(argument, '\x00') {
-			return nil, ErrInvalidSpec
+			return false
 		}
+	}
+
+	return true
+}
+
+// newCommand constructs a direct executable invocation.
+func newCommand(
+	executable string,
+	workingDirectory string,
+	arguments []string,
+) *exec.Cmd {
+	// The orchestration layer supplies the executable and arguments.
+	// No command shell or command-string interpretation is used.
+	command := exec.Command(executable, arguments...) // #nosec G204 -- Explicit executable path and argument vector.
+
+	command.Dir = workingDirectory
+
+	return command
+}
+
+// Start starts a process without an intermediary command shell.
+func Start(spec Spec) (*Process, error) {
+	if !validLaunchSpec(
+		spec.Executable,
+		spec.WorkingDirectory,
+		spec.Arguments,
+	) || spec.Output == nil {
+		return nil, ErrInvalidSpec
 	}
 
 	if _, err := spec.Output.Stat(); err != nil {
 		return nil, ErrInvalidSpec
 	}
 
-	// The orchestration layer supplies the executable and arguments.
-	// No command shell or command-string interpretation is used.
-	command := exec.Command(spec.Executable, spec.Arguments...) // #nosec G204 -- Explicit executable path and argument vector.
+	command := newCommand(
+		spec.Executable,
+		spec.WorkingDirectory,
+		spec.Arguments,
+	)
 
-	command.Dir = spec.WorkingDirectory
 	command.Stdout = spec.Output
 	command.Stderr = spec.Output
 
+	return startCommand(command)
+}
+
+// startCommand transfers ownership only after process acquisition
+// succeeds. Both launch APIs use the same exit observer.
+func startCommand(command *exec.Cmd) (*Process, error) {
 	configureProcess(command)
 
 	if err := command.Start(); err != nil {

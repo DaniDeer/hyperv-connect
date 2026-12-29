@@ -6,6 +6,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/DaniDeer/hyperv-connect/internal/acceptance/guest"
 	"github.com/DaniDeer/hyperv-connect/internal/acceptance/host"
 )
 
@@ -26,6 +27,7 @@ func main() {
 			os.Stdout,
 			os.Stderr,
 			host.Run,
+			guest.Run,
 		),
 	)
 

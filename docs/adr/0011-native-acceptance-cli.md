@@ -3880,16 +3880,17 @@ system limitations.
 The production connector and the legacy acceptance tooling remain
 unchanged.
 
-Native guest orchestration, offline verification, acceptance package
-integration, and actual Windows and Hyper-V qualification remain
-outstanding.
+At this host qualification milestone, guest orchestration,
+offline verification, acceptance package integration, and actual
+Windows and Hyper-V qualification remained outstanding.
 
 ## Native guest handler architecture
 
-This section defines the proposed native guest implementation.
-It does not establish implemented or qualified guest behavior.
+This section defines the implemented native guest architecture
+and its acceptance contracts.
 
-The qualified native host handler remains unchanged.
+The qualified host and guest handlers share the existing acceptance
+components without introducing production connector policy changes.
 
 ### Component boundaries
 
@@ -4147,10 +4148,33 @@ payloads in diagnostics.
 11. Complete guest handler and native CLI binding.
 12. Canonical repository and behavioral qualification.
 
-Each component requires independently qualified RED and
-GREEN regression milestones.
+New behavioral contracts require independently qualified RED
+and GREEN regression milestones.
 
-Preserve the existing host implementation and legacy
+Establish the independent regression before implementing the
+behavior. Preserve its identity throughout the GREEN milestone.
+A compilation failure alone does not establish a behavioral RED
+milestone.
+
+Supplement the original regressions with risk-based boundary
+tests covering relevant invalid inputs, timing constraints,
+cancellation, resource ownership, cleanup, state transitions,
+and evidence integrity.
+
+Supplementary boundary tests may pass immediately when the
+existing implementation already satisfies the contract.
+Do not introduce artificial failures or duplicate established
+regressions solely to increase statement coverage.
+
+A newly discovered behavioral defect requires an independent
+reproducing RED regression before its correction.
+
+Boundary tests may reside in dedicated boundary test files
+when they represent a coherent extension of an existing
+component contract. The filename alone is not a qualification
+requirement.
+
+Preserve the existing qualified components and legacy
 acceptance regressions throughout development.
 
 Real Windows and Hyper-V acceptance remains a separate
@@ -4348,9 +4372,57 @@ and canonical native and Windows static analysis.
 Windows cross-compilation is not evidence of successful
 execution on the production Windows and Hyper-V host.
 
-The native guest handler, platform lifecycle integration,
-complete behavioral equivalence qualification, and actual
-standard and capacity acceptance execution remain pending.
+### Native guest handler implementation
+
+The guest handler is implemented through
+`internal/acceptance/guest.Run` and bound to the native
+command composition root alongside the host handler.
+
+The handler integrates validated preflight, managed service
+ownership, initial connectivity, optional capacity qualification,
+managed transport recovery, recovered connectivity, correlated
+shutdown, and exclusive TAP evidence publication.
+
+Recovery uses classified gateway observations to distinguish
+reachability, explicit unavailability, and operational failures.
+
+Capacity mode retains exclusive ownership of the recovery
+held flow until transport interruption has been established.
+Service restoration requires acknowledged resource release.
+
+Shutdown coordinates independent transport loss observation
+with canonical host and guest receipts. Successful completion
+requires qualified counters, socket release, and successful
+managed service termination.
+
+Failure cleanup preserves resource ownership and uses bounded
+cleanup contexts independently of a cancelled execution context.
+
+Guest and host command dispatch, borrowed stream ownership,
+and error propagation are covered by native CLI regressions.
+
+### Integrated development qualification
+
+The host and guest components have been qualified through
+independent behavioral regressions, supplementary boundary
+regressions, repeated race-enabled execution, loopback
+integration tests, and executable dispatch regressions.
+
+The cross-component boundary review additionally examined
+host lifecycle and shutdown cancellation, process and socket
+acquisition, capacity evidence integrity, and shared
+acceptance contracts.
+
+Combined acceptance statement coverage reached 94.8%.
+Native and Windows code qualification passed.
+
+This development milestone does not establish complete
+behavioral equivalence or successful execution on actual
+Windows and Hyper-V environments.
+
+Independent offline verification, acceptance package
+integration, and actual standard and capacity acceptance
+remain outstanding.
 
 The existing shell and Python acceptance tools remain
 available as qualification references.

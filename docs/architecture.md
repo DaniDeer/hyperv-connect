@@ -1372,9 +1372,37 @@ instructions and regression output.
 Regression and final acceptance TAP reports use exclusive atomic
 publication without replacing pre-existing destinations.
 
-The native host handler is implemented. Native guest orchestration,
-offline verification, package integration, and actual Windows and
-Hyper-V acceptance remain outstanding.
+The native guest handler integrates validated preflight,
+managed service ownership, initial and recovered connectivity,
+capacity qualification, transport recovery, and correlated shutdown.
+
+Both handlers use the shared acceptance contracts for typed profiles,
+process management, operator communication, receipt correlation,
+and exclusive evidence publication.
+
+```mermaid
+flowchart TD
+    CLI["Native acceptance CLI"] --> HOST["Host handler"]
+    CLI --> GUEST["Guest handler"]
+    HOST --> ARTIFACT["Artifact and regression qualification"]
+    HOST --> OBSERVE["Runtime and evidence observation"]
+    GUEST --> SERVICE["Managed guest service"]
+    GUEST --> PROBES["Network and capacity probes"]
+    HOST --> SHUTDOWN["Correlated shutdown protocol"]
+    GUEST --> SHUTDOWN
+    SHUTDOWN --> EVIDENCE["Independent TAP and receipt evidence"]
+```
+
+Capacity recovery and shutdown explicitly coordinate held-flow
+ownership with transport observations and resource release.
+Operational failures remain distinct from observed transport loss.
+
+Both native handlers and their CLI bindings are implemented
+and development-qualified.
+
+Independent offline verification, acceptance package integration,
+complete behavioral equivalence, and actual Windows and Hyper-V
+acceptance remain outstanding.
 
 See [ADR-0011](adr/0011-native-acceptance-cli.md) for the complete
 implementation and qualification boundaries.

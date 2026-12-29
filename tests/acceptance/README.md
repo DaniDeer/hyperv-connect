@@ -109,11 +109,20 @@ The native Go host handler is implemented, including artifact
 verification, regression execution, runtime qualification,
 controlled shutdown, and TAP report publication.
 
-The native guest and offline verification handlers and acceptance
-package integration remain under development.
+The native Go guest handler is implemented, including validated
+preflight, managed service lifecycle, initial and recovered
+connectivity, capacity qualification, transport recovery,
+correlated shutdown, and TAP report publication.
+
+Both native handlers and their CLI bindings have passed
+development qualification, including race-enabled component
+tests and supplementary boundary regressions.
+
+Independent offline verification and acceptance package
+integration remain under development.
 
 Actual Windows and Hyper-V qualification is still required.
-The native Go host handler does not yet replace the complete
+The native Go handlers do not yet replace the complete
 legacy acceptance procedure.
 
 The existing reference scripts and the following

@@ -195,9 +195,9 @@ func TestNativeAcceptanceExecutable(t *testing.T) {
 		executionName := role + " unavailable execution"
 		executionDiagnostic := "acceptance execution unavailable\n"
 
-		// The native host handler is bound and rejects this isolated
-		// execution environment. Guest and verify remain unbound.
-		if role == "host" {
+		// Native host and guest handlers are bound and reject this
+		// isolated execution environment. Verify remains unbound.
+		if role == "host" || role == "guest" {
 			executionName = role + " rejected execution"
 			executionDiagnostic = "acceptance execution failed\n"
 		}

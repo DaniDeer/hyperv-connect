@@ -3227,9 +3227,52 @@ suite and does not constitute exhaustive correctness verification.
 Complete canonical repository qualification is required for
 milestone integration.
 
-Native guest execution, offline verification, acceptance package
-integration, and actual Windows and Hyper-V acceptance remain
-outstanding.
+At this host qualification milestone, native guest execution,
+offline verification, acceptance package integration, and actual
+Windows and Hyper-V acceptance remained outstanding.
+
+## Native Host and Guest Development Qualification
+
+The native guest handler and its CLI integration were
+development-qualified on 2026-12-29.
+
+The qualification includes standard and capacity orchestration,
+managed service lifecycle, classified gateway observations,
+held-flow ownership, correlated shutdown, and exclusive
+TAP evidence publication.
+
+A subsequent cross-component review evaluated relevant boundary
+contracts across the acceptance packages, with particular
+attention to the previously implemented host components.
+
+| Development qualification | Result |
+| --- | --- |
+| Native host and guest command binding | Passed |
+| Independent RED and GREEN milestones | Passed |
+| Supplementary boundary regressions | Passed |
+| Repeated race-enabled boundary regressions | Passed |
+| Complete race-enabled acceptance component suite | Passed |
+| Combined acceptance statement coverage | 94.8% |
+| Windows build compatibility | Passed |
+| Native and Windows static analysis | Passed |
+| Native and Windows extended linting | Passed |
+| Protected component identity and repository integrity | Passed |
+
+Coverage increased from 94.5% to 94.8% in the final
+cross-component boundary supplement.
+
+The additional regressions required no production code changes.
+
+Statement coverage measures executed statements and is not
+a proof of exhaustive behavioral correctness.
+
+The qualification establishes development readiness of the
+integrated native host and guest handlers. Windows compilation
+does not establish native Windows runtime behavior.
+
+Independent offline verification, acceptance packaging,
+complete behavioral equivalence, and actual Windows and
+Hyper-V acceptance remain outstanding.
 
 ## Decision
 
