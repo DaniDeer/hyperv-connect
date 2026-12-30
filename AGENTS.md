@@ -247,6 +247,11 @@ documented technical justification.
 Use the declarative qualification runner for independently
 qualified Go development milestones.
 
+Use the repository skill
+[HVC qualification workflow](.agents/skills/hvc-qualification/SKILL.md)
+for this process. Adapt its manifest template to the individual
+milestone instead of generating repetitive qualification scripts.
+
 - `just qualification-start MANIFEST`
 - `just qualification-red EVIDENCE`
 - `just qualification-green EVIDENCE`

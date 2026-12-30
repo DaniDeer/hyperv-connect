@@ -86,6 +86,7 @@ python3 -B tests/infrastructure/qualification-cache-runtime-boundary-test.py
 python3 -B tests/infrastructure/qualification-cache-integration-test.py
 python3 -B tests/infrastructure/qualification-cache-integration-boundary-test.py
 python3 -B tests/infrastructure/qualification-cache-replay-test.py
+python3 -B tests/infrastructure/qualification-skill-test.py
 
 echo "=== Targeted Nix store maintenance ==="
 python3 -B tests/infrastructure/nix-store-maintenance-test.py
