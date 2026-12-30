@@ -195,7 +195,7 @@ class CacheExecutionLayerTests(unittest.TestCase):
 
     def test_commit_independent_of_cache_storage(self):
         source = (
-            ROOT / "scripts/qualification/commit.py"
+            ROOT / "tools/qualification/commit.py"
         ).read_text()
 
         imports = [

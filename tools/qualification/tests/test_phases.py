@@ -11,14 +11,14 @@ from pathlib import Path
 DIRECTORY = Path(__file__).resolve().parent
 
 repository_fixtures = runpy.run_path(
-    str(DIRECTORY / "qualification-repository-test.py")
+    str(DIRECTORY / "test_repository.py")
 )
 
 runner_fixtures = runpy.run_path(
-    str(DIRECTORY / "qualification-test-runner-test.py")
+    str(DIRECTORY / "test_test_runner.py")
 )
 
-from phases import (
+from tools.qualification.phases import (
     PhaseError,
     qualify_phase,
     start_qualification,

@@ -11,11 +11,11 @@ from pathlib import Path
 
 fixtures = runpy.run_path(
     str(Path(__file__).with_name(
-        "qualification-test-runner-test.py"
+        "test_test_runner.py"
     ))
 )
 
-from test_runner import (
+from tools.qualification.test_runner import (
     RunnerError,
     build_test_command,
     verify_test_output,

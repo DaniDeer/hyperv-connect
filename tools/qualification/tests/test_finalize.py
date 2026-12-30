@@ -8,15 +8,15 @@ import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 fixtures = runpy.run_path(
     str(Path(__file__).with_name(
-        "qualification-phases-test.py"
+        "test_phases.py"
     ))
 )
 
-from finalize import (
+from tools.qualification.finalize import (
     FinalizationError,
     finalize_qualification,
 )
@@ -258,7 +258,7 @@ class QualificationFinalizeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
 
         self.assertIn(
-            "scripts/qualification/finalize.py",
+            "tools.qualification.finalize",
             result.stdout + result.stderr,
         )
 

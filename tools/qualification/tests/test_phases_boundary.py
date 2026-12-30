@@ -8,15 +8,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 fixtures = runpy.run_path(
     str(Path(__file__).with_name(
-        "qualification-phases-test.py"
+        "test_phases.py"
     ))
 )
 
-from phases import PhaseError, qualify_phase
+from tools.qualification.phases import PhaseError, qualify_phase
 
 
 class QualificationPhaseBoundaryTests(unittest.TestCase):
@@ -245,7 +245,7 @@ class QualificationPhaseBoundaryTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0)
 
                 self.assertIn(
-                    f"scripts/qualification/phases.py {phase}",
+                    f"tools.qualification.phases {phase}",
                     result.stdout + result.stderr,
                 )
 

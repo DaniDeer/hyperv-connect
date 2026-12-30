@@ -7,14 +7,14 @@ import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 fixtures = runpy.run_path(
-    str(Path(__file__).with_name("qualification-commit-test.py"))
+    str(Path(__file__).with_name("test_commit.py"))
 )
 
-from commit import commit_qualified
-from push import PushError, push_qualified
+from tools.qualification.commit import commit_qualified
+from tools.qualification.push import PushError, push_qualified
 
 
 class QualificationPushTests(unittest.TestCase):
@@ -220,7 +220,7 @@ class QualificationPushTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
 
         self.assertIn(
-            "scripts/qualification/push.py",
+            "tools.qualification.push",
             result.stdout + result.stderr,
         )
 

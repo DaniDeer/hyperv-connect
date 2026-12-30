@@ -4,7 +4,7 @@ import json
 import re
 from collections import Counter
 
-from contract import _valid_package, _unique_object
+from .contract import _valid_package, _unique_object
 
 
 MAX_OUTPUT_SIZE = 64 * 1024 * 1024

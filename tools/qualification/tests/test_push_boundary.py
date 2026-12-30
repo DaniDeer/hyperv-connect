@@ -7,10 +7,10 @@ from pathlib import Path
 
 
 fixtures = runpy.run_path(
-    str(Path(__file__).with_name("qualification-push-test.py"))
+    str(Path(__file__).with_name("test_push.py"))
 )
 
-from push import push_qualified
+from tools.qualification.push import push_qualified
 
 
 class QualificationPushBoundaryTests(unittest.TestCase):

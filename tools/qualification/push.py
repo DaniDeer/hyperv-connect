@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from commit import (
+from .commit import (
     CommitError,
     _evidence_directory,
     _head,
@@ -17,7 +17,7 @@ from commit import (
     _verify_canonical_evidence,
     _verify_commit,
 )
-from repository import (
+from .repository import (
     RepositoryError,
     _git,
     _repository,

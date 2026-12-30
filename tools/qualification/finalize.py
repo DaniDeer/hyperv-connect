@@ -9,15 +9,15 @@ import tempfile
 import threading
 from pathlib import Path
 
-from commit import (
+from .commit import (
     CommitError,
     MAX_LOG_BYTES,
     _read_evidence,
     _verify_canonical_evidence,
 )
-from contract import ContractError
+from .contract import ContractError
 from tools.development_support.progress import ConsoleProgress
-from phases import (
+from .phases import (
     PhaseError,
     _paths,
     _receipt,
@@ -25,7 +25,7 @@ from phases import (
     _verify_predecessors,
     _write_new,
 )
-from repository import (
+from .repository import (
     RepositoryError,
     _git,
     record_identities,

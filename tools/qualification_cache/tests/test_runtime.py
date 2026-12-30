@@ -2,14 +2,12 @@
 
 import copy
 import runpy
-import sys
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
 
-sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
 from tools.qualification_cache.runtime import runtime_fingerprint
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 fixtures = runpy.run_path(
-    str(Path(__file__).with_name("qualification-commit-test.py"))
+    str(Path(__file__).with_name("test_commit.py"))
 )
 
 

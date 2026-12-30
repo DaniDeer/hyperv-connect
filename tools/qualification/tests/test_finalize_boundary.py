@@ -9,12 +9,12 @@ from pathlib import Path
 
 fixtures = runpy.run_path(
     str(Path(__file__).with_name(
-        "qualification-finalize-test.py"
+        "test_finalize.py"
     ))
 )
 
-from commit import commit_qualified
-from finalize import (
+from tools.qualification.commit import commit_qualified
+from tools.qualification.finalize import (
     FinalizationError,
     _run_canonical,
     finalize_qualification,

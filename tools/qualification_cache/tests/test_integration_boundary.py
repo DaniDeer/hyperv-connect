@@ -17,8 +17,8 @@ NAMESPACE = runpy.run_path(
 
 from tools.qualification_cache.execution import TestGateResult, _execute_canonical
 from tools.qualification_cache.gate import emit_result
-from commit import CommitError, commit_qualified
-from finalize import CANONICAL_COMMAND, CACHED_CANONICAL_COMMAND
+from tools.qualification.commit import CommitError, commit_qualified
+from tools.qualification.finalize import CANONICAL_COMMAND, CACHED_CANONICAL_COMMAND
 
 
 KEY = NAMESPACE["KEY"]

@@ -2,17 +2,15 @@
 
 import hashlib
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
-sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
-from commit import CommitError, commit_qualified
+from tools.qualification.commit import CommitError, commit_qualified
 
 
 GATES = (
@@ -213,7 +211,7 @@ class QualificationCommitTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
 
         self.assertIn(
-            "scripts/qualification/commit.py",
+            "tools.qualification.commit",
             result.stdout + result.stderr,
         )
 

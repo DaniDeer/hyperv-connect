@@ -1,16 +1,11 @@
 import copy
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(
-    0,
-    str(Path(__file__).resolve().parents[2] / "scripts" / "qualification"),
-)
 
-from contract import ContractError, load_manifest
+from tools.qualification.contract import ContractError, load_manifest
 
 
 def valid_manifest():

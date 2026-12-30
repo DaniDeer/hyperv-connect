@@ -2,19 +2,17 @@
 
 import json
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
-sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
-from contract import load_manifest
-from phases import start_qualification
-from repository import RepositoryError, verify_baseline
+from tools.qualification.contract import load_manifest
+from tools.qualification.phases import start_qualification
+from tools.qualification.repository import RepositoryError, verify_baseline
 
 
 SKILL = ROOT / ".agents/skills/hvc-qualification"

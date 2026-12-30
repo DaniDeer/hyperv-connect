@@ -100,9 +100,8 @@ def _python_tooling(name):
     if not name.endswith(".py"):
         return False
 
-    if name.startswith("scripts/qualification/"):
-        # Cache implementation changes must invalidate old results.
-        return not PurePosixPath(name).name.startswith("cache")
+    if name.startswith("tools/qualification/"):
+        return True
 
     return name.startswith("tests/infrastructure/")
 
@@ -114,6 +113,7 @@ def _tooling_is_go_independent(names):
             "/" not in name
             or name.startswith("scripts/")
             or name.startswith("tests/infrastructure/")
+            or name.startswith("tools/qualification/")
         )
         for name in names
     )

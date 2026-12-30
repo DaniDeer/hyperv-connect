@@ -52,32 +52,14 @@ echo "=== Canonical Just recipe regression ==="
 bash tests/infrastructure/just-recipes-test.sh
 bash tests/infrastructure/just-development-test.sh
 
-echo "=== Declarative qualification contracts ==="
-python3 -B tests/infrastructure/qualification-contract-test.py
-python3 -B tests/infrastructure/qualification-contract-boundary-test.py
+echo "=== Qualification runner regressions ==="
+python3 -B -m unittest discover -s tools/qualification/tests -q
 
-echo "=== Repository qualification guards ==="
-python3 -B tests/infrastructure/qualification-repository-test.py
-python3 -B tests/infrastructure/qualification-repository-boundary-test.py
-
-echo "=== Controlled milestone integration ==="
-python3 -B tests/infrastructure/qualification-commit-test.py
-python3 -B tests/infrastructure/qualification-commit-boundary-test.py
-python3 -B tests/infrastructure/qualification-push-test.py
-python3 -B tests/infrastructure/qualification-push-boundary-test.py
-
-echo "=== Structured qualification runner ==="
-python3 -B tests/infrastructure/qualification-test-runner-test.py
-python3 -B tests/infrastructure/qualification-test-runner-boundary-test.py
-python3 -B tests/infrastructure/qualification-phases-test.py
-python3 -B tests/infrastructure/qualification-phases-boundary-test.py
-
-echo "=== Final qualification and local test cache ==="
-python3 -B tests/infrastructure/qualification-finalize-test.py
-python3 -B tests/infrastructure/qualification-finalize-boundary-test.py
+echo "=== Local qualification cache regressions ==="
 python3 -B -m unittest discover -s tools/qualification_cache/tests -q
+
+echo "=== Shared development support regressions ==="
 python3 -B -m unittest discover -s tools/development_support/tests -q
-python3 -B tests/infrastructure/qualification-skill-test.py
 
 echo "=== Targeted Nix store maintenance ==="
 python3 -B tests/infrastructure/nix-store-maintenance-test.py

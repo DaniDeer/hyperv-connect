@@ -1,16 +1,14 @@
 """Independent structured Go regression qualification tests."""
 
 import json
-import sys
 import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
-sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
-from test_runner import (
+from tools.qualification.test_runner import (
     RunnerError,
     build_test_command,
     verify_test_output,

@@ -6,7 +6,7 @@ import stat
 from collections.abc import Mapping
 from pathlib import Path
 
-from contract import _valid_path
+from .contract import _valid_path
 from tools.development_support.repository import (
     RepositoryError,
     _require,

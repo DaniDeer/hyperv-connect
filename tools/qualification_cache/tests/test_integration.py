@@ -6,7 +6,6 @@ import io
 import os
 import runpy
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,12 +13,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 
-sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
 from tools.qualification_cache.execution import TestGateResult
 from tools.qualification_cache.gate import emit_result
-from commit import CommitError, GATES, _verify_canonical_evidence
-from finalize import finalize_qualification
+from tools.qualification.commit import CommitError, GATES, _verify_canonical_evidence
+from tools.qualification.finalize import finalize_qualification
 
 
 NAMESPACE = runpy.run_path(

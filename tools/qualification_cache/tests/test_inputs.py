@@ -2,7 +2,6 @@
 
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +9,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 
-sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
 from tools.qualification_cache.inputs import fingerprint
 
@@ -53,7 +51,7 @@ class QualificationCacheInputsTests(unittest.TestCase):
             "internal/framework/plan_test.go": "package framework\n",
             "internal/framework/testdata/input.txt": "fixture",
             "scripts/verify-tests.sh": "#!/usr/bin/env bash\n",
-            "scripts/qualification/phases.py": "# tooling\n",
+            "tools/qualification/phases.py": "# tooling\n",
             "tests/infrastructure/phases-test.py": "# tests\n",
             "AGENTS.md": "# Development instructions\n",
         }
@@ -206,7 +204,7 @@ class QualificationCacheInputsTests(unittest.TestCase):
         original = self.key()
 
         self.write(
-            "scripts/qualification/phases.py",
+            "tools/qualification/phases.py",
             "# modified tooling\n",
         )
 
@@ -216,7 +214,7 @@ class QualificationCacheInputsTests(unittest.TestCase):
         )
 
         self.write(
-            "scripts/qualification/new_tool.py",
+            "tools/qualification/new_tool.py",
             "# additional tooling\n",
         )
 

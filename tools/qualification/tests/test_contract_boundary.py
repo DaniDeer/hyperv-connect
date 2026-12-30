@@ -1,18 +1,13 @@
 """Boundary regressions for declarative milestone contracts."""
 
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
-sys.path.insert(
-    0,
-    str(Path(__file__).resolve().parents[2] / "scripts/qualification"),
-)
 
-from contract import ContractError, MAX_MANIFEST_BYTES, load_manifest
+from tools.qualification.contract import ContractError, MAX_MANIFEST_BYTES, load_manifest
 
 
 def manifest():

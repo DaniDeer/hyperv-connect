@@ -11,17 +11,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-from commit import (
+from .commit import (
     CommitError,
     _evidence_directory,
     _read_evidence,
 )
-from contract import (
+from .contract import (
     ContractError,
     _unique_object,
     load_manifest,
 )
-from repository import (
+from .repository import (
     RepositoryError,
     _repository,
     record_identities,
@@ -29,7 +29,7 @@ from repository import (
     verify_identities,
     verify_scope,
 )
-from test_runner import (
+from .test_runner import (
     RunnerError,
     build_test_command,
     verify_test_output,

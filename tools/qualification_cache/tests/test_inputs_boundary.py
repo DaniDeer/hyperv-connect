@@ -70,14 +70,14 @@ class QualificationCacheInputsBoundaryTests(unittest.TestCase):
 
     def test_go_in_tooling_scope(self):
         self.write(
-            "scripts/qualification/example.go",
+            "tools/qualification/example.go",
             "package qualification\n",
         )
 
         original = self.key()
 
         self.write(
-            "scripts/qualification/phases.py",
+            "tools/qualification/phases.py",
             "# changed tooling input\n",
         )
 
@@ -101,7 +101,7 @@ class QualificationCacheInputsBoundaryTests(unittest.TestCase):
         self.assertIsNone(self.observe())
 
     def test_tooling_symlink(self):
-        path = self.root / "scripts/qualification/phases.py"
+        path = self.root / "tools/qualification/phases.py"
         path.unlink()
         path.symlink_to(self.root / "go.mod")
 

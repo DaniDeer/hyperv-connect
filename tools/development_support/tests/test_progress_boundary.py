@@ -12,9 +12,8 @@ from tools.development_support.progress import ConsoleProgress
 
 ROOT = Path(__file__).resolve().parents[3]
 
-sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
-from finalize import _run_canonical
+from tools.qualification.finalize import _run_canonical
 
 
 class InteractiveStream(io.StringIO):

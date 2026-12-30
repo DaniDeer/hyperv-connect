@@ -8,7 +8,7 @@ import stat
 import sys
 from pathlib import Path
 
-from contract import _valid_commit_message, _valid_path
+from .contract import _valid_commit_message, _valid_path
 from tools.development_support.evidence import (
     CACHED_TEST_START,
     MAX_LOG_BYTES,
@@ -16,7 +16,7 @@ from tools.development_support.evidence import (
     _read_evidence as _read_bounded_evidence,
     validate_test_log,
 )
-from repository import (
+from .repository import (
     RepositoryError,
     _baseline_tree,
     _git,

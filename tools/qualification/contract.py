@@ -4,10 +4,7 @@ import json
 import re
 import unicodedata
 from pathlib import Path
-import sys
 
-# Support the existing direct qualification script entry points.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.development_support.contracts import (
     ContractError,
