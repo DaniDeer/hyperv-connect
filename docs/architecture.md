@@ -1377,6 +1377,23 @@ The native guest handler integrates validated preflight,
 managed service ownership, initial and recovered connectivity,
 capacity qualification, transport recovery, and correlated shutdown.
 
+The dormant guest preflight validates the persistent interface
+without requiring a DHCP lease or a default route. After
+service startup, acceptance waits for the expected IPv4
+prefix, active default route, and gateway HTTP readiness.
+
+Transport recovery independently observes source-address
+availability before gateway HTTP probing. A missing default
+route alone does not establish interruption.
+
+Restoration requires the complete expected network
+configuration and gateway reachability within the existing
+recovery deadline.
+
+The native DHCP client remains owned by the operating system.
+Acceptance does not configure addresses or routes, run another
+DHCP client, or substitute static addressing.
+
 Both handlers use the shared acceptance contracts for typed profiles,
 process management, operator communication, receipt correlation,
 and exclusive evidence publication.

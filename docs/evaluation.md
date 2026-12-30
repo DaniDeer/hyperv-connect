@@ -3330,6 +3330,53 @@ actual standard or capacity acceptance run, a complete
 positive capacity replay, or behavioral equivalence with
 the legacy acceptance implementation.
 
+### December 30, 2026 Guest DHCP Lifecycle Qualification
+
+Preparation of the actual native system acceptance exposed
+a lifecycle mismatch between the original guest preflight
+and the existing declarative DHCP-based NixOS configuration.
+
+The persistent interface existed without carrier, an IPv4
+address, or a default route while the managed transport
+was unavailable.
+
+The guest service was independently confirmed to be cleanly
+stopped before the corrected qualification.
+
+The implementation separates dormant interface validation
+from active network verification and accommodates DHCP
+address loss and reacquisition during controlled recovery.
+
+The existing NixOS configuration and production network
+policies remain unchanged.
+
+| Development qualification | Result |
+| --- | --- |
+| Independent startup DHCP RED regressions | Four expected failures |
+| Independent recovery DHCP RED regressions | Five expected failures |
+| Socket failure classification control regression | Passed |
+| Unchanged original regressions after implementation | Passed |
+| Supplementary startup and recovery boundaries | Passed |
+| Repeated race-enabled DHCP regressions | 30 repetitions passed |
+| Complete race-enabled acceptance component suite | Passed |
+| Combined acceptance statement coverage | 95.0% |
+| Windows regression compilation | Passed |
+| Canonical native and Windows code qualification | Passed |
+| Protected identities and exact change scope | Passed |
+
+An additional native Linux observation verified an absent
+source address independently of gateway HTTP socket
+acquisition.
+
+An unconfirmed source-address acquisition error remains
+an operational failure, including when the address changes
+between independent interface observation and socket
+acquisition.
+
+The corrected development qualification does not establish
+a successful actual Windows and Hyper-V runtime acceptance.
+Standard and capacity system acceptance remain outstanding.
+
 ## Decision
 
 Pending evaluation.

@@ -141,7 +141,7 @@ func prepareNativeGuestPreflight(
 			bindReceipt:      operator.NewNativeOutput,
 			bindInstruction:  operator.NewNativeInstructionOutput,
 			validateReport:   validateGuestReportDirectory,
-			validateNetwork:  validateGuestNetwork,
+			validateNetwork:  validateGuestDormantNetwork,
 			prepareService:   prepareNativeGuestService,
 			createReport:     createGuestReportDirectory,
 		},

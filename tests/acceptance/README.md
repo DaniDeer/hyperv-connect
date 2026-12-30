@@ -156,6 +156,34 @@ The offline verification entry point on Linux is:
 These are invocation contracts, not a replacement for the
 actual system qualification procedure.
 
+### Native Guest Network Lifecycle
+
+Before starting the native guest handler, the persistent
+managed TAP interface must exist and the fixed
+`hyperv-connect.service` must be cleanly stopped.
+
+The service must remain installed and loadable. Do not
+disable the declaratively managed service.
+
+The guest may have no carrier, no assigned IPv4 address, and
+no default route while the transport is stopped.
+
+Keep the operating system's existing declarative DHCP
+configuration. Do not assign a static address or add a
+manual route to satisfy acceptance prerequisites.
+
+The native handler starts the owned service, waits for the
+expected address and default route, and validates gateway
+HTTP readiness within its existing bounded deadline.
+
+Recovery also supports loss and subsequent restoration of
+DHCP configuration. Only independently observed network
+state or classified HTTP observations establish transport
+availability. Operational errors remain failures.
+
+The expected address and gateway in the guest YAML profile
+are validation parameters, not configuration operations.
+
 ### Offline Verification Evidence
 
 The verification profile identifies the artifact directory,

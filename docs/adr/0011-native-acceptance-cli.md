@@ -4005,8 +4005,9 @@ Do not release unrelated sockets or processes.
 
 ```mermaid
 flowchart TD
-    PREFLIGHT["Guest Preflight"] --> START["Start Owned Service"]
-    START --> READY["Gateway Readiness"]
+    PREFLIGHT["Dormant Guest Preflight"] --> START["Start Owned Service"]
+    START --> DHCP["Observe DHCP Address and Default Route"]
+    DHCP --> READY["Gateway Readiness"]
     READY --> INITIAL["Initial Connectivity and Probes"]
     INITIAL --> MODE{"Capacity Mode"}
     MODE -->|Yes| CAPACITY["Capacity Qualification"]
@@ -4033,8 +4034,24 @@ Use explicitly authorized, bounded service operations.
 
 Do not permit profile-selected service names or commands.
 
-Validate the declared interface, exact IPv4 prefix, and
-default route through the configured gateway.
+Validate the identity of the declared persistent interface
+during preflight, without requiring carrier, an assigned
+IPv4 address, or a default route.
+
+After starting the owned service, observe the exact IPv4
+prefix and active default route through the configured
+gateway before performing the gateway HTTP readiness check.
+
+Retry incomplete network configuration within the existing
+bounded readiness deadline.
+
+The interface and DHCP client remain declaratively managed
+by the guest operating system. Acceptance only observes
+their state; it does not assign addresses, configure routes,
+or invoke another DHCP client.
+
+The address in the acceptance profile is an expected
+observed value, not a network configuration instruction.
 
 Observe direct gateway HTTP, gateway DNS over UDP and TCP,
 and the configured system resolver independently.
@@ -4061,8 +4078,26 @@ sockets and restarting the service.
 
 Require acknowledged socket release before restart.
 
-Verify recovered gateway connectivity and rerun the
-mandatory guest connectivity and network probes.
+Independently observed absence of the expected source
+address on the valid managed interface establishes
+unavailability of the source-bound gateway probe.
+
+The absence of a default route alone does not establish
+transport interruption. If the expected source address
+remains present, perform the classified HTTP observation.
+
+Preserve operational observation and socket failures.
+Do not globally classify source-address acquisition errors
+as successful interruption observations.
+
+Require the exact IPv4 prefix, active default route, and
+successful gateway HTTP observation during initial recovery
+verification and after service restoration.
+
+Preserve the existing attempt and overall recovery deadlines.
+
+Rerun the mandatory guest connectivity and network probes
+after successful restoration.
 
 Use bounded cleanup even if recovery, authorization,
 or subsequent evidence publication fails.
@@ -4383,8 +4418,14 @@ ownership, initial connectivity, optional capacity qualification,
 managed transport recovery, recovered connectivity, correlated
 shutdown, and exclusive TAP evidence publication.
 
-Recovery uses classified gateway observations to distinguish
-reachability, explicit unavailability, and operational failures.
+Recovery combines independent interface and DHCP network
+observations with classified gateway HTTP observations to
+distinguish reachability, explicit unavailability, and
+operational failures.
+
+The startup and recovery lifecycle accommodates DHCP address
+and route removal while the transport is stopped, without
+weakening service ownership or network validation.
 
 Capacity mode retains exclusive ownership of the recovery
 held flow until transport interruption has been established.

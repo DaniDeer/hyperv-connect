@@ -51,7 +51,11 @@ func waitForNativeGuestGateway(
 		ctx,
 		service,
 		network,
-		networkprobe.ProbeGatewayHTTP,
+		bindGuestDHCPGatewayProbe(
+			network,
+			validateGuestNetwork,
+			networkprobe.ProbeGatewayHTTP,
+		),
 		waitGuestGatewayRetry,
 	)
 }

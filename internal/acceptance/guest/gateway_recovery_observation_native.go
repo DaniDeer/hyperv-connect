@@ -88,7 +88,7 @@ func verifyNativeGuestGatewayRecoveryInitial(
 	return verifyNativeGuestGatewayRecoveryInitialWith(
 		ctx,
 		network,
-		networkprobe.ObserveGatewayHTTP,
+		bindNativeGuestDHCPRecoveryObservation(network, networkprobe.GatewayHTTPReachable),
 	)
 }
 
@@ -163,7 +163,7 @@ func waitForNativeGuestGatewayInterruption(
 		ctx,
 		network,
 		networkprobe.GatewayHTTPUnavailable,
-		networkprobe.ObserveGatewayHTTP,
+		bindNativeGuestDHCPRecoveryObservation(network, networkprobe.GatewayHTTPUnavailable),
 		waitGuestGatewayRetry,
 	)
 }
@@ -178,7 +178,7 @@ func waitForNativeGuestGatewayRestoration(
 		ctx,
 		network,
 		networkprobe.GatewayHTTPReachable,
-		networkprobe.ObserveGatewayHTTP,
+		bindNativeGuestDHCPRecoveryObservation(network, networkprobe.GatewayHTTPReachable),
 		waitGuestGatewayRetry,
 	)
 }
