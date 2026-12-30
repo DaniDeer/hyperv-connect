@@ -67,7 +67,7 @@ qualification-final evidence:
 
 # Execute all quality gates with an explicitly enabled local test cache.
 verify-all-cached:
-    bash scripts/verify-all.sh --local-test-cache
+    bash tools/qualification_cache/verify-all.sh
 
 # Execute only the canonical Go test gate with a local result cache.
 [positional-arguments]

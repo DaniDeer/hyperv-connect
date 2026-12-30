@@ -14,6 +14,7 @@ from tools.development_support.evidence import (
     MAX_LOG_BYTES,
     EvidenceError,
     _read_evidence as _read_bounded_evidence,
+    validate_test_log,
 )
 from repository import (
     RepositoryError,
@@ -196,10 +197,8 @@ def _verify_canonical_evidence(directory):
 
             replay = replay[:-1]
 
-            from tools.qualification_cache.storage import _valid_log
-
             _require(
-                _valid_log(replay)
+                validate_test_log(replay)
                 and hashlib.sha256(
                     replay.encode("utf-8")
                 ).hexdigest() == match.group(2),

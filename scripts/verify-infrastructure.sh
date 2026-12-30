@@ -74,7 +74,8 @@ python3 -B tests/infrastructure/qualification-phases-boundary-test.py
 echo "=== Final qualification and local test cache ==="
 python3 -B tests/infrastructure/qualification-finalize-test.py
 python3 -B tests/infrastructure/qualification-finalize-boundary-test.py
-python3 -B -m unittest discover -s tools/qualification_cache/tests
+python3 -B -m unittest discover -s tools/qualification_cache/tests -q
+python3 -B -m unittest discover -s tools/development_support/tests -q
 python3 -B tests/infrastructure/qualification-skill-test.py
 
 echo "=== Targeted Nix store maintenance ==="

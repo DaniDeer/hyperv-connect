@@ -156,11 +156,17 @@ class QualificationCacheIntegrationTests(unittest.TestCase):
         if executable:
             path.chmod(0o755)
 
-    def run_canonical(self, *arguments):
+    def run_canonical(self, *arguments, cached=False):
         self.write(
             "scripts/verify-all.sh",
             (ROOT / "scripts/verify-all.sh").read_text(),
         )
+
+        for name in (
+            "scripts/lib/quality-gates.sh",
+            "tools/qualification_cache/verify-all.sh",
+        ):
+            self.write(name, (ROOT / name).read_text())
 
         for gate in GATES:
             self.write(
@@ -193,8 +199,14 @@ class QualificationCacheIntegrationTests(unittest.TestCase):
             + environment["PATH"]
         )
 
+        script = (
+            "tools/qualification_cache/verify-all.sh"
+            if cached
+            else "scripts/verify-all.sh"
+        )
+
         return subprocess.run(
-            ["bash", "scripts/verify-all.sh", *arguments],
+            ["bash", script, *arguments],
             cwd=self.root,
             env=environment,
             capture_output=True,
@@ -213,7 +225,7 @@ class QualificationCacheIntegrationTests(unittest.TestCase):
         self.assertNotIn("cache-wrapper", result.stdout)
 
     def test_explicit_canonical_local_cache(self):
-        result = self.run_canonical("--local-test-cache")
+        result = self.run_canonical(cached=True)
 
         self.assertEqual(result.returncode, 0)
         self.assertIn("cache-wrapper", result.stdout)

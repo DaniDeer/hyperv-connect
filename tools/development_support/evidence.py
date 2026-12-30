@@ -37,3 +37,36 @@ def _read_evidence(path, limit):
     )
 
     return payload.decode("utf-8")
+
+
+LOG_STAGES = (
+    "=== Race-enabled regression ===",
+    "=== Coverage collection ===",
+    "=== Coverage summary ===",
+    "=== HTML coverage report ===",
+    "All Go test checks passed.",
+)
+
+
+def validate_test_log(log, *, limit=MAX_LOG_BYTES):
+    """Validate successful canonical Go test evidence."""
+    if not isinstance(log, str):
+        return False
+
+    if not 0 < len(log.encode("utf-8")) <= limit:
+        return False
+
+    lines = log.splitlines()
+
+    if not lines or lines[-1] != LOG_STAGES[-1]:
+        return False
+
+    positions = []
+
+    for stage in LOG_STAGES:
+        if lines.count(stage) != 1:
+            return False
+
+        positions.append(lines.index(stage))
+
+    return positions == sorted(positions)

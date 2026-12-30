@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 from commit import (
@@ -17,6 +16,7 @@ from commit import (
     _verify_canonical_evidence,
 )
 from contract import ContractError
+from tools.development_support.progress import ConsoleProgress
 from phases import (
     PhaseError,
     _paths,
@@ -59,14 +59,9 @@ def _require(condition, message):
         raise FinalizationError(message)
 
 
-def _heartbeat(stopped, started):
-    while not stopped.wait(15):
-        elapsed = int(time.monotonic() - started)
-
-        print(
-            f"RUNNING: canonical qualification ({elapsed}s elapsed)",
-            flush=True,
-        )
+def _heartbeat(stopped, progress):
+    while not stopped.wait(progress.interval):
+        progress.tick()
 
 
 def _terminate(process):
@@ -88,12 +83,15 @@ def _terminate(process):
 
 
 def _run_canonical(root, command, log_path):
-    started = time.monotonic()
+    progress = ConsoleProgress(
+        sys.stdout,
+        "canonical qualification",
+    )
     stopped = threading.Event()
 
     heartbeat = threading.Thread(
         target=_heartbeat,
-        args=(stopped, started),
+        args=(stopped, progress),
         daemon=True,
     )
 
@@ -126,7 +124,11 @@ def _run_canonical(root, command, log_path):
                         "CACHE ",
                         "All ",
                     )):
-                        print(text, flush=True)
+                        progress.message(text)
+
+                        if text.startswith("=== Running ") and text.endswith(" ==="):
+                            progress.set_task(text[12:-4])
+                            progress.tick()
 
             return process.wait()
 
@@ -137,6 +139,7 @@ def _run_canonical(root, command, log_path):
         finally:
             stopped.set()
             heartbeat.join()
+            progress.close()
 
 
 def _verify_boundaries(root, directory, manifest, digest):

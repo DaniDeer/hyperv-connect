@@ -13,6 +13,7 @@ from tools.development_support.evidence import (
     EvidenceError,
     MAX_LOG_BYTES,
     _read_evidence,
+    validate_test_log,
 )
 
 from tools.development_support.contracts import (
@@ -35,14 +36,6 @@ COVERAGE_FILES = (
     "coverage.out",
     "summary.txt",
     "index.html",
-)
-
-LOG_STAGES = (
-    "=== Race-enabled regression ===",
-    "=== Coverage collection ===",
-    "=== Coverage summary ===",
-    "=== HTML coverage report ===",
-    "All Go test checks passed.",
 )
 
 RECORD_FIELDS = {
@@ -75,26 +68,7 @@ def _log_identity(log):
 
 
 def _valid_log(log):
-    if not isinstance(log, str):
-        return False
-
-    if not 0 < len(log.encode("utf-8")) <= MAX_LOG_BYTES:
-        return False
-
-    lines = log.splitlines()
-
-    if not lines or lines[-1] != LOG_STAGES[-1]:
-        return False
-
-    positions = []
-
-    for stage in LOG_STAGES:
-        if lines.count(stage) != 1:
-            return False
-
-        positions.append(lines.index(stage))
-
-    return positions == sorted(positions)
+    return validate_test_log(log, limit=MAX_LOG_BYTES)
 
 
 def _coverage_identities(root):
