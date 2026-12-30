@@ -1470,8 +1470,39 @@ technology, acceptance profiles, and network operations.
 Host, guest, and offline verification scenarios retain their
 domain-specific contracts and resource ownership.
 
-The architecture is an accepted development refinement.
-It does not describe an already implemented framework.
+The framework implementation resides in
+`internal/acceptance/framework`. It remains independent of
+project-specific acceptance scenarios and technical components.
+
+The declarative plan contract establishes ordered operations,
+nested groups, and explicitly skipped steps with reasons.
+
+Plan validation precedes execution and does not invoke
+operations or finalization callbacks.
+
+Step identities are unique across the complete plan.
+Identities use lowercase ASCII letters, digits and hyphens,
+begin with a letter, and are limited to 64 bytes.
+Consecutive and trailing hyphens are not permitted.
+
+Titles are limited to 256 bytes and explicit skip reasons
+to 512 bytes. Invalid UTF-8, blank presentation text, and
+control or format characters are rejected.
+
+The maximum plan nesting depth is 16 step levels.
+The total step count is limited to 1,024, including groups
+and explicitly skipped steps.
+
+Validation rejects invalid step definitions, empty groups,
+duplicate identities, and cyclic compositions.
+
+Validation state is local to each invocation.
+Independent and concurrent validations do not mutate the
+declared plan or share framework execution state.
+
+The plan contract is an independently developed component.
+Execution, result lifecycle, reporting, and scenario migration
+remain subsequent implementation milestones.
 
 Optional framework observability adapters may integrate
 go-logx structured logging and OpenTelemetry metrics
