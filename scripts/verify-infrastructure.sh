@@ -51,6 +51,10 @@ echo "=== Canonical Just recipe regression ==="
 
 bash tests/infrastructure/just-recipes-test.sh
 
+echo "=== Declarative qualification contracts ==="
+python3 -B tests/infrastructure/qualification-contract-test.py
+python3 -B tests/infrastructure/qualification-contract-boundary-test.py
+
 echo "=== Bash syntax ==="
 
 for file in "${shell_files[@]}"; do
