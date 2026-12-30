@@ -3928,6 +3928,30 @@ Evaluate existing standard library capabilities and the
 already pinned DNS library before adding custom protocol
 implementation or dependencies.
 
+### Managed guest executable trust
+
+Resolve managed service executables exclusively through the
+fixed supported system paths.
+
+Validate root ownership and filesystem permissions for
+each traversed directory, symbolic link, and executable.
+
+The exact `/nix/store` directory additionally supports the
+root-owned sticky `1775` permission layout observed on
+NixOS. This exception does not extend to similarly named
+directories, redirected store roots, or store descendants.
+
+Every subsequent component remains subject to independent
+ownership and permission validation.
+
+Missing components inside a resolved symbolic link target
+and untrusted components remain operational failures.
+Neither condition permits executable fallback.
+
+Do not modify Nix store permissions, weaken executable
+ownership requirements, or introduce environment-controlled
+executable discovery to accommodate NixOS.
+
 ### Native probe contracts
 
 | Probe | Required behavior |

@@ -78,6 +78,26 @@ func (metadata guestServicePathMetadata) trustedDirectory() bool {
 		metadata.mode.Perm()&0o111 != 0
 }
 
+// trustedDirectoryAt preserves the ordinary directory trust contract.
+// The exact Nix store root additionally supports its conventional
+// root-owned sticky 1775 layout.
+//
+// The sticky directory protects existing root-owned entries against
+// removal or replacement by unprivileged directory writers.
+// Every subsequent component must independently satisfy its own
+// ownership and permission requirements.
+func (metadata guestServicePathMetadata) trustedDirectoryAt(
+	value string,
+) bool {
+	if metadata.trustedDirectory() {
+		return true
+	}
+
+	return value == "/nix/store" &&
+		metadata.uid == 0 &&
+		metadata.mode == (fs.ModeDir|fs.ModeSticky|0o775)
+}
+
 func (metadata guestServicePathMetadata) trustedExecutable() bool {
 	return metadata.uid == 0 &&
 		metadata.mode.IsRegular() &&
@@ -202,7 +222,7 @@ func (walk *guestServicePathWalk) component(
 	}
 
 	if requireDirectory {
-		if !metadata.trustedDirectory() {
+		if !metadata.trustedDirectoryAt(value) {
 			return "", false, errGuestServiceExecutableUntrusted
 		}
 	} else if !metadata.trustedExecutable() {

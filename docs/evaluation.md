@@ -3377,6 +3377,46 @@ The corrected development qualification does not establish
 a successful actual Windows and Hyper-V runtime acceptance.
 Standard and capacity system acceptance remain outstanding.
 
+### December 30, 2026 NixOS Executable Trust Qualification
+
+During actual standard acceptance at revision `7ecad8d`,
+the Windows host reached listener readiness while the
+NixOS guest returned an unsuccessful execution result.
+
+The guest evidence directory was not acquired and the
+managed guest service remained stopped. Controlled host
+cancellation completed without a remaining connector process.
+
+Inspection established that the native `systemctl` path
+traversed the root-owned `/nix/store` directory with sticky
+`1775` permissions. The existing generic trust predicate
+rejected this directory layout.
+
+An independent regression reproduced the rejection using
+the observed permission layout. The earlier NixOS fixture
+had represented the store root with ordinary `0755`
+permissions.
+
+| Development qualification | Result |
+| --- | --- |
+| Independent positive RED regression | Failed as expected |
+| Existing negative trust regressions | Passed |
+| GREEN and supplementary boundary regressions | 11 passed |
+| Repeated race-enabled regressions | 50 repetitions passed |
+| Directory trust function coverage | 100.0% |
+| Complete acceptance component qualification | Passed |
+| Combined acceptance statement coverage | 95.0% |
+| Windows regression compilation | Passed |
+| Canonical code qualification | Passed |
+
+The correction accepts the specific Nix store permission
+layout without relaxing trust requirements for descendants,
+unrelated directories, or executable files.
+
+Development qualification establishes the corrected
+filesystem trust behavior. Successful actual standard and
+capacity system acceptance remain outstanding.
+
 ## Decision
 
 Pending evaluation.

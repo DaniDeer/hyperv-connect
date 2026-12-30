@@ -184,6 +184,23 @@ availability. Operational errors remain failures.
 The expected address and gateway in the guest YAML profile
 are validation parameters, not configuration operations.
 
+### NixOS Managed Service Executable Prerequisites
+
+Native guest acceptance independently validates the fixed
+system executable paths before service acquisition.
+
+On NixOS, the root-owned `/nix/store` directory with sticky
+`1775` permissions is supported. All subsequent filesystem
+components must satisfy the executable trust contract.
+
+Do not change Nix store permissions or substitute
+operator-controlled executable paths.
+
+If guest execution fails before the evidence directory is
+created, investigate preflight prerequisites before
+repeating acceptance. Preserve existing evidence and
+complete controlled runtime cleanup before another run.
+
 ### Offline Verification Evidence
 
 The verification profile identifies the artifact directory,

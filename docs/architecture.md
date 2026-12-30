@@ -1424,6 +1424,22 @@ Operational failures remain distinct from observed transport loss.
 All three native handlers and their CLI bindings are
 implemented and development-qualified.
 
+#### NixOS Managed Service Executable Trust
+
+Native guest acceptance validates the fixed managed service
+executable paths before acquiring service ownership.
+
+The ordinary root-owned, non-writable directory contract
+remains unchanged. The exact `/nix/store` root additionally
+supports its root-owned sticky `1775` layout.
+
+Store descendants, symbolic links, and executable files
+retain their independent trust requirements.
+
+This compatibility correction does not change production
+connector policy, declarative guest networking, managed
+service authorization, or resource ownership.
+
 #### Offline Verification and Package Integration
 
 The host publishes a versioned qualification context containing
