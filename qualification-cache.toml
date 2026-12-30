@@ -1,0 +1,18 @@
+schema_version = 1
+
+artifact_prefix = "hyperv-connect"
+cache_directory = "hvc-qualification-cache"
+coverage_directory = "dist/coverage"
+
+blocked_environment_prefixes = [
+    "HVC_",
+    "HVCONNECT_TEST_",
+]
+
+retained_ignored_roots = [
+    "experiments/controlled-connectivity",
+]
+
+distribution_roots = [
+    "experiments",
+]

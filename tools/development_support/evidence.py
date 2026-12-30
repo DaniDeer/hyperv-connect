@@ -7,6 +7,12 @@ import stat
 CACHED_TEST_START = "=== Cached Go test evidence ==="
 MAX_LOG_BYTES = 16 * 1024 * 1024
 
+COVERAGE_FILES = (
+    "coverage.out",
+    "summary.txt",
+    "index.html",
+)
+
 
 class EvidenceError(RuntimeError):
     """Invalid qualification evidence."""

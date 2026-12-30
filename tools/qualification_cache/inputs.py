@@ -6,8 +6,12 @@ import os
 import re
 import stat
 from collections.abc import Mapping
+from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 
+from .config import PROFILE_NAME, load_profile
+
+from tools.development_support.evidence import COVERAGE_FILES
 from tools.development_support.repository import (
     RepositoryError,
     _file_status,
@@ -19,7 +23,7 @@ from tools.development_support.repository import (
 )
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SHELL_BOOKKEEPING = frozenset({
     "PWD",
@@ -32,12 +36,6 @@ REQUIRED_TOOLCHAIN_IDENTITIES = frozenset({
     "go",
     "platform",
     "compiler",
-})
-
-COVERAGE_OUTPUTS = frozenset({
-    "dist/coverage/coverage.out",
-    "dist/coverage/summary.txt",
-    "dist/coverage/index.html",
 })
 
 BUILD_INPUT_SUFFIXES = frozenset({
@@ -62,24 +60,21 @@ def _string_mapping(value):
     )
 
 
-def _external_execution_requested(environment):
+def _external_execution_requested(environment, profile):
     return any(
         bool(value)
-        and (
-            name.startswith("HVC_")
-            or name.startswith("HVCONNECT_TEST_")
-        )
+        and name.startswith(profile.blocked_environment_prefixes)
         for name, value in environment.items()
     )
 
 
-def _valid_context(environment, toolchain):
+def _valid_context(environment, toolchain, profile):
     return (
         _string_mapping(environment)
         and _string_mapping(toolchain)
         and REQUIRED_TOOLCHAIN_IDENTITIES <= toolchain.keys()
         and all(toolchain.values())
-        and not _external_execution_requested(environment)
+        and not _external_execution_requested(environment, profile)
     )
 
 
@@ -148,33 +143,46 @@ def _trusted_nix_output(root, name):
     ) is not None
 
 
-def _retained_input(name):
-    return (
-        name.startswith("experiments/controlled-connectivity/")
-        or (
-            name.startswith("experiments/")
-            and "dist" in PurePosixPath(name).parts[2:-1]
-        )
-        or re.fullmatch(
-            r"dist/hyperv-connect-host-diag-[0-9a-f]{7,40}\.exe",
-            name,
-        ) is not None
-    )
+def _retained_input(name, profile):
+    if any(
+        name.startswith(root + "/")
+        for root in profile.retained_ignored_roots
+    ):
+        return True
+
+    for root in profile.distribution_roots:
+        if name.startswith(root + "/"):
+            relative = name[len(root) + 1:]
+
+            if "dist" in PurePosixPath(relative).parts[1:-1]:
+                return True
+
+    return re.fullmatch(
+        rf"dist/{re.escape(profile.artifact_prefix)}"
+        r"-host-diag-[0-9a-f]{7,40}\.exe",
+        name,
+    ) is not None
 
 
-def _generated_output(root, name):
+def _generated_output(root, name, profile):
     if _build_input(name):
         return False
 
     if _trusted_nix_output(root, name):
         return True
 
+    coverage_outputs = {
+        f"{profile.coverage_directory}/{report}"
+        for report in COVERAGE_FILES
+    }
+
     if not (
-        name in COVERAGE_OUTPUTS
+        name in coverage_outputs
         or name.startswith("site/")
         or name.startswith(".cache/")
         or re.fullmatch(
-            r"dist/hyperv-connect-acceptance-[0-9a-f]{7,40}\.tar\.gz",
+            rf"dist/{re.escape(profile.artifact_prefix)}"
+            r"-acceptance-[0-9a-f]{7,40}\.tar\.gz",
             name,
         )
     ):
@@ -183,7 +191,7 @@ def _generated_output(root, name):
     return _file_status(root, name) is not None
 
 
-def _source_identities(root):
+def _source_identities(root, profile):
     _verify_index_visibility(root)
 
     tracked = _names(root, "--cached")
@@ -203,11 +211,11 @@ def _source_identities(root):
 
     retained = {
         name for name in ignored
-        if _retained_input(name)
+        if _retained_input(name, profile)
     }
 
     if any(
-        not _generated_output(root, name)
+        not _generated_output(root, name, profile)
         for name in sorted(ignored - retained)
     ):
         return None
@@ -239,6 +247,9 @@ def _source_identities(root):
             "sha256": _identity(root, name),
         }
 
+    if PROFILE_NAME not in identities:
+        return None
+
     if "go.mod" not in identities:
         return None
 
@@ -250,13 +261,14 @@ def _source_identities(root):
 
 def fingerprint(root, environment, toolchain):
     """Return a cache key or None when inputs cannot be qualified."""
-    if not _valid_context(environment, toolchain):
-        return None
-
     try:
         root = _repository(root)
+        profile = load_profile(root)
 
-        identities = _source_identities(root)
+        if not _valid_context(environment, toolchain, profile):
+            return None
+
+        identities = _source_identities(root, profile)
 
         if identities is None:
             return None
@@ -265,6 +277,7 @@ def fingerprint(root, environment, toolchain):
             "schemaVersion": SCHEMA_VERSION,
             "repository": str(root),
             "files": identities,
+            "profile": asdict(profile),
             "environment": {
                 name: value
                 for name, value in environment.items()

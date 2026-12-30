@@ -37,6 +37,9 @@ class QualificationCacheInputsTests(unittest.TestCase):
         self.git("init", "-q")
 
         files = {
+            "qualification-cache.toml": (
+                ROOT / "qualification-cache.toml"
+            ).read_text(),
             ".gitignore": (
                 "/dist/\n"
                 "/site/\n"

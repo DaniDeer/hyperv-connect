@@ -9,7 +9,10 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from .config import load_profile
+
 from tools.development_support.evidence import (
+    COVERAGE_FILES,
     EvidenceError,
     MAX_LOG_BYTES,
     _read_evidence,
@@ -31,12 +34,6 @@ from tools.development_support.repository import (
 
 SCHEMA_VERSION = 1
 MAX_ENTRY_BYTES = 2 * MAX_LOG_BYTES + 4096
-
-COVERAGE_FILES = (
-    "coverage.out",
-    "summary.txt",
-    "index.html",
-)
 
 RECORD_FIELDS = {
     "schemaVersion",
@@ -71,11 +68,11 @@ def _valid_log(log):
     return validate_test_log(log, limit=MAX_LOG_BYTES)
 
 
-def _coverage_identities(root):
+def _coverage_identities(root, profile):
     identities = {}
 
     for name in COVERAGE_FILES:
-        path = f"dist/coverage/{name}"
+        path = f"{profile.coverage_directory}/{name}"
 
         metadata = _file_status(root, path)
 
@@ -87,12 +84,12 @@ def _coverage_identities(root):
     return identities
 
 
-def _cache_directory(root, create):
+def _cache_directory(root, profile, create):
     current = root
 
     for component in (
         ".git",
-        "hvc-qualification-cache",
+        profile.cache_directory,
         "tests",
     ):
         current = current / component
@@ -194,8 +191,9 @@ def store_success(root, key, log, exit_code):
             return False
 
         root = _repository(root)
+        profile = load_profile(root)
 
-        coverage = _coverage_identities(root)
+        coverage = _coverage_identities(root, profile)
 
         if coverage is None:
             return False
@@ -221,7 +219,7 @@ def store_success(root, key, log, exit_code):
         if len(payload) > MAX_ENTRY_BYTES:
             return False
 
-        directory = _cache_directory(root, create=True)
+        directory = _cache_directory(root, profile, create=True)
         path = directory / f"{key}.json"
 
         _regular_entry(path)
@@ -245,8 +243,9 @@ def load_success(root, key):
 
     try:
         root = _repository(root)
+        profile = load_profile(root)
 
-        directory = _cache_directory(root, create=False)
+        directory = _cache_directory(root, profile, create=False)
         path = directory / f"{key}.json"
 
         if not _regular_entry(path):
@@ -263,7 +262,7 @@ def load_success(root, key):
         if not _valid_record(record, key):
             return None
 
-        if _coverage_identities(root) != record["coverage"]:
+        if _coverage_identities(root, profile) != record["coverage"]:
             return None
 
         return CachedTestResult(
@@ -289,8 +288,9 @@ def invalidate_success(root, key):
 
     try:
         root = _repository(root)
+        profile = load_profile(root)
 
-        directory = _cache_directory(root, create=False)
+        directory = _cache_directory(root, profile, create=False)
         path = directory / f"{key}.json"
 
         if _regular_entry(path):
