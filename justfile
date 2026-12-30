@@ -72,7 +72,7 @@ verify-all-cached:
 # Execute only the canonical Go test gate with a local result cache.
 [positional-arguments]
 verify-tests-cached *options:
-    GOTOOLCHAIN=local python3 -B scripts/qualification/cache_gate.py "$@"
+    GOTOOLCHAIN=local python3 -B -m tools.qualification_cache.gate "$@"
 
 # Finalize a qualified milestone using validated local test cache evidence.
 [positional-arguments]

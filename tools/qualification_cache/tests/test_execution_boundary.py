@@ -9,7 +9,7 @@ from pathlib import Path
 NAMESPACE = runpy.run_path(
     str(
         Path(__file__).with_name(
-            "qualification-cache-execution-test.py"
+            "test_execution.py"
         )
     )
 )
@@ -17,7 +17,7 @@ NAMESPACE = runpy.run_path(
 KEY = NAMESPACE["KEY"]
 SUCCESS_LOG = NAMESPACE["SUCCESS_LOG"]
 
-from cache_execution import run_test_gate
+from tools.qualification_cache.execution import run_test_gate
 
 
 class QualificationCacheExecutionBoundaryTests(unittest.TestCase):

@@ -37,7 +37,7 @@ for check in "${checks[@]}"; do
     check_started_at=$SECONDS
 
     if [[ "$local_test_cache" == true && "$check" == verify-tests.sh ]]; then
-        python3 -B "$ROOT/scripts/qualification/cache_gate.py"
+        python3 -B -m tools.qualification_cache.gate
         continue
     fi
 

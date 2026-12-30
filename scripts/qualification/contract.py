@@ -4,6 +4,19 @@ import json
 import re
 import unicodedata
 from pathlib import Path
+import sys
+
+# Support the existing direct qualification script entry points.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.development_support.contracts import (
+    ContractError,
+    _require,
+    _unique_object,
+    _reject_constant,
+    _matches,
+    _valid_path,
+)
 
 
 MAX_MANIFEST_BYTES = 65536
@@ -39,51 +52,10 @@ REQUIRED_ROLES = {
 }
 
 
-class ContractError(ValueError):
-    """Invalid development milestone contract."""
-
-
-def _require(condition, message):
-    if not condition:
-        raise ContractError(message)
-
-
-def _unique_object(pairs):
-    result = {}
-
-    for key, value in pairs:
-        _require(key not in result, "Duplicate JSON object key")
-        result[key] = value
-
-    return result
-
-
-def _reject_constant(_value):
-    raise ContractError("Non-finite JSON value")
-
-
 def _fields(value, expected, message):
     _require(
         isinstance(value, dict) and set(value) == expected,
         message,
-    )
-
-
-def _matches(value, pattern):
-    return isinstance(value, str) and re.fullmatch(pattern, value) is not None
-
-
-def _valid_path(value):
-    if not isinstance(value, str) or not 1 <= len(value) <= 512:
-        return False
-
-    parts = value.split("/")
-
-    return all(
-        _matches(part, r"[A-Za-z0-9_.-]+")
-        and part.casefold() not in {".", "..", ".git"}
-        and not part.startswith("-")
-        for part in parts
     )
 
 

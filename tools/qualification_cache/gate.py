@@ -7,23 +7,23 @@ import tempfile
 import time
 from pathlib import Path
 
-from cache_execution import (
+from .execution import (
     TestGateResult,
     _execute_canonical,
     run_test_gate,
 )
 
-from cache_runtime import runtime_fingerprint
-from cache_storage import _digest, _valid_log
+from .runtime import runtime_fingerprint
+from .storage import _digest, _valid_log
 
-from commit import (
+from tools.development_support.evidence import (
     CACHED_TEST_START,
-    CommitError,
+    EvidenceError,
     MAX_LOG_BYTES,
     _read_evidence,
 )
 
-from repository import RepositoryError, _repository
+from tools.development_support.repository import RepositoryError, _repository
 
 
 def emit_result(result, log, duration, stream, *, replay=True):
@@ -155,7 +155,7 @@ def main():
         return 130
 
     except (
-        CommitError,
+        EvidenceError,
         RepositoryError,
         OSError,
         UnicodeError,

@@ -5,20 +5,20 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from cache_storage import (
+from .storage import (
     _digest,
     invalidate_success,
     load_success,
     store_success,
 )
 
-from commit import (
-    CommitError,
+from tools.development_support.evidence import (
+    EvidenceError,
     MAX_LOG_BYTES,
     _read_evidence,
 )
 
-from repository import (
+from tools.development_support.repository import (
     RepositoryError,
     _repository,
 )
@@ -86,7 +86,7 @@ def _store_execution(root, log_path, key, acquire):
         log = _read_evidence(log_path, MAX_LOG_BYTES)
 
     except (
-        CommitError,
+        EvidenceError,
         OSError,
         UnicodeError,
     ):

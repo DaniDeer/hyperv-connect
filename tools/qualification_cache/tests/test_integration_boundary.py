@@ -10,13 +10,13 @@ from pathlib import Path
 NAMESPACE = runpy.run_path(
     str(
         Path(__file__).with_name(
-            "qualification-cache-integration-test.py"
+            "test_integration.py"
         )
     )
 )
 
-from cache_execution import TestGateResult, _execute_canonical
-from cache_gate import emit_result
+from tools.qualification_cache.execution import TestGateResult, _execute_canonical
+from tools.qualification_cache.gate import emit_result
 from commit import CommitError, commit_qualified
 from finalize import CANONICAL_COMMAND, CACHED_CANONICAL_COMMAND
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 FIXTURE = Path(__file__).with_name(
-    "qualification-cache-inputs-test.py"
+    "test_inputs.py"
 )
 
 FIXTURE_NAMESPACE = runpy.run_path(str(FIXTURE))
@@ -62,7 +62,7 @@ class QualificationCacheInputsBoundaryTests(unittest.TestCase):
         original = self.key()
 
         self.write(
-            "scripts/qualification/cache_inputs.py",
+            "tools/qualification_cache/inputs.py",
             "# cache implementation\n",
         )
 

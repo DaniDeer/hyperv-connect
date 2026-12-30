@@ -7,17 +7,17 @@ import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
-from cache_runtime import runtime_fingerprint
+from tools.qualification_cache.runtime import runtime_fingerprint
 
 
 NAMESPACE = runpy.run_path(
     str(
         Path(__file__).with_name(
-            "qualification-cache-inputs-test.py"
+            "test_inputs.py"
         )
     )
 )

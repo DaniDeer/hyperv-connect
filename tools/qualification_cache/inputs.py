@@ -8,7 +8,7 @@ import stat
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 
-from repository import (
+from tools.development_support.repository import (
     RepositoryError,
     _file_status,
     _git,

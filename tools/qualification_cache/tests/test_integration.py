@@ -12,12 +12,12 @@ import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
-from cache_execution import TestGateResult
-from cache_gate import emit_result
+from tools.qualification_cache.execution import TestGateResult
+from tools.qualification_cache.gate import emit_result
 from commit import CommitError, GATES, _verify_canonical_evidence
 from finalize import finalize_qualification
 
@@ -25,7 +25,7 @@ from finalize import finalize_qualification
 NAMESPACE = runpy.run_path(
     str(
         Path(__file__).with_name(
-            "qualification-cache-storage-test.py"
+            "test_storage.py"
         )
     )
 )
@@ -170,7 +170,7 @@ class QualificationCacheIntegrationTests(unittest.TestCase):
             )
 
         self.write(
-            "scripts/qualification/cache_gate.py",
+            "tools/qualification_cache/gate.py",
             'print("cache-wrapper")\n',
         )
 

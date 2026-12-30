@@ -9,6 +9,12 @@ import sys
 from pathlib import Path
 
 from contract import _valid_commit_message, _valid_path
+from tools.development_support.evidence import (
+    CACHED_TEST_START,
+    MAX_LOG_BYTES,
+    EvidenceError,
+    _read_evidence as _read_bounded_evidence,
+)
 from repository import (
     RepositoryError,
     _baseline_tree,
@@ -30,9 +36,6 @@ GATES = (
 )
 
 
-CACHED_TEST_START = "=== Cached Go test evidence ==="
-
-MAX_LOG_BYTES = 16 * 1024 * 1024
 MAX_IDENTITY_BYTES = 256 * 600
 
 
@@ -75,25 +78,10 @@ def _evidence_directory(root, evidence, committed=False):
 
 
 def _read_evidence(path, limit):
-    descriptor = os.open(
-        path,
-        os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-    )
-
-    with os.fdopen(descriptor, "rb") as stream:
-        _require(
-            stat.S_ISREG(os.fstat(stream.fileno()).st_mode),
-            "Invalid qualification evidence file",
-        )
-
-        payload = stream.read(limit + 1)
-
-    _require(
-        len(payload) <= limit,
-        "Qualification evidence exceeds size limit",
-    )
-
-    return payload.decode("utf-8")
+    try:
+        return _read_bounded_evidence(path, limit)
+    except EvidenceError as error:
+        raise CommitError(str(error)) from error
 
 
 def _read_baseline(directory):
@@ -208,7 +196,7 @@ def _verify_canonical_evidence(directory):
 
             replay = replay[:-1]
 
-            from cache_storage import _valid_log
+            from tools.qualification_cache.storage import _valid_log
 
             _require(
                 _valid_log(replay)

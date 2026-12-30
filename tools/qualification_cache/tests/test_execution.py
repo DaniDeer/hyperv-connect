@@ -6,17 +6,17 @@ import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
-from cache_execution import run_test_gate
+from tools.qualification_cache.execution import run_test_gate
 
 
 NAMESPACE = runpy.run_path(
     str(
         Path(__file__).with_name(
-            "qualification-cache-storage-test.py"
+            "test_storage.py"
         )
     )
 )

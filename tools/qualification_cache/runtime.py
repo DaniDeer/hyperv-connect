@@ -11,8 +11,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from cache_inputs import fingerprint
-from repository import RepositoryError, _repository
+from .inputs import fingerprint
+from tools.development_support.repository import RepositoryError, _repository
 
 
 TEMPORARY_VARIABLES = frozenset({

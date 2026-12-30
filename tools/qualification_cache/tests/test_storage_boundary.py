@@ -12,14 +12,14 @@ from unittest.mock import patch
 NAMESPACE = runpy.run_path(
     str(
         Path(__file__).with_name(
-            "qualification-cache-storage-test.py"
+            "test_storage.py"
         )
     )
 )
 
 SUCCESS_LOG = NAMESPACE["SUCCESS_LOG"]
 
-import cache_storage
+from tools.qualification_cache import storage as cache_storage
 
 
 class QualificationCacheStorageBoundaryTests(unittest.TestCase):

@@ -8,12 +8,12 @@ from pathlib import Path
 NAMESPACE = runpy.run_path(
     str(
         Path(__file__).with_name(
-            "qualification-cache-runtime-test.py"
+            "test_runtime.py"
         )
     )
 )
 
-from cache_runtime import TEMPORARY_VARIABLES
+from tools.qualification_cache.runtime import TEMPORARY_VARIABLES
 
 
 class QualificationCacheRuntimeBoundaryTests(unittest.TestCase):

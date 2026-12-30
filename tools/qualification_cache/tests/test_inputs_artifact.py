@@ -8,7 +8,7 @@ from pathlib import Path
 NAMESPACE = runpy.run_path(
     str(
         Path(__file__).with_name(
-            "qualification-cache-inputs-test.py"
+            "test_inputs.py"
         )
     )
 )

@@ -7,17 +7,17 @@ import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 sys.path.insert(0, str(ROOT / "scripts/qualification"))
 
-from cache_storage import load_success, store_success
+from tools.qualification_cache.storage import load_success, store_success
 
 
 FIXTURE_NAMESPACE = runpy.run_path(
     str(
         Path(__file__).with_name(
-            "qualification-cache-inputs-test.py"
+            "test_inputs.py"
         )
     )
 )

@@ -9,18 +9,18 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from commit import (
-    CommitError,
+from tools.development_support.evidence import (
+    EvidenceError,
     MAX_LOG_BYTES,
     _read_evidence,
 )
 
-from contract import (
+from tools.development_support.contracts import (
     _reject_constant,
     _unique_object,
 )
 
-from repository import (
+from tools.development_support.repository import (
     RepositoryError,
     _file_status,
     _identity,
@@ -299,7 +299,7 @@ def load_success(root, key):
         )
 
     except (
-        CommitError,
+        EvidenceError,
         RepositoryError,
         OSError,
         UnicodeError,
