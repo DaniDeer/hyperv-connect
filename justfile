@@ -59,3 +59,22 @@ qualification-green evidence:
 [positional-arguments]
 qualification-boundary evidence:
     python3 -B scripts/qualification/phases.py boundary -- "$1"
+
+# Execute complete canonical milestone qualification.
+[positional-arguments]
+qualification-final evidence:
+    python3 -B scripts/qualification/finalize.py -- "$1"
+
+# Execute all quality gates with an explicitly enabled local test cache.
+verify-all-cached:
+    bash scripts/verify-all.sh --local-test-cache
+
+# Execute only the canonical Go test gate with a local result cache.
+[positional-arguments]
+verify-tests-cached *options:
+    GOTOOLCHAIN=local python3 -B scripts/qualification/cache_gate.py "$@"
+
+# Finalize a qualified milestone using validated local test cache evidence.
+[positional-arguments]
+qualification-final-cached evidence:
+    python3 -B scripts/qualification/finalize.py --cached -- "$1"

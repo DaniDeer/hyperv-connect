@@ -29,6 +29,9 @@ GATES = (
     "documentation",
 )
 
+
+CACHED_TEST_START = "=== Cached Go test evidence ==="
+
 MAX_LOG_BYTES = 16 * 1024 * 1024
 MAX_IDENTITY_BYTES = 256 * 600
 
@@ -153,10 +156,17 @@ def _verify_canonical_evidence(directory):
         MAX_LOG_BYTES,
     )
 
-    lines = payload.splitlines()
+    raw_lines = payload.splitlines(keepends=True)
+
+    lines = [
+        line.rstrip("\r\n")
+        for line in raw_lines
+    ]
 
     observed = []
     summary = []
+    cache_starts = []
+    cache_ends = []
 
     for index, line in enumerate(lines):
         match = re.fullmatch(
@@ -167,11 +177,60 @@ def _verify_canonical_evidence(directory):
         if match:
             observed.append((index, match.group(1)))
 
+        if line == CACHED_TEST_START:
+            cache_starts.append(index)
+
+        if line.startswith("CACHED:"):
+            match = re.fullmatch(
+                r"CACHED: verify-tests\.sh "
+                r"\(input=([0-9a-f]{64}) log=([0-9a-f]{64})\)",
+                line,
+            )
+
+            _require(
+                match is not None
+                and len(cache_starts) == 1
+                and not cache_ends
+                and bool(observed)
+                and observed[-1][1] == "code"
+                and observed[-1][0] < cache_starts[0] < index,
+                "Invalid cached qualification evidence",
+            )
+
+            replay = "".join(
+                raw_lines[cache_starts[0] + 1:index]
+            )
+
+            _require(
+                replay.endswith("\n"),
+                "Incomplete cached test evidence",
+            )
+
+            replay = replay[:-1]
+
+            from cache_storage import _valid_log
+
+            _require(
+                _valid_log(replay)
+                and hashlib.sha256(
+                    replay.encode("utf-8")
+                ).hexdigest() == match.group(2),
+                "Cached test evidence identity mismatch",
+            )
+
+            cache_ends.append(index)
+            observed.append((index, "tests"))
+
         if re.fullmatch(
             r"All 6 quality gates passed in [0-9]+s\.",
             line,
         ):
             summary.append(index)
+
+    _require(
+        len(cache_starts) == len(cache_ends) <= 1,
+        "Incomplete cached qualification evidence",
+    )
 
     _require(
         tuple(gate for _, gate in observed) == GATES,
@@ -182,7 +241,6 @@ def _verify_canonical_evidence(directory):
         len(summary) == 1 and summary[0] > observed[-1][0],
         "Missing canonical qualification completion evidence",
     )
-
 
 def _head(root):
     return _git(root, "rev-parse", "HEAD").stdout.decode("ascii").strip()

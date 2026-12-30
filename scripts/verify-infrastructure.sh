@@ -71,6 +71,22 @@ python3 -B tests/infrastructure/qualification-test-runner-boundary-test.py
 python3 -B tests/infrastructure/qualification-phases-test.py
 python3 -B tests/infrastructure/qualification-phases-boundary-test.py
 
+echo "=== Final qualification and local test cache ==="
+python3 -B tests/infrastructure/qualification-finalize-test.py
+python3 -B tests/infrastructure/qualification-finalize-boundary-test.py
+python3 -B tests/infrastructure/qualification-cache-inputs-test.py
+python3 -B tests/infrastructure/qualification-cache-inputs-boundary-test.py
+python3 -B tests/infrastructure/qualification-cache-inputs-artifact-test.py
+python3 -B tests/infrastructure/qualification-cache-storage-test.py
+python3 -B tests/infrastructure/qualification-cache-storage-boundary-test.py
+python3 -B tests/infrastructure/qualification-cache-execution-test.py
+python3 -B tests/infrastructure/qualification-cache-execution-boundary-test.py
+python3 -B tests/infrastructure/qualification-cache-runtime-test.py
+python3 -B tests/infrastructure/qualification-cache-runtime-boundary-test.py
+python3 -B tests/infrastructure/qualification-cache-integration-test.py
+python3 -B tests/infrastructure/qualification-cache-integration-boundary-test.py
+python3 -B tests/infrastructure/qualification-cache-replay-test.py
+
 echo "=== Targeted Nix store maintenance ==="
 python3 -B tests/infrastructure/nix-store-maintenance-test.py
 python3 -B tests/infrastructure/nix-store-maintenance-boundary-test.py

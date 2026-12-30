@@ -79,6 +79,32 @@ Coverage and documentation artifacts are regenerated and
 verified on every canonical run; restoring the Nix cache
 does not restore or stand in for those qualification results.
 
+## Local qualification result cache
+
+Local development supports an independent, opt-in cache for
+successful execution of the canonical Go test quality gate.
+
+Use `just qualification-final-cached EVIDENCE` or
+`just verify-all-cached` to explicitly enable local reuse.
+Use `just verify-tests-cached require-hit` to verify an
+existing cached result without executing tests on a miss.
+
+The cache checks source and fixture identities, effective
+Go and compiler settings, platform identity, relevant
+environment settings, and existing coverage artifacts.
+
+Unqualified external inputs or invalid evidence cause
+cache bypass or a new test execution. Cache hits are
+explicitly identified in canonical qualification evidence.
+
+The local result cache is stored under
+`.git/hvc-qualification-cache`. It is not shared with hosted
+CI and is not included in the Nix store cache.
+
+The local cache cannot replace native system acceptance,
+security analysis, or independently executed qualification
+regressions. A fresh qualification remains available.
+
 ## First trusted-main qualification
 
 The first trusted-main population completed in workflow

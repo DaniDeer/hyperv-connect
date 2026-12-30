@@ -251,6 +251,8 @@ qualified Go development milestones.
 - `just qualification-red EVIDENCE`
 - `just qualification-green EVIDENCE`
 - `just qualification-boundary EVIDENCE`
+- `just qualification-final EVIDENCE`
+- `just qualification-final-cached EVIDENCE`
 
 Establish the qualification session from a clean baseline
 before creating milestone-specific source files.
@@ -265,6 +267,25 @@ the tracked source tree, under `.git/hvc-qualification`.
 Run the complete canonical quality gate before integration.
 Focused qualification phases do not replace canonical
 milestone qualification.
+
+Use cached finalization only for explicitly selected local
+development qualification. The local cache may reuse the
+canonical Go test gate after validating its complete input
+identity, successful execution evidence, and coverage
+artifact identities.
+
+RED, GREEN, and Boundary regressions always execute.
+Infrastructure, formatting, code, security, and documentation
+gates always execute during milestone finalization.
+
+Use `just verify-tests-cached require-hit` to independently
+check an existing cache result without starting a new test
+execution on a cache miss.
+
+Keep the local qualification result cache under
+`.git/hvc-qualification-cache`. Do not commit or publish it.
+Hosted CI continues to execute `just verify-all` or its
+canonical script without the local result cache.
 
 ### Native Acceptance
 
