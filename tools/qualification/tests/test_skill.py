@@ -46,6 +46,10 @@ class QualificationSkillTests(unittest.TestCase):
             "# Architecture\n"
         )
 
+        (root / "qualification.toml").write_bytes(
+            (ROOT / "qualification.toml").read_bytes()
+        )
+
         git("add", "--all")
 
         git(

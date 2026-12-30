@@ -18,7 +18,14 @@ NAMESPACE = runpy.run_path(
 from tools.qualification_cache.execution import TestGateResult, _execute_canonical
 from tools.qualification_cache.gate import emit_result
 from tools.qualification.commit import CommitError, commit_qualified
-from tools.qualification.finalize import CANONICAL_COMMAND, CACHED_CANONICAL_COMMAND
+from tools.qualification.config import load_profile
+
+
+ROOT = Path(__file__).resolve().parents[3]
+PROFILE = load_profile(ROOT)
+
+CANONICAL_COMMAND = PROFILE.fresh_command
+CACHED_CANONICAL_COMMAND = PROFILE.cached_command
 
 
 KEY = NAMESPACE["KEY"]
@@ -141,6 +148,15 @@ class CacheIntegrationBoundaryTests(unittest.TestCase):
         }.items():
             fixture.git("config", key, value)
 
+        profile = (ROOT / "qualification.toml").read_bytes()
+
+        (root / "qualification.toml").write_bytes(profile)
+
+        fixture.git("add", "qualification.toml")
+        fixture.git(
+            "commit", "-qm", "Declare fixture qualification profile"
+        )
+
         baseline = fixture.git(
             "rev-parse", "HEAD"
         ).stdout.decode().strip()
@@ -159,6 +175,10 @@ class CacheIntegrationBoundaryTests(unittest.TestCase):
 
         (directory / "source-revision.txt").write_text(
             baseline + "\n"
+        )
+
+        (directory / "profile.sha256").write_text(
+            hashlib.sha256(profile).hexdigest() + "\n"
         )
 
         digest = hashlib.sha256(

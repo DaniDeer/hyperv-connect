@@ -93,8 +93,14 @@ def _selection(suite, phase, repetitions):
     return selected, count
 
 
-def build_test_command(suite, phase, repetitions):
+def build_test_command(suite, phase, repetitions, *, timeout_seconds):
     """Build the exact declared Go regression command."""
+    _require(
+        type(timeout_seconds) is int
+        and 1 <= timeout_seconds <= 3600,
+        "Invalid Go test timeout",
+    )
+
     selected, count = _selection(suite, phase, repetitions)
 
     pattern = "^(" + "|".join(selected) + ")$"
@@ -106,7 +112,7 @@ def build_test_command(suite, phase, repetitions):
         "-json",
         "-race",
         f"-count={count}",
-        "-timeout=180s",
+        f"-timeout={timeout_seconds}s",
         "-run",
         pattern,
         suite["package"],

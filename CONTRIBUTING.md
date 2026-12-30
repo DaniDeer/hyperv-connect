@@ -47,6 +47,16 @@ publish them separately using `just push EVIDENCE`.
 The [qualification runner module](tools/qualification/README.md)
 documents the manifest, lifecycle, evidence, and file operations.
 
+Project qualification policy is configured through
+[qualification.toml](qualification.toml).
+It declares the evidence directory, Go test and subprocess
+timeouts, ordered quality gates, and canonical commands.
+
+Each milestone uses the committed baseline profile.
+Changes to the profile become effective for later milestones
+after integration, not for the milestone qualifying those
+changes.
+
 Milestones support declared additions, modifications, and
 deletions. Moves and renames use a deletion and an addition.
 Declare these operations before starting the qualification
@@ -91,6 +101,10 @@ Local developers may explicitly select `just verify-all-cached`
 or `just qualification-final-cached EVIDENCE` to reuse a
 previously successful canonical Go test gate when its complete
 input and evidence identities remain valid.
+
+Cached milestone finalization must also be enabled by the
+committed qualification profile. The separate cache profile
+controls result acquisition, storage and invalidation.
 
 See the [local qualification cache](tools/qualification_cache/README.md)
 for configuration, cache granularity and trust boundaries.

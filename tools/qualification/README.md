@@ -14,6 +14,8 @@ It does not replace native system acceptance.
 
 | Component | Responsibility |
 | --- | --- |
+| `config.py` | Strict immutable project profile acquisition |
+| `profile_binding.py` | Committed baseline profile and evidence identities |
 | `contract.py` | Strict milestone manifest validation |
 | `repository.py` | Repository scope and file operation identities |
 | `test_runner.py` | Structured Go test execution and result validation |
@@ -48,10 +50,81 @@ The current implementation uses:
 No additional Python packages are required.
 
 The runner currently targets Git-based Go development
-milestones. Project-specific canonical command settings
-and evidence locations are still established in the
-implementation. Declarative project configuration is
-a separate development milestone.
+milestones. Project-specific execution policy is declared
+outside the implementation.
+
+## Project configuration
+
+The project profile is declared in
+[qualification.toml](../../qualification.toml).
+
+| Field | Responsibility |
+| --- | --- |
+| `schema_version` | Supported profile format version |
+| `evidence_directory` | Qualification evidence directory within Git metadata |
+| `go_test_timeout_seconds` | Timeout passed to the Go test process |
+| `go_process_timeout_seconds` | Maximum subprocess execution duration |
+| `gates` | Expected ordered canonical quality gate identifiers |
+| `fresh_command` | Argument vector for fresh canonical qualification |
+| `cached_command` | Optional argument vector for cached qualification |
+
+The supported profile schema version is 1.
+
+The profile is strictly validated. Unknown and duplicate
+fields, invalid command arguments, unsafe evidence directory
+names and inconsistent timeouts are rejected.
+
+The command settings are argument vectors, not shell
+expressions. They are executed without shell interpolation.
+
+An empty `cached_command` disables cached milestone
+finalization. A configured cached command must differ
+from the fresh command and requires the `tests` gate.
+
+The qualification runner remains independent of the cache
+implementation. Cache input and storage policies are
+configured separately in
+[qualification-cache.toml](../../qualification-cache.toml).
+
+### Baseline-bound policy
+
+A qualification session acquires the project profile
+from its committed Git baseline, not from a mutable
+working-tree file.
+
+The exact profile byte identity is recorded in
+`profile.sha256` and validated throughout phase execution,
+finalization, controlled commit and publication.
+
+A declared modification to the project profile is qualified
+using the previous committed profile. The replacement
+becomes effective for subsequent qualification sessions
+after integration.
+
+Publication validates the profile of the qualified commit's
+parent, even when the qualified commit changes the profile.
+
+Missing or invalid baseline profiles and missing or
+inconsistent profile identities prevent qualification.
+There is no implicit default project profile.
+
+### Reuse in other projects
+
+The qualification module can be reused with the shared
+development support module, Python, Git and Go.
+
+A consuming project provides its own committed
+`qualification.toml`, canonical quality gate commands,
+project-facing command interface and milestone manifests.
+
+The optional cache module is not required for fresh
+qualification.
+
+Canonical commands must implement the documented ordered
+gate completion evidence contract. Reusing the module
+does not implicitly qualify a different project's gates.
+
+The current structured test runner is Go-specific.
 
 ## Milestone declaration
 
@@ -117,7 +190,8 @@ and unsafe file types are rejected.
 
 ## Development workflow
 
-Start with a clean committed source baseline.
+Start with a clean committed source baseline containing
+a valid project qualification profile.
 
 Copy an example manifest into the local qualification
 evidence directory and replace all example values.
@@ -194,8 +268,13 @@ result reuse:
 just qualification-final-cached EVIDENCE
 ~~~
 
+Cached finalization must be enabled by the bound project
+profile and explicitly selected for the current execution.
+
 Only the canonical Go test gate supports cached qualification
-results. All other quality gates execute.
+results. All other declared quality gates execute.
+
+Fresh finalization rejects cached test evidence.
 
 RED, GREEN, and Boundary tests always execute independently.
 
@@ -225,7 +304,10 @@ The publication command does not force-push.
 
 ## Evidence contract
 
-Qualification evidence resides under:
+Qualification evidence resides within the directory
+configured by the committed project profile.
+
+For hyperv-connect the configured location is:
 
 ~~~text
 .git/hvc-qualification/
@@ -236,6 +318,7 @@ Qualification evidence resides under:
 | `manifest.json` | Declared milestone |
 | `manifest.sha256` | Bound manifest identity |
 | `source-revision.txt` | Baseline commit identity |
+| `profile.sha256` | Exact committed project profile identity |
 | `red.json` | Independent RED evidence |
 | `green.json` | Qualified implementation |
 | `boundary.json` | Qualified supplementary regressions |
@@ -275,6 +358,8 @@ deletion.
 The runner verifies:
 
 - Clean and explicitly declared source baselines.
+- Committed project policy and exact profile identities.
+- Ordered canonical gate evidence and explicit cache authorization.
 - Exact phase-specific repository scope.
 - Independent predecessor regression identities.
 - Actual SHA-256 identities of qualified file contents.
@@ -314,6 +399,18 @@ Focused deletion regressions:
 python3 -B -m unittest discover \
     -s tools/qualification/tests \
     -p 'test_deletion*.py' -q
+~~~
+
+Focused project profile and lifecycle regressions:
+
+~~~bash
+python3 -B -m unittest discover \
+    -s tools/qualification/tests \
+    -p 'test_profile*.py' -q
+
+python3 -B -m unittest discover \
+    -s tools/qualification/tests \
+    -p 'test_config*.py' -q
 ~~~
 
 The canonical infrastructure gate executes the module suite.

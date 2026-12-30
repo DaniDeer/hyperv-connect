@@ -39,7 +39,10 @@ class QualificationCommitTests(unittest.TestCase):
 
         self.write("README.md", "Baseline\n")
 
-        self.git("add", "README.md")
+        profile = (ROOT / "qualification.toml").read_bytes()
+        (self.root / "qualification.toml").write_bytes(profile)
+
+        self.git("add", "README.md", "qualification.toml")
         self.git("commit", "--quiet", "-m", "Initial fixture")
 
         self.baseline = self.git("rev-parse", "HEAD")
@@ -58,6 +61,10 @@ class QualificationCommitTests(unittest.TestCase):
 
         (self.evidence / "source-revision.txt").write_text(
             self.baseline + "\n"
+        )
+
+        (self.evidence / "profile.sha256").write_text(
+            hashlib.sha256(profile).hexdigest() + "\n"
         )
 
         identities = []

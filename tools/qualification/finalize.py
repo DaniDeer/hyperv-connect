@@ -25,6 +25,7 @@ from .phases import (
     _verify_predecessors,
     _write_new,
 )
+from .profile_binding import verify_profile_identity
 from .repository import (
     RepositoryError,
     _git,
@@ -32,22 +33,6 @@ from .repository import (
     record_change_identities,
     verify_change_identities,
     verify_scope,
-)
-
-
-CANONICAL_COMMAND = (
-    "nix",
-    "develop",
-    "--no-update-lock-file",
-    ".#docs",
-    "--command",
-    "just",
-    "verify-all",
-)
-
-CACHED_CANONICAL_COMMAND = (
-    *CANONICAL_COMMAND[:-1],
-    "verify-all-cached",
 )
 
 
@@ -185,7 +170,7 @@ def finalize_qualification(root, evidence, run=None, *, cached=False):
     attempt = None
 
     try:
-        root, directory, manifest, digest = _session(
+        root, directory, manifest, digest, profile = _session(
             root,
             evidence,
         )
@@ -198,6 +183,13 @@ def finalize_qualification(root, evidence, run=None, *, cached=False):
             manifest,
             digest,
         )
+
+        _require(
+            not cached or bool(profile.cached_command),
+            "Cached qualification is not enabled by the baseline profile",
+        )
+
+        command = profile.cached_command if cached else profile.fresh_command
 
         roles = {
             entry["role"]
@@ -223,9 +215,7 @@ def finalize_qualification(root, evidence, run=None, *, cached=False):
 
         returncode = executor(
             root,
-            list(
-                CACHED_CANONICAL_COMMAND if cached else CANONICAL_COMMAND
-            ),
+            list(command),
             log,
         )
 
@@ -239,7 +229,13 @@ def finalize_qualification(root, evidence, run=None, *, cached=False):
             "Canonical qualification failed",
         )
 
-        _verify_canonical_evidence(attempt)
+        _verify_canonical_evidence(
+            attempt,
+            profile,
+            allow_cached=cached,
+        )
+
+        verify_profile_identity(directory, profile)
 
         verify_scope(root, manifest, roles)
         verify_change_identities(
@@ -262,6 +258,7 @@ def finalize_qualification(root, evidence, run=None, *, cached=False):
         )
 
         _ensure_not_finalized(directory)
+        verify_profile_identity(directory, profile)
 
         present = {
             path: identity
@@ -309,6 +306,7 @@ def finalize_qualification(root, evidence, run=None, *, cached=False):
         CommitError,
         ContractError,
         RepositoryError,
+        RuntimeError,
         OSError,
         UnicodeError,
         ValueError,

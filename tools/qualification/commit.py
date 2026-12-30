@@ -21,6 +21,10 @@ from tools.development_support.evidence import (
     _read_evidence as _read_bounded_evidence,
     validate_test_log,
 )
+from .profile_binding import (
+    load_baseline_profile,
+    verify_profile_identity,
+)
 from .repository import (
     RepositoryError,
     DELETED_IDENTITY_PREFIX,
@@ -32,16 +36,6 @@ from .repository import (
     verify_change_identities,
     verify_identities,
     verify_scope,
-)
-
-
-GATES = (
-    "infrastructure",
-    "formatting",
-    "code",
-    "tests",
-    "security",
-    "documentation",
 )
 
 
@@ -57,11 +51,12 @@ def _require(condition, message):
         raise CommitError(message)
 
 
-def _evidence_directory(root, evidence, committed=False):
+def _evidence_directory(root, evidence, *, profile, committed=False):
     _require(
         isinstance(evidence, str)
         and re.fullmatch(
-            r"\.git/hvc-qualification/[A-Za-z0-9][A-Za-z0-9._-]{0,127}",
+            rf"\.git/{re.escape(profile.evidence_directory)}/"
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",
             evidence,
         ) is not None,
         "Invalid qualification evidence directory",
@@ -236,7 +231,7 @@ def _read_identities(directory):
     return identities
 
 
-def _verify_canonical_evidence(directory):
+def _verify_canonical_evidence(directory, profile, *, allow_cached=True):
     payload = _read_evidence(
         directory / "canonical.log",
         MAX_LOG_BYTES,
@@ -256,7 +251,7 @@ def _verify_canonical_evidence(directory):
 
     for index, line in enumerate(lines):
         match = re.fullmatch(
-            r"PASS: verify-([a-z-]+)\.sh \([0-9]+s\)",
+            r"PASS: verify-([a-z0-9-]+)\.sh \([0-9]+s\)",
             line,
         )
 
@@ -277,9 +272,13 @@ def _verify_canonical_evidence(directory):
                 match is not None
                 and len(cache_starts) == 1
                 and not cache_ends
-                and bool(observed)
-                and observed[-1][1] == "code"
-                and observed[-1][0] < cache_starts[0] < index,
+                and allow_cached
+                and bool(profile.cached_command)
+                and "tests" in profile.gates
+                and tuple(gate for _, gate in observed)
+                == profile.gates[:profile.gates.index("tests")]
+                and (not observed or observed[-1][0] < cache_starts[0])
+                and cache_starts[0] < index,
                 "Invalid cached qualification evidence",
             )
 
@@ -306,7 +305,7 @@ def _verify_canonical_evidence(directory):
             observed.append((index, "tests"))
 
         if re.fullmatch(
-            r"All 6 quality gates passed in [0-9]+s\.",
+            rf"All {len(profile.gates)} quality gates passed in [0-9]+s\.",
             line,
         ):
             summary.append(index)
@@ -317,7 +316,7 @@ def _verify_canonical_evidence(directory):
     )
 
     _require(
-        tuple(gate for _, gate in observed) == GATES,
+        tuple(gate for _, gate in observed) == profile.gates,
         "Incomplete or inconsistent canonical qualification evidence",
     )
 
@@ -581,17 +580,27 @@ def commit_qualified(root, evidence, message):
 
         root = _repository(root)
 
-        directory = _evidence_directory(root, evidence)
+        revision_before = _head(root)
+        profile = load_baseline_profile(root, revision_before)
+
+        directory = _evidence_directory(
+            root,
+            evidence,
+            profile=profile,
+        )
 
         baseline = _read_baseline(directory)
-        identities = _read_identities(directory)
-
-        _verify_canonical_evidence(directory)
 
         _require(
-            _head(root) == baseline,
+            revision_before == baseline,
             "Qualified baseline revision mismatch",
         )
+
+        verify_profile_identity(directory, profile)
+
+        identities = _read_identities(directory)
+
+        _verify_canonical_evidence(directory, profile)
 
         manifest = _manifest(root, baseline, identities)
 
@@ -612,11 +621,19 @@ def commit_qualified(root, evidence, message):
 
         _verify_filter_identity(root, present)
 
+        verify_profile_identity(directory, profile)
+
+        _require(
+            _head(root) == baseline,
+            "Qualified baseline revision changed",
+        )
+
         staged = True
 
         _git(root, "add", "-A", "--", *paths)
 
         _verify_staging(root, baseline, identities)
+        verify_profile_identity(directory, profile)
 
         _git(root, "commit", "-m", message)
 
@@ -638,7 +655,14 @@ def commit_qualified(root, evidence, message):
 
         return revision
 
-    except (CommitError, RepositoryError, OSError, UnicodeError) as error:
+    except (
+        CommitError,
+        RepositoryError,
+        RuntimeError,
+        ValueError,
+        OSError,
+        UnicodeError,
+    ) as error:
         if revision is not None:
             detail = f"Commit {revision} requires manual verification"
         elif staged:

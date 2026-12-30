@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[3]
 
 from tools.qualification_cache.execution import TestGateResult
 from tools.qualification_cache.gate import emit_result
-from tools.qualification.commit import CommitError, GATES, _verify_canonical_evidence
+from tools.qualification.commit import CommitError, _verify_canonical_evidence
+from tools.qualification.config import load_profile
 from tools.qualification.finalize import finalize_qualification
 
 
@@ -27,6 +28,9 @@ NAMESPACE = runpy.run_path(
         )
     )
 )
+
+PROFILE = load_profile(ROOT)
+GATES = PROFILE.gates
 
 KEY = NAMESPACE["KEY"]
 SUCCESS_LOG = NAMESPACE["SUCCESS_LOG"]
@@ -69,7 +73,7 @@ class QualificationCacheIntegrationTests(unittest.TestCase):
     def verify_evidence(self, content):
         (self.root / "canonical.log").write_text(content)
 
-        _verify_canonical_evidence(self.root)
+        _verify_canonical_evidence(self.root, PROFILE)
 
     def test_fresh_canonical_evidence(self):
         self.verify_evidence(canonical_log())

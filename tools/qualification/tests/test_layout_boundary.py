@@ -9,6 +9,8 @@ from pathlib import Path
 MODULE = Path(__file__).resolve().parents[1]
 
 COMPONENTS = {
+    "config",
+    "profile_binding",
     "contract",
     "repository",
     "test_runner",

@@ -35,7 +35,22 @@ class QualificationPhaseTests(unittest.TestCase):
         self.fixture.setUp()
 
         self.root = self.fixture.root
+
+        profile = (
+            DIRECTORY.parents[2] / "qualification.toml"
+        ).read_bytes()
+
+        (self.root / "qualification.toml").write_bytes(profile)
+
+        self.fixture.git("add", "qualification.toml")
+        self.fixture.git(
+            "commit", "-qm", "Declare fixture qualification profile"
+        )
+
+        self.fixture.baseline = self.fixture.git("rev-parse", "HEAD")
+
         self.manifest = self.fixture.manifest
+        self.manifest["baseline"] = self.fixture.baseline
         self.manifest["suites"][0]["controls"] = ["TestPlanInvalid"]
 
         self.directory = (
@@ -65,6 +80,10 @@ class QualificationPhaseTests(unittest.TestCase):
 
         (self.directory / "source-revision.txt").write_text(
             self.manifest["baseline"] + "\n"
+        )
+
+        (self.directory / "profile.sha256").write_text(
+            hashlib.sha256(profile).hexdigest() + "\n"
         )
 
         self.calls = []

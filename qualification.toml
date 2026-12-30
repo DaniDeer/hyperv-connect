@@ -1,0 +1,35 @@
+schema_version = 1
+
+evidence_directory = "hvc-qualification"
+
+go_test_timeout_seconds = 180
+go_process_timeout_seconds = 210
+
+gates = [
+    "infrastructure",
+    "formatting",
+    "code",
+    "tests",
+    "security",
+    "documentation",
+]
+
+fresh_command = [
+    "nix",
+    "develop",
+    "--no-update-lock-file",
+    ".#docs",
+    "--command",
+    "just",
+    "verify-all",
+]
+
+cached_command = [
+    "nix",
+    "develop",
+    "--no-update-lock-file",
+    ".#docs",
+    "--command",
+    "just",
+    "verify-all-cached",
+]

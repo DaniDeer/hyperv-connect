@@ -20,6 +20,9 @@ lifecycle and evidence contracts.
 ## 1. Declare the milestone
 
 - Verify that the repository has a clean committed baseline.
+- Require its valid committed `qualification.toml`.
+- Preserve the bound profile identity for the entire milestone.
+- Qualify profile changes under the previous committed policy.
 - Choose one coherent development milestone.
 - Identify the intended behavior and independent regressions.
 - Declare the exact implementation, regression, boundary,
@@ -32,7 +35,8 @@ lifecycle and evidence contracts.
 - Do not delete the independent regression or Boundary
   files of the current milestone.
 - Copy `assets/milestone.example.json` from this skill directory
-  to a working manifest under `.git/hvc-qualification/`.
+  to a working manifest under the declared local evidence root.
+- The hyperv-connect evidence root is `.git/hvc-qualification/`.
 - Replace every example value, including the baseline, package,
   paths, test names, milestone ID, and commit message.
 - Use literal Go test names, not regular expressions.
@@ -97,8 +101,9 @@ Run exactly one complete canonical qualification after the
 focused phases have succeeded:
 
 - `just qualification-final EVIDENCE` for fresh qualification.
-- `just qualification-final-cached EVIDENCE` when explicitly
-  authorized to reuse valid local Go test results.
+- `just qualification-final-cached EVIDENCE` when permitted
+  by the committed profile and explicitly authorized to reuse
+  valid local Go test results.
 
 RED, GREEN, and Boundary phases must actually execute.
 Security and all other non-test gates remain fresh.
@@ -118,6 +123,10 @@ After successful final qualification and applicable approval:
 
 Do not stage unrelated changes, force-push, bypass the
 qualification guards, or alter the recorded evidence.
+
+A missing or inconsistent baseline profile identity blocks
+integration and publication. Do not select a working-tree
+profile as a replacement for the committed policy.
 
 ## Reporting
 

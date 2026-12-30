@@ -51,6 +51,15 @@ same [quality gate orchestration](../../scripts/lib/quality-gates.sh).
 The qualification runner verifies a shared evidence contract
 without depending on internal cache storage.
 
+The separate [qualification.toml](../../qualification.toml)
+project profile controls whether cached milestone finalization
+is available. The committed baseline determines this policy.
+
+The cache profile controls result identity and storage.
+It does not authorize cached milestone finalization by itself.
+
+Fresh milestone finalization rejects cached test evidence.
+
 See the independent
 [qualification runner module](../qualification/README.md)
 for the development milestone lifecycle and evidence

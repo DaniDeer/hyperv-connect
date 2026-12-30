@@ -77,7 +77,7 @@ class QualificationTestRunnerTests(unittest.TestCase):
 
     def test_exact_command(self):
         try:
-            result = build_test_command(suite(), "red", 50)
+            result = build_test_command(suite(), "red", 50, timeout_seconds=180)
         except RunnerError as error:
             self.fail(f"Valid command rejected: {error}")
 
@@ -97,7 +97,7 @@ class QualificationTestRunnerTests(unittest.TestCase):
             ],
         )
 
-        boundary = build_test_command(suite(), "boundary", 50)
+        boundary = build_test_command(suite(), "boundary", 50, timeout_seconds=180)
 
         self.assertIn("-count=50", boundary)
 
@@ -237,13 +237,13 @@ class QualificationTestRunnerTests(unittest.TestCase):
         for phase in ("unknown", "", "-run"):
             with self.subTest(phase=phase):
                 with self.assertRaises(RunnerError):
-                    build_test_command(suite(), phase, 1)
+                    build_test_command(suite(), phase, 1, timeout_seconds=180)
 
         value = suite()
         value["red"] = ["Test.*"]
 
         with self.assertRaises(RunnerError):
-            build_test_command(value, "red", 1)
+            build_test_command(value, "red", 1, timeout_seconds=180)
 
 
 if __name__ == "__main__":

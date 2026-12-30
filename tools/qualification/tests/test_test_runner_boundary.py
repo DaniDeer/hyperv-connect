@@ -129,14 +129,14 @@ class QualificationTestRunnerBoundaryTests(unittest.TestCase):
         for count in (0, 101, True, "50"):
             with self.subTest(count=count):
                 with self.assertRaises(RunnerError):
-                    build_test_command(suite(), "boundary", count)
+                    build_test_command(suite(), "boundary", count, timeout_seconds=180)
 
     def test_duplicate_test_selection(self):
         value = suite()
         value["boundary"] = list(value["red"])
 
         with self.assertRaises(RunnerError):
-            build_test_command(value, "boundary", 1)
+            build_test_command(value, "boundary", 1, timeout_seconds=180)
 
     def test_actual_go_red_green_boundary(self):
         with tempfile.TemporaryDirectory(
@@ -185,7 +185,7 @@ class QualificationTestRunnerBoundaryTests(unittest.TestCase):
                 revisions = 2 if phase == "boundary" else 1
 
                 result = subprocess.run(
-                    build_test_command(suite(), phase, revisions),
+                    build_test_command(suite(), phase, revisions, timeout_seconds=180),
                     cwd=root,
                     env=environment,
                     capture_output=True,

@@ -272,18 +272,34 @@ or Boundary test evidence.
 Establish the qualification session from a clean baseline
 before creating milestone-specific source files.
 
+Project qualification policy is declared in
+`qualification.toml`. Use the profile from the committed
+baseline throughout the qualification lifecycle.
+
+A proposed profile change must be qualified under the
+previous committed policy. The new policy becomes effective
+in subsequent qualification sessions after integration.
+
+Do not bypass missing profile identities or introduce
+implicit project configuration fallbacks.
+
 Preserve the independent RED regressions throughout the
 session. Requalify GREEN after implementation corrections
 before establishing new Boundary evidence.
 
 Keep qualification manifests and execution evidence outside
-the tracked source tree, under `.git/hvc-qualification`.
+the tracked source tree, under the evidence directory
+declared by the committed project profile.
+
+The hyperv-connect evidence directory is
+`.git/hvc-qualification`.
 
 Run the complete canonical quality gate before integration.
 Focused qualification phases do not replace canonical
 milestone qualification.
 
-Use cached finalization only for explicitly selected local
+Use cached finalization only when permitted by the bound
+qualification profile and explicitly selected for local
 development qualification. The local cache may reuse the
 canonical Go test gate after validating its complete input
 identity, successful execution evidence, and coverage

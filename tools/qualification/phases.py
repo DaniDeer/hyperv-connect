@@ -14,6 +14,7 @@ from pathlib import Path
 from .commit import (
     CommitError,
     _evidence_directory,
+    _head,
     _read_evidence,
 )
 from .contract import (
@@ -29,6 +30,11 @@ from .repository import (
     verify_baseline,
     verify_change_identities,
     verify_scope,
+)
+from .profile_binding import (
+    load_baseline_profile,
+    record_profile_identity,
+    verify_profile_identity,
 )
 from .test_runner import (
     RunnerError,
@@ -100,6 +106,11 @@ def start_qualification(root, manifest_path):
 
         verify_baseline(root, manifest)
 
+        profile = load_baseline_profile(
+            root,
+            manifest["baseline"],
+        )
+
         git_directory = root / ".git"
 
         _require(
@@ -107,7 +118,7 @@ def start_qualification(root, manifest_path):
             "Expected regular Git metadata directory",
         )
 
-        base = git_directory / "hvc-qualification"
+        base = git_directory / profile.evidence_directory
         base.mkdir(exist_ok=True)
 
         _require(
@@ -134,11 +145,15 @@ def start_qualification(root, manifest_path):
             manifest["baseline"] + "\n",
         )
 
+        record_profile_identity(directory, profile)
+
         return directory.relative_to(root).as_posix()
 
     except (
         ContractError,
         RepositoryError,
+        RuntimeError,
+        ValueError,
         OSError,
     ) as error:
         raise PhaseError(str(error)) from error
@@ -147,7 +162,16 @@ def start_qualification(root, manifest_path):
 def _session(root, evidence):
     root = _repository(root)
 
-    directory = _evidence_directory(root, evidence)
+    revision = _head(root)
+    profile = load_baseline_profile(root, revision)
+
+    directory = _evidence_directory(
+        root,
+        evidence,
+        profile=profile,
+    )
+
+    verify_profile_identity(directory, profile)
 
     payload = _read_evidence(
         directory / "manifest.json",
@@ -172,11 +196,11 @@ def _session(root, evidence):
     ).strip()
 
     _require(
-        baseline == manifest["baseline"],
+        baseline == manifest["baseline"] == revision,
         "Qualification session baseline mismatch",
     )
 
-    return root, directory, manifest, digest
+    return root, directory, manifest, digest, profile
 
 
 def _receipt(directory, manifest, digest, phase):
@@ -335,11 +359,14 @@ def _log_output(path, content):
         stream.write(content or b"")
 
 
-def _execute_suite(root, attempt, suite, phase, repetitions, index, run):
+def _execute_suite(
+    root, attempt, suite, phase, repetitions, index, run, profile,
+):
     command = build_test_command(
         suite,
         phase,
         repetitions,
+        timeout_seconds=profile.go_test_timeout_seconds,
     )
 
     _write_new(
@@ -363,7 +390,7 @@ def _execute_suite(root, attempt, suite, phase, repetitions, index, run):
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=210,
+            timeout=profile.go_process_timeout_seconds,
             check=False,
         )
 
@@ -412,7 +439,7 @@ def qualify_phase(root, evidence, phase, run=None):
             "Invalid qualification phase",
         )
 
-        root, directory, manifest, digest = _session(
+        root, directory, manifest, digest, profile = _session(
             root,
             evidence,
         )
@@ -457,8 +484,10 @@ def qualify_phase(root, evidence, phase, run=None):
                 manifest["repetitions"],
                 index,
                 executor,
+                profile,
             )
 
+            verify_profile_identity(directory, profile)
             verify_scope(root, manifest, roles)
             verify_change_identities(
                 root,
@@ -497,6 +526,7 @@ def qualify_phase(root, evidence, phase, run=None):
         CommitError,
         RepositoryError,
         RunnerError,
+        RuntimeError,
         OSError,
         UnicodeError,
         ValueError,

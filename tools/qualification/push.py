@@ -17,6 +17,10 @@ from .commit import (
     _verify_canonical_evidence,
     _verify_commit,
 )
+from .profile_binding import (
+    load_baseline_profile,
+    verify_profile_identity,
+)
 from .repository import (
     RepositoryError,
     _git,
@@ -171,8 +175,15 @@ def _remote_revision(root, url, reference):
     return revision
 
 
-def _verify_local_milestone(root, directory):
+def _verify_local_milestone(root, directory, profile, expected_baseline):
     baseline = _read_baseline(directory)
+
+    _require(
+        baseline == expected_baseline,
+        "Qualified publication baseline mismatch",
+    )
+
+    verify_profile_identity(directory, profile)
 
     revision = _revision_file(
         directory / "committed-revision.txt"
@@ -183,7 +194,7 @@ def _verify_local_milestone(root, directory):
         "Current revision differs from qualified commit",
     )
 
-    _verify_canonical_evidence(directory)
+    _verify_canonical_evidence(directory, profile)
 
     identities = _read_identities(directory)
 
@@ -215,15 +226,24 @@ def push_qualified(root, evidence):
     try:
         root = _repository(root)
 
+        parent = _git(
+            root, "rev-parse", "HEAD^"
+        ).stdout.decode("ascii").strip()
+
+        profile = load_baseline_profile(root, parent)
+
         directory = _evidence_directory(
             root,
             evidence,
+            profile=profile,
             committed=True,
         )
 
         baseline, revision = _verify_local_milestone(
             root,
             directory,
+            profile,
+            parent,
         )
 
         receipt = directory / "published-revision.txt"
@@ -270,7 +290,7 @@ def push_qualified(root, evidence):
             "Remote publication identity verification failed",
         )
 
-        _verify_local_milestone(root, directory)
+        _verify_local_milestone(root, directory, profile, parent)
 
         if not recorded:
             with receipt.open("x", encoding="utf-8") as stream:
@@ -282,6 +302,8 @@ def push_qualified(root, evidence):
         PushError,
         CommitError,
         RepositoryError,
+        RuntimeError,
+        ValueError,
         OSError,
         UnicodeError,
     ) as error:
