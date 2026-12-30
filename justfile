@@ -29,3 +29,13 @@ nix-store-preview:
 # Delete exclusively unreferenced project source snapshots.
 nix-store-clean:
     python3 -B scripts/nix_store_maintenance.py clean
+
+# Commit exclusively qualified milestone changes.
+[positional-arguments]
+qualification-commit evidence message:
+    python3 -B scripts/qualification/commit.py -- "$1" "$2"
+
+# Publish exclusively an explicitly qualified milestone.
+[positional-arguments]
+push evidence:
+    python3 -B scripts/qualification/push.py -- "$1"

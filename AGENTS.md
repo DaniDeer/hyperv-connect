@@ -403,6 +403,22 @@ its experimental acceptance criteria have been satisfied.
 
 ## Git Workflow
 
+Use the controlled milestone integration commands for
+qualified development milestones:
+
+- `just qualification-commit EVIDENCE MESSAGE`
+- `just push EVIDENCE`
+
+The commit command verifies qualification evidence,
+baseline identity, authorized changes, staged content,
+and committed content.
+
+The push command independently verifies the qualified
+commit and its configured upstream branch.
+
+Commit and publication require separate explicit
+authorization. Never publish automatically after a commit.
+
 - Work on focused branches.
 - Keep changes small and reviewable.
 - Preserve unrelated working tree changes.

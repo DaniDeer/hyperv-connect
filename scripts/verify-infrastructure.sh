@@ -59,6 +59,12 @@ echo "=== Repository qualification guards ==="
 python3 -B tests/infrastructure/qualification-repository-test.py
 python3 -B tests/infrastructure/qualification-repository-boundary-test.py
 
+echo "=== Controlled milestone integration ==="
+python3 -B tests/infrastructure/qualification-commit-test.py
+python3 -B tests/infrastructure/qualification-commit-boundary-test.py
+python3 -B tests/infrastructure/qualification-push-test.py
+python3 -B tests/infrastructure/qualification-push-boundary-test.py
+
 echo "=== Targeted Nix store maintenance ==="
 python3 -B tests/infrastructure/nix-store-maintenance-test.py
 python3 -B tests/infrastructure/nix-store-maintenance-boundary-test.py
