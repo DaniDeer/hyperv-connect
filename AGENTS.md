@@ -229,6 +229,8 @@ Individual verification responsibilities are:
 | verify-documentation.sh | Documentation and generated-site validation |
 
 Run relevant focused checks during implementation.
+Use `just test-dev` for optional package-cached feedback,
+but never as a replacement for fresh qualification phases.
 
 Run the complete canonical quality gate before
 qualifying a milestone for integration.
@@ -287,8 +289,12 @@ Use `just verify-tests-cached require-hit` to independently
 check an existing cache result without starting a new test
 execution on a cache miss.
 
-Keep the local qualification result cache under
-`.git/hvc-qualification-cache`. Do not commit or publish it.
+Configure local result caching through `qualification-cache.toml`.
+Follow the [qualification cache module documentation](tools/qualification_cache/README.md)
+for configuration and cache identity requirements.
+
+Keep local qualification cache records within the declared
+cache directory under `.git/`. Do not commit or publish them.
 Hosted CI continues to execute `just verify-all` or its
 canonical script without the local result cache.
 

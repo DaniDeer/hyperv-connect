@@ -78,3 +78,8 @@ verify-tests-cached *options:
 [positional-arguments]
 qualification-final-cached evidence:
     python3 -B scripts/qualification/finalize.py --cached -- "$1"
+
+# Execute focused race-enabled development tests with native Go caching.
+[positional-arguments]
+test-dev *packages:
+    if (($# == 0)); then set -- ./...; fi; GOTOOLCHAIN=local go test -mod=readonly -race -timeout=180s "$@"

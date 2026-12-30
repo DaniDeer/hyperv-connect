@@ -50,6 +50,7 @@ bash tests/infrastructure/just-toolchain-test.sh
 echo "=== Canonical Just recipe regression ==="
 
 bash tests/infrastructure/just-recipes-test.sh
+bash tests/infrastructure/just-development-test.sh
 
 echo "=== Declarative qualification contracts ==="
 python3 -B tests/infrastructure/qualification-contract-test.py

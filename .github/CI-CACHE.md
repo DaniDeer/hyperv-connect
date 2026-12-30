@@ -97,9 +97,13 @@ Unqualified external inputs or invalid evidence cause
 cache bypass or a new test execution. Cache hits are
 explicitly identified in canonical qualification evidence.
 
-The local result cache is stored under
-`.git/hvc-qualification-cache`. It is not shared with hosted
-CI and is not included in the Nix store cache.
+The local result cache is configured in
+`qualification-cache.toml` and stored within `.git/`.
+It is not shared with hosted CI and is not included in
+the Nix store cache.
+
+See the [self-contained qualification cache module](../tools/qualification_cache/README.md)
+for its architecture, configuration and cache granularity.
 
 The local cache cannot replace native system acceptance,
 security analysis, or independently executed qualification

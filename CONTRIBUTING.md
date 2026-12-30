@@ -32,6 +32,18 @@ bash .devcontainer/bootstrap.sh
 
 Use Conventional Commits and keep changes small and reviewable.
 
+Discover development commands with `just --list`.
+Use `just test-dev` for fast race-enabled package tests or
+provide individual package paths, for example
+`just test-dev ./internal/acceptance/guest`.
+
+Use the repository's [qualification skill](.agents/skills/hvc-qualification/SKILL.md)
+for independently qualified development milestones.
+Run focused RED, GREEN and Boundary phases before the
+complete milestone qualification. Commit qualified milestones
+using `just qualification-commit EVIDENCE MESSAGE` and
+publish them separately using `just push EVIDENCE`.
+
 ## Code Quality
 
 - Follow idiomatic Go conventions.
@@ -49,7 +61,7 @@ Run the complete local quality gate before submitting
 changes for integration:
 
 ```bash
-nix develop --no-update-lock-file --command ./scripts/verify-all.sh
+nix develop --no-update-lock-file .#docs --command just verify-all
 ```
 
 The canonical verification scripts cover:
@@ -63,10 +75,20 @@ The canonical verification scripts cover:
 | Security | Go vulnerability verification |
 | Documentation | Markdown, links, Zensical, and Mermaid |
 
-Individual verification scripts may be used for
-focused development iterations.
+Use the individual `just verify-*` recipes for focused
+quality gate execution.
 
-Coverage artifacts are generated under dist/coverage.
+Local developers may explicitly select `just verify-all-cached`
+or `just qualification-final-cached EVIDENCE` to reuse a
+previously successful canonical Go test gate when its complete
+input and evidence identities remain valid.
+
+See the [local qualification cache](tools/qualification_cache/README.md)
+for configuration, cache granularity and trust boundaries.
+Native Go package-cached development tests do not establish
+canonical qualification evidence.
+
+Coverage artifacts are generated under `dist/coverage`.
 
 ### Continuous Integration
 
