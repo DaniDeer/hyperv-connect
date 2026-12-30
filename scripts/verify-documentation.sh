@@ -38,11 +38,11 @@ lychee \
     "${files[@]}"
 
 echo "=== Strict Zensical site build ==="
-nix run --no-update-lock-file "path:$ROOT#zensical" -- build --clean --strict
+nix run --no-update-lock-file ".#zensical" -- build --clean --strict
 
 echo "=== Verify bundled Mermaid runtime and notices ==="
 runtime="$(nix build --no-update-lock-file --no-link --print-out-paths \
-    "path:$ROOT#mermaid-runtime")"
+    ".#mermaid-runtime")"
 site_runtime="$ROOT/site/assets/javascripts/mermaid-12.4.1.min.js"
 test -s "$site_runtime"
 cmp "$runtime/share/mermaid/mermaid-12.4.1.min.js" "$site_runtime"

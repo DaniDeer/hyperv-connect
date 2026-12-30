@@ -59,6 +59,14 @@ echo "=== Repository qualification guards ==="
 python3 -B tests/infrastructure/qualification-repository-test.py
 python3 -B tests/infrastructure/qualification-repository-boundary-test.py
 
+echo "=== Targeted Nix store maintenance ==="
+python3 -B tests/infrastructure/nix-store-maintenance-test.py
+python3 -B tests/infrastructure/nix-store-maintenance-boundary-test.py
+
+echo "=== Development environment contracts ==="
+python3 -B tests/infrastructure/development-environment-test.py
+python3 -B tests/infrastructure/development-environment-boundary-test.py
+
 echo "=== Bash syntax ==="
 
 for file in "${shell_files[@]}"; do

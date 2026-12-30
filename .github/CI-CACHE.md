@@ -44,6 +44,26 @@ free of credentials, private network configuration, and
 unsanitized native acceptance evidence. The CI outputs here
 are generated from the clean repository checkout.
 
+## Development source boundaries
+
+Canonical documentation verification uses Git-scoped flake
+references rather than explicit whole-workspace path inputs.
+
+Independent infrastructure regressions verify that modified
+tracked files are included while ignored and untracked
+local artifacts are excluded from Git flake source snapshots.
+
+Keep credentials and private evidence outside tracked source
+inputs. Do not use whole-workspace path inputs as a fallback
+for missing Git-scoped source files.
+
+The local development commands `just nix-store-preview` and
+`just nix-store-clean` support targeted maintenance of
+unreferenced hyperv-connect source snapshots.
+
+Maintenance is explicitly invoked and does not replace
+canonical qualification or modify the hosted CI cache policy.
+
 ## Scope
 
 Caching is restricted to the canonical Linux AMD64 job.

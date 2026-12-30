@@ -82,6 +82,9 @@
           jq
           just
 
+          # Development maintenance
+          coreutils
+
           # Quality assurance
           python3
           powershell

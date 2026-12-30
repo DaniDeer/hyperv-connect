@@ -21,3 +21,11 @@ verify-documentation:
 
 verify-all:
     bash scripts/verify-all.sh
+
+# Preview unreferenced project source snapshots.
+nix-store-preview:
+    python3 -B scripts/nix_store_maintenance.py preview
+
+# Delete exclusively unreferenced project source snapshots.
+nix-store-clean:
+    python3 -B scripts/nix_store_maintenance.py clean

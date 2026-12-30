@@ -142,6 +142,32 @@ reassess the architecture before investing in further implementation.
 - Document the purpose and limitations of dependency patches.
 - Keep experimental and production implementations clearly separated.
 
+### Development Tooling
+
+- Use Nix for declarative environments and pinned dependencies.
+- Use Just as a thin command interface.
+- Prefer Bash for command orchestration, CI steps, builds,
+  verification procedures, and straightforward maintenance.
+- Use Python when structured data handling, complex validation,
+  persistent state, or independently testable program logic
+  provides a clear maintainability benefit.
+- Prefer the Python standard library.
+- Do not replace straightforward Bash scripts with Python
+  without technical justification.
+- Keep CI orchestration simple and delegate complex logic
+  to independently qualified repository tooling.
+- Preserve portability between local Linux development containers,
+  GitHub Codespaces, and standalone Nix development environments.
+- Do not assume Codespace-specific paths, user identities,
+  filesystem capacities, or mount layouts.
+
+Use `just nix-store-preview` to inspect eligible unreferenced
+repository snapshots and `just nix-store-clean` for explicitly
+requested targeted maintenance.
+
+Never run destructive store maintenance automatically during
+development qualification or CI.
+
 ## Lifecycle and Resource Management
 
 - Define explicit resource ownership.
