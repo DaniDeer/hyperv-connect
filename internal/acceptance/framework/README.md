@@ -1,0 +1,380 @@
+# Declarative Acceptance Framework
+
+A reusable Go framework for declaring, executing,
+observing, and qualifying acceptance procedures.
+
+The framework separates technical acceptance operations
+from generic execution, result handling, lifecycle
+management, reporting, and observability.
+
+The current implementation establishes the declarative
+plan and result contracts. Execution and reporting
+components are subsequent development milestones.
+
+## Design Principles
+
+- Self-contained framework implementation and tests.
+- Typed declarative acceptance plans.
+- Minimal integration effort for acceptance operations.
+- Explicit dependencies and resource ownership.
+- Deterministic execution and bounded resource use.
+- Presentation-independent acceptance results.
+- Batteries-included reporting and observability.
+- No implicit parallelism, registration, or discovery.
+- Independent behavioral and boundary qualification.
+
+The framework core uses the Go standard library.
+
+Project-specific acceptance profiles, technical components,
+evidence protocols, and platform integration remain
+outside the generic framework.
+
+## Architecture
+
+| Component | Responsibility | Status |
+| --- | --- | --- |
+| `plan.go` | Declarative plan and step contracts | Implemented |
+| `result.go` | Lifecycle states and result model | Implemented |
+| Operation adapters | Framework-independent checks | Planned |
+| Execution engine | Ordered acceptance execution | Planned |
+| Lifecycle and timing | Cancellation and progress | Planned |
+| Finalization | Scenario-owned cleanup integration | Planned |
+| Structured events | Execution observations | Planned |
+| Configuration | Typed framework settings | Planned |
+| Console reporting | Operator-facing progress | Planned |
+| Logging adapter | Structured go-logx integration | Planned |
+| Telemetry adapter | OpenTelemetry metrics and traces | Planned |
+
+The architecture follows
+[ADR-0012](../../../docs/adr/0012-declarative-acceptance-framework.md).
+
+## Declarative Plans
+
+A plan declares a stable identity, a human-readable title,
+an ordered step sequence, and optional finalization.
+
+A step represents exactly one of:
+
+- An executable operation.
+- An ordered group of child steps.
+- An explicitly skipped operation with a reason.
+
+The following example declares and validates a plan.
+Validation does not execute its operations.
+
+~~~go
+package example
+
+import (
+    "context"
+
+    "github.com/DaniDeer/hyperv-connect/internal/acceptance/framework"
+)
+
+func validateExample() error {
+    plan := framework.Plan{
+        ID:    "example",
+        Title: "Example acceptance",
+        Steps: []framework.Step{
+            {
+                ID:    "preflight",
+                Title: "Verify prerequisites",
+                Operation: func(
+                    ctx context.Context,
+                    _ framework.Progress,
+                ) error {
+                    return ctx.Err()
+                },
+            },
+            {
+                ID:         "external-service",
+                Title:      "External service",
+                SkipReason: "No authorized endpoint configured",
+            },
+        },
+    }
+
+    return plan.Validate()
+}
+~~~
+
+The example demonstrates composition only.
+It does not establish a meaningful technical acceptance
+check or execute an acceptance run.
+
+### Plan Validation
+
+The complete plan must be validated before execution.
+
+Validation does not invoke operations, execute finalization,
+mutate source plans, or retain shared execution state.
+
+| Property | Limit |
+| --- | --- |
+| Identity length | 64 bytes |
+| Title length | 256 bytes |
+| Skip reason length | 512 bytes |
+| Step nesting | 16 levels |
+| Total steps | 1,024 |
+
+Identities start with a lowercase ASCII letter and contain
+lowercase ASCII letters, digits, or hyphens.
+
+Consecutive or trailing hyphens are not permitted.
+
+Step identities must be unique across the complete plan.
+
+Presentation text must contain valid UTF-8 and must not
+be blank or contain control or format characters.
+
+Empty plans, empty groups, duplicate identities,
+cyclic structures, and conflicting step definitions
+are rejected.
+
+Invalid plans are identified using `ErrInvalidPlan`
+and `errors.Is`.
+
+## Operation Integration
+
+The current operation contract is:
+
+~~~go
+type Operation func(context.Context, Progress) error
+~~~
+
+An operation receives the execution context and an
+execution-scoped progress interface.
+
+The declared progress contract provides:
+
+~~~go
+type Progress interface {
+    Wait(WaitObservation) error
+    Resume() error
+}
+~~~
+
+A wait observation contains a message and an optional
+deadline. A zero deadline does not declare a wait budget.
+
+The execution implementation of this interface remains
+a subsequent milestone.
+
+### Framework-independent Checks
+
+Most acceptance operations should remain independent
+of the framework.
+
+A normal Go function is the preferred integration form:
+
+~~~go
+func VerifyConnectivity(ctx context.Context) error {
+    // Execute the technical connectivity check.
+    return ctx.Err()
+}
+~~~
+
+A planned operation adapter will allow such functions
+to be embedded into declarative plans.
+
+The framework will provide the execution lifecycle,
+timing, failure classification, and observability.
+
+Operations that possess additional wait or progress
+information may use the explicit `Progress` interface.
+
+Do not require framework imports for operations that
+need only the standard context and error contract.
+
+### Acceptance and Regression Tests
+
+Ordinary Go unit and regression tests remain independent
+of acceptance execution.
+
+Technical acceptance operations should reside in normal
+Go source files, with accompanying `_test.go` regression
+files.
+
+Acceptance scenarios compose the reusable technical
+operations. Standard Go tests independently qualify them.
+
+Do not embed testing framework state into production
+acceptance operations.
+
+## Result Model
+
+The result model defines stable lifecycle states.
+
+| State | Identity | Terminal |
+| --- | --- | --- |
+| Pending | `pending` | No |
+| Running | `running` | No |
+| Waiting | `waiting` | No |
+| Passed | `passed` | Yes |
+| Failed | `failed` | Yes |
+| Cancelled | `cancelled` | Yes |
+| Skipped | `skipped` | Yes |
+| Not run | `not-run` | Yes |
+
+Unknown states, including the zero value, are invalid.
+
+The state contract exposes:
+
+- `Valid()` for recognized state classification.
+- `Terminal()` for terminal state classification.
+- `CanTransitionTo()` for valid lifecycle transitions.
+
+### Allowed Transitions
+
+| Source | Permitted targets |
+| --- | --- |
+| Pending | Running, Skipped, Not run |
+| Running | Waiting, Passed, Failed, Cancelled |
+| Waiting | Running, Failed, Cancelled |
+| Terminal state | None |
+
+Waiting is nonterminal.
+
+An operation must resume before successful completion.
+A failed or cancelled operation cannot be reclassified
+as skipped or successful.
+
+### Step Results
+
+`StepResult` describes an operation or group outcome.
+
+It contains the step identity, lifecycle state, elapsed
+duration, original error, optional skip reason, and
+nested child results.
+
+### Run Results
+
+`RunResult` describes an overall acceptance execution.
+
+It contains the plan identity, lifecycle state, elapsed
+duration, ordered step results, and separately recorded
+execution, reporting, and finalization errors.
+
+`RunResult.Err()` combines these three error fields.
+
+It preserves original error identities through the
+standard `errors.Is` and `errors.As` contracts.
+
+It returns nil when all three error fields are nil.
+
+Error aggregation does not mutate the declared result,
+derive lifecycle states, or traverse child results.
+
+The execution engine will establish consistent step,
+group, and overall results and retain their failure
+information.
+
+Result values alone do not establish qualified acceptance.
+
+## Declarative Configuration
+
+Typed framework configuration is planned.
+
+The intended configuration responsibilities include:
+
+- Console presentation and progress reporting.
+- Structured logging policies.
+- Metrics and tracing integration.
+- Explicitly owned telemetry providers and sinks.
+- Optional diagnostic exporters.
+
+The framework will provide configuration validation
+and suitable defaults.
+
+Consuming projects may obtain configuration from their
+own declarative profiles.
+
+The framework core must not depend on a specific project
+profile format or configuration file location.
+
+Acceptance step order remains a typed Go declaration,
+not an interpreted command or workflow language.
+
+## Batteries-included Observability
+
+The framework will automatically observe execution
+lifecycles and publish structured execution events.
+
+Reporting adapters will consume these events.
+
+Planned framework-provided adapters include:
+
+- Native interactive and noninteractive console output.
+- Structured logging using go-logx.
+- OpenTelemetry metrics.
+- OpenTelemetry traces with parent-child relationships.
+
+Ordinary technical operations should not need explicit
+instrumentation to obtain lifecycle observability.
+
+Metrics must use bounded attribute cardinality.
+
+Credentials, unrestricted errors, private configuration,
+and endpoint addresses must not become metric attributes
+or unrestricted diagnostic output.
+
+External telemetry transmission must remain disabled
+unless explicitly configured.
+
+The execution core remains independent of observability
+libraries.
+
+Optional diagnostics must not replace mandatory
+acceptance reporting or qualified technical evidence.
+
+## Reuse and Ownership
+
+The framework is retained within the current repository
+while its generic contracts are independently qualified
+through concrete acceptance scenarios.
+
+Reuse must preserve:
+
+- Framework-owned execution and reporting lifecycles.
+- Scenario-owned technical resources and dependencies.
+- Independent technical component qualification.
+- Bounded cancellation and finalization contracts.
+- Explicit sink, provider, and exporter ownership.
+
+The Go `internal` package boundary intentionally remains
+in place during initial development.
+
+Reuse by another repository currently requires relocating
+or copying the qualified framework module and adapting its
+Go import path.
+
+A standalone Go module may be considered after practical
+reuse contracts have been established.
+
+## Qualification
+
+Execute the framework package regressions independently:
+
+~~~bash
+just test-dev ./internal/acceptance/framework
+~~~
+
+Execute fresh race-enabled package regressions:
+
+~~~bash
+GOTOOLCHAIN=local go test \
+    -mod=readonly \
+    -race \
+    -count=1 \
+    ./internal/acceptance/framework
+~~~
+
+Use the repository's declarative qualification runner for
+independent RED, GREEN, Boundary, and final milestone
+qualification.
+
+See the
+[qualification runner documentation](../../../tools/qualification/README.md).
+
+Framework component qualification does not replace actual
+Windows, Hyper-V, and Linux guest system acceptance.

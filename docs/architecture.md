@@ -1500,9 +1500,34 @@ Validation state is local to each invocation.
 Independent and concurrent validations do not mutate the
 declared plan or share framework execution state.
 
-The plan contract is an independently developed component.
-Execution, result lifecycle, reporting, and scenario migration
-remain subsequent implementation milestones.
+The plan and result contracts are independently developed
+framework components.
+
+The result model defines stable lifecycle identities,
+terminal state classification, and permitted transitions.
+
+Step results support nested outcomes. Run results retain
+execution, reporting, and finalization errors independently.
+
+Combined errors preserve original error identities through
+the standard Go error inspection contracts.
+
+Execution state progression, outcome aggregation, timing,
+reporting, and scenario migration remain subsequent
+implementation milestones.
+
+The self-contained framework documentation resides in
+`internal/acceptance/framework/README.md`.
+
+Prefer framework-independent acceptance operations using
+ordinary context-aware Go functions. Typed operation
+adapters will provide transparent lifecycle integration.
+
+Progress-aware operations may use the narrow framework
+progress interface when additional observations are required.
+
+Framework configuration will remain declarative and
+independent of project-specific acceptance profile formats.
 
 Optional framework observability adapters may integrate
 go-logx structured logging and OpenTelemetry metrics
