@@ -24,9 +24,10 @@ from .contract import (
 from .repository import (
     RepositoryError,
     _repository,
-    record_identities,
+    DELETED_IDENTITY_PREFIX,
+    record_change_identities,
     verify_baseline,
-    verify_identities,
+    verify_change_identities,
     verify_scope,
 )
 from .test_runner import (
@@ -210,10 +211,20 @@ def _receipt(directory, manifest, digest, phase):
         "Invalid predecessor phase identity scope",
     )
 
-    for identity in identities.values():
+    operations = {
+        entry["path"]: entry["operation"]
+        for entry in manifest["files"]
+    }
+
+    for path, identity in identities.items():
+        pattern = r"[0-9a-f]{64}"
+
+        if operations[path] == "delete":
+            pattern = DELETED_IDENTITY_PREFIX + pattern
+
         _require(
             isinstance(identity, str)
-            and re.fullmatch(r"[0-9a-f]{64}", identity) is not None,
+            and re.fullmatch(pattern, identity) is not None,
             "Invalid predecessor file identity",
         )
 
@@ -235,11 +246,16 @@ def _verify_predecessors(root, directory, manifest, digest, phase):
     red = _receipt(directory, manifest, digest, "red")
 
     protected = {
-        path: red["identities"][path]
-        for path in _paths(manifest, {"regression"})
+        entry["path"]: red["identities"][entry["path"]]
+        for entry in manifest["files"]
+        if (
+            entry["role"] == "regression"
+            or entry["operation"] == "delete"
+        )
+        and entry["path"] in red["identities"]
     }
 
-    verify_identities(root, protected)
+    verify_change_identities(root, manifest, protected)
 
     if phase == "boundary":
         green = _receipt(
@@ -249,7 +265,11 @@ def _verify_predecessors(root, directory, manifest, digest, phase):
             "green",
         )
 
-        verify_identities(root, green["identities"])
+        verify_change_identities(
+            root,
+            manifest,
+            green["identities"],
+        )
 
 
 def _scope(root, manifest, phase):
@@ -407,8 +427,9 @@ def qualify_phase(root, evidence, phase, run=None):
 
         roles = _scope(root, manifest, phase)
 
-        protected = record_identities(
+        protected = record_change_identities(
             root,
+            manifest,
             _paths(manifest, roles),
         )
 
@@ -439,7 +460,11 @@ def qualify_phase(root, evidence, phase, run=None):
             )
 
             verify_scope(root, manifest, roles)
-            verify_identities(root, protected)
+            verify_change_identities(
+                root,
+                manifest,
+                protected,
+            )
 
         value = {
             "schemaVersion": 1,

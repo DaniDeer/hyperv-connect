@@ -254,6 +254,14 @@ Use the repository skill
 for this process. Adapt its manifest template to the individual
 milestone instead of generating repetitive qualification scripts.
 
+Follow the [qualification runner documentation](tools/qualification/README.md)
+for supported file operations and evidence contracts.
+
+Declare additions, modifications, and deletions explicitly.
+Represent file moves using a deletion and an addition.
+Never delete the current milestone's protected regression
+or Boundary test evidence.
+
 - `just qualification-start MANIFEST`
 - `just qualification-red EVIDENCE`
 - `just qualification-green EVIDENCE`

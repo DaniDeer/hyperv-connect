@@ -129,13 +129,19 @@ def _validate_files(files):
 
         _require(
             isinstance(operation, str)
-            and operation in {"add", "modify"},
+            and operation in {"add", "modify", "delete"},
             "Invalid file operation",
         )
 
         _require(
             isinstance(role, str) and role in FILE_ROLES,
             "Invalid file role",
+        )
+
+        _require(
+            operation != "delete"
+            or role in {"implementation", "documentation"},
+            "Cannot delete qualification regression files",
         )
 
         identity = path.casefold()

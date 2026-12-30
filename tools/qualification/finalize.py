@@ -28,8 +28,9 @@ from .phases import (
 from .repository import (
     RepositoryError,
     _git,
-    record_identities,
-    verify_identities,
+    DELETED_IDENTITY_PREFIX,
+    record_change_identities,
+    verify_change_identities,
     verify_scope,
 )
 
@@ -158,8 +159,9 @@ def _verify_boundaries(root, directory, manifest, digest):
         "boundary",
     )
 
-    verify_identities(
+    verify_change_identities(
         root,
+        manifest,
         boundary["identities"],
     )
 
@@ -167,6 +169,7 @@ def _verify_boundaries(root, directory, manifest, digest):
 def _ensure_not_finalized(directory):
     for name in (
         "milestone.sha256",
+        "milestone.deleted.sha256",
         "canonical.log",
         "committed-revision.txt",
         "published-revision.txt",
@@ -203,8 +206,9 @@ def finalize_qualification(root, evidence, run=None, *, cached=False):
 
         verify_scope(root, manifest, roles)
 
-        identities = record_identities(
+        identities = record_change_identities(
             root,
+            manifest,
             _paths(manifest, roles),
         )
 
@@ -238,7 +242,11 @@ def finalize_qualification(root, evidence, run=None, *, cached=False):
         _verify_canonical_evidence(attempt)
 
         verify_scope(root, manifest, roles)
-        verify_identities(root, identities)
+        verify_change_identities(
+            root,
+            manifest,
+            identities,
+        )
 
         repository = _git(root, "fsck", "--full")
 
@@ -255,15 +263,38 @@ def finalize_qualification(root, evidence, run=None, *, cached=False):
 
         _ensure_not_finalized(directory)
 
+        present = {
+            path: identity
+            for path, identity in identities.items()
+            if not identity.startswith(DELETED_IDENTITY_PREFIX)
+        }
+
+        deleted = {
+            path: identity.removeprefix(DELETED_IDENTITY_PREFIX)
+            for path, identity in identities.items()
+            if identity.startswith(DELETED_IDENTITY_PREFIX)
+        }
+
         payload = "".join(
             f"{identity}  {path}\n"
-            for path, identity in sorted(identities.items())
+            for path, identity in sorted(present.items())
+        )
+
+        deletion_payload = "".join(
+            f"{identity}  {path}\n"
+            for path, identity in sorted(deleted.items())
         )
 
         _write_new(
             directory / "canonical.log",
             _read_evidence(log, MAX_LOG_BYTES),
         )
+
+        if deleted:
+            _write_new(
+                directory / "milestone.deleted.sha256",
+                deletion_payload,
+            )
 
         _write_new(
             directory / "milestone.sha256",

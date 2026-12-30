@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "example-refactoring",
+  "baseline": "0000000000000000000000000000000000000000",
+  "commitMessage": "refactor(example): replace qualified legacy implementation",
+  "repetitions": 20,
+  "files": [
+    {
+      "path": "internal/example/legacy.go",
+      "operation": "delete",
+      "role": "implementation"
+    },
+    {
+      "path": "internal/example/plan.go",
+      "operation": "add",
+      "role": "implementation"
+    },
+    {
+      "path": "internal/example/plan_test.go",
+      "operation": "add",
+      "role": "regression"
+    },
+    {
+      "path": "internal/example/plan_boundary_test.go",
+      "operation": "add",
+      "role": "boundary"
+    },
+    {
+      "path": "docs/architecture.md",
+      "operation": "modify",
+      "role": "documentation"
+    }
+  ],
+  "suites": [
+    {
+      "package": "./internal/example",
+      "red": [
+        "TestPlanValid"
+      ],
+      "controls": [
+        "TestPlanInvalid"
+      ],
+      "boundary": [
+        "TestPlanBoundary"
+      ]
+    }
+  ]
+}

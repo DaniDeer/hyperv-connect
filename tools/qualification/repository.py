@@ -1,5 +1,6 @@
 """Read-only development milestone repository guards."""
 
+import hashlib
 import os
 import re
 import stat
@@ -19,10 +20,13 @@ from tools.development_support.repository import (
 )
 
 
-def _baseline_tree(root):
+DELETED_IDENTITY_PREFIX = "deleted:"
+
+
+def _baseline_tree(root, revision="HEAD"):
     entries = {}
 
-    payload = _git(root, "ls-tree", "-r", "-z", "HEAD").stdout
+    payload = _git(root, "ls-tree", "-r", "-z", revision).stdout
 
     for record in _records(payload):
         metadata, separator, path = record.partition(b"\t")
@@ -112,13 +116,19 @@ def _declarations(manifest):
         _require(_valid_path(path), "Invalid declared repository path")
 
         _require(
-            operation in ("add", "modify"),
+            operation in ("add", "modify", "delete"),
             "Unsupported declared file operation",
         )
 
         _require(
             role in ("implementation", "regression", "boundary", "documentation"),
             "Unsupported declared file role",
+        )
+
+        _require(
+            operation != "delete"
+            or role in ("implementation", "documentation"),
+            "Cannot delete qualification regression files",
         )
 
         _require(
@@ -163,12 +173,19 @@ def _verify_declared_files(root, entries, tree, selected):
 
             _require(
                 mode in (b"100644", b"100755"),
-                "Modification lacks regular baseline file",
+                "Change lacks regular baseline file",
             )
+
+            if entry["operation"] == "delete" and path in selected:
+                _require(
+                    metadata is None,
+                    "Declared deletion is still present",
+                )
+                continue
 
             _require(
                 metadata is not None,
-                "Declared modification is missing",
+                "Declared baseline file is missing",
             )
 
             executable = bool(metadata.st_mode & stat.S_IXUSR)
@@ -207,8 +224,14 @@ def verify_scope(root, manifest, roles):
         if entry["role"] in roles
     }
 
+    statuses = {
+        "add": b"??",
+        "modify": b" M",
+        "delete": b" D",
+    }
+
     expected = {
-        path: b"??" if entries[path]["operation"] == "add" else b" M"
+        path: statuses[entries[path]["operation"]]
         for path in selected
     }
 
@@ -261,3 +284,73 @@ def verify_identities(root, identities):
     observed = record_identities(root, list(identities))
 
     _require(observed == identities, "Protected file identity changed")
+
+
+def record_change_identities(root, manifest, paths):
+    """Record identities for declared file operations."""
+    root, entries, tree = _inspect(root, manifest)
+
+    _require(
+        isinstance(paths, (tuple, list))
+        and 1 <= len(paths) <= 256,
+        "Invalid change identity selection",
+    )
+
+    identities = {}
+
+    for path in paths:
+        _require(
+            _valid_path(path)
+            and path in entries
+            and path not in identities,
+            "Invalid declared change identity path",
+        )
+
+        entry = entries[path]
+
+        if entry["operation"] != "delete":
+            identities[path] = _identity(root, path)
+            continue
+
+        _require(
+            tree.get(path) in (b"100644", b"100755"),
+            "Deletion lacks regular baseline file",
+        )
+
+        _require(
+            _file_status(root, path) is None,
+            "Declared deletion is still present",
+        )
+
+        original = _git(
+            root,
+            "cat-file",
+            "blob",
+            f"{manifest['baseline']}:{path}",
+        ).stdout
+
+        digest = hashlib.sha256(original).hexdigest()
+
+        identities[path] = DELETED_IDENTITY_PREFIX + digest
+
+    return identities
+
+
+def verify_change_identities(root, manifest, identities):
+    """Verify declared operations against qualified identities."""
+    _require(
+        isinstance(identities, Mapping)
+        and 1 <= len(identities) <= 256,
+        "Invalid change identity records",
+    )
+
+    observed = record_change_identities(
+        root,
+        manifest,
+        list(identities),
+    )
+
+    _require(
+        observed == identities,
+        "Protected change identity changed",
+    )

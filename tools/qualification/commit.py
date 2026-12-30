@@ -8,7 +8,12 @@ import stat
 import sys
 from pathlib import Path
 
-from .contract import _valid_commit_message, _valid_path
+from .contract import (
+    ContractError,
+    _valid_commit_message,
+    _valid_path,
+    load_manifest,
+)
 from tools.development_support.evidence import (
     CACHED_TEST_START,
     MAX_LOG_BYTES,
@@ -18,10 +23,13 @@ from tools.development_support.evidence import (
 )
 from .repository import (
     RepositoryError,
+    DELETED_IDENTITY_PREFIX,
     _baseline_tree,
+    _file_status,
     _git,
     _records,
     _repository,
+    verify_change_identities,
     verify_identities,
     verify_scope,
 )
@@ -99,9 +107,9 @@ def _read_baseline(directory):
     return revision
 
 
-def _read_identities(directory):
+def _read_identity_file(path):
     payload = _read_evidence(
-        directory / "milestone.sha256",
+        path,
         MAX_IDENTITY_BYTES,
     )
 
@@ -135,6 +143,95 @@ def _read_identities(directory):
         1 <= len(identities) <= 256,
         "Invalid qualified file count",
     )
+
+    return identities
+
+
+
+def _read_identities(directory):
+    present = _read_identity_file(
+        directory / "milestone.sha256",
+    )
+
+    deletion_path = directory / "milestone.deleted.sha256"
+
+    deleted = {}
+
+    if os.path.lexists(deletion_path):
+        deleted = _read_identity_file(deletion_path)
+
+    _require(
+        not (
+            {path.casefold() for path in present}
+            & {path.casefold() for path in deleted}
+        ),
+        "Overlapping present and deleted file identities",
+    )
+
+    identities = dict(present)
+
+    identities.update({
+        path: DELETED_IDENTITY_PREFIX + digest
+        for path, digest in deleted.items()
+    })
+
+    _require(
+        len(identities) <= 256,
+        "Invalid combined qualified file count",
+    )
+
+    manifest_path = directory / "manifest.json"
+    manifest_digest_path = directory / "manifest.sha256"
+
+    if (
+        deleted
+        or os.path.lexists(manifest_path)
+        or os.path.lexists(manifest_digest_path)
+    ):
+        payload = _read_evidence(manifest_path, 65536)
+
+        expected_digest = _read_evidence(
+            manifest_digest_path,
+            128,
+        ).strip()
+
+        _require(
+            hashlib.sha256(
+                payload.encode("utf-8")
+            ).hexdigest() == expected_digest,
+            "Qualified manifest identity changed",
+        )
+
+        try:
+            manifest = load_manifest(manifest_path)
+        except ContractError as error:
+            raise CommitError(str(error)) from error
+
+        _require(
+            _read_evidence(manifest_path, 65536) == payload,
+            "Qualified manifest changed during acquisition",
+        )
+
+        _require(
+            manifest["baseline"] == _read_baseline(directory),
+            "Qualified manifest baseline mismatch",
+        )
+
+        _require(
+            {entry["path"] for entry in manifest["files"]}
+            == set(identities),
+            "Qualified manifest file scope mismatch",
+        )
+
+        _require(
+            {
+                entry["path"]
+                for entry in manifest["files"]
+                if entry["operation"] == "delete"
+            }
+            == set(deleted),
+            "Qualified manifest deletion scope mismatch",
+        )
 
     return identities
 
@@ -234,14 +331,18 @@ def _head(root):
 
 
 def _manifest(root, baseline, identities):
-    tree = _baseline_tree(root)
+    tree = _baseline_tree(root, baseline)
 
     return {
         "baseline": baseline,
         "files": [
             {
                 "path": path,
-                "operation": "modify" if path in tree else "add",
+                "operation": (
+                    "delete"
+                    if identities[path].startswith(DELETED_IDENTITY_PREFIX)
+                    else "modify" if path in tree else "add"
+                ),
                 "role": "implementation",
             }
             for path in identities
@@ -273,20 +374,76 @@ def _verify_filter_identity(root, paths):
         )
 
 
-def _path_set(payload):
+def _change_statuses(payload):
+    records = _records(payload)
+
+    _require(
+        len(records) % 2 == 0,
+        "Invalid Git change status records",
+    )
+
+    changes = {}
+
+    for index in range(0, len(records), 2):
+        operation = records[index]
+        path = os.fsdecode(records[index + 1])
+
+        _require(
+            operation in (b"A", b"M", b"D")
+            and _valid_path(path)
+            and path not in changes,
+            "Invalid qualified Git change",
+        )
+
+        changes[path] = operation
+
+    return changes
+
+
+def _expected_changes(root, baseline, identities):
+    manifest = _manifest(root, baseline, identities)
+
+    statuses = {
+        "add": b"A",
+        "modify": b"M",
+        "delete": b"D",
+    }
+
     return {
-        os.fsdecode(path)
-        for path in _records(payload)
+        entry["path"]: statuses[entry["operation"]]
+        for entry in manifest["files"]
     }
 
 
-def _verify_blob_identities(root, identities, prefix):
+def _verify_worktree_identities(root, identities):
+    present = {}
+
     for path, digest in identities.items():
+        if digest.startswith(DELETED_IDENTITY_PREFIX):
+            _require(
+                _file_status(root, path) is None,
+                "Qualified deleted file is present",
+            )
+        else:
+            present[path] = digest
+
+    if present:
+        verify_identities(root, present)
+
+
+def _verify_blob_identities(root, identities, prefix, baseline):
+    for path, digest in identities.items():
+        if digest.startswith(DELETED_IDENTITY_PREFIX):
+            revision = baseline
+            digest = digest.removeprefix(DELETED_IDENTITY_PREFIX)
+        else:
+            revision = prefix
+
         content = _git(
             root,
             "cat-file",
             "blob",
-            f"{prefix}:{path}",
+            f"{revision}:{path}",
         ).stdout
 
         _require(
@@ -301,19 +458,23 @@ def _verify_staging(root, baseline, identities):
         "Repository baseline changed during staging",
     )
 
-    staged = _path_set(
+    staged = _change_statuses(
         _git(
             root,
             "diff",
             "--cached",
-            "--name-only",
+            "--name-status",
             "--no-renames",
             "-z",
         ).stdout
     )
 
     _require(
-        staged == set(identities),
+        staged == _expected_changes(
+            root,
+            baseline,
+            identities,
+        ),
         "Staged changes differ from qualified scope",
     )
 
@@ -331,8 +492,8 @@ def _verify_staging(root, baseline, identities):
         "Unexpected untracked repository files",
     )
 
-    verify_identities(root, identities)
-    _verify_blob_identities(root, identities, "")
+    _verify_worktree_identities(root, identities)
+    _verify_blob_identities(root, identities, "", baseline)
 
 
 def _verify_commit(root, revision, baseline, identities, message):
@@ -350,12 +511,12 @@ def _verify_commit(root, revision, baseline, identities, message):
         "Committed milestone has unexpected parent identity",
     )
 
-    changed = _path_set(
+    changed = _change_statuses(
         _git(
             root,
             "diff-tree",
             "--no-commit-id",
-            "--name-only",
+            "--name-status",
             "--no-renames",
             "-r",
             "-z",
@@ -364,7 +525,11 @@ def _verify_commit(root, revision, baseline, identities, message):
     )
 
     _require(
-        changed == set(identities),
+        changed == _expected_changes(
+            root,
+            baseline,
+            identities,
+        ),
         "Committed milestone differs from qualified scope",
     )
 
@@ -381,8 +546,14 @@ def _verify_commit(root, revision, baseline, identities, message):
         "Committed message differs from authorized message",
     )
 
-    _verify_blob_identities(root, identities, revision)
-    verify_identities(root, identities)
+    _verify_blob_identities(
+        root,
+        identities,
+        revision,
+        baseline,
+    )
+
+    _verify_worktree_identities(root, identities)
 
     _require(
         not _git(
@@ -425,15 +596,25 @@ def commit_qualified(root, evidence, message):
         manifest = _manifest(root, baseline, identities)
 
         verify_scope(root, manifest, {"implementation"})
-        verify_identities(root, identities)
+        verify_change_identities(
+            root,
+            manifest,
+            identities,
+        )
 
         paths = list(identities)
 
-        _verify_filter_identity(root, paths)
+        present = [
+            path
+            for path, digest in identities.items()
+            if not digest.startswith(DELETED_IDENTITY_PREFIX)
+        ]
+
+        _verify_filter_identity(root, present)
 
         staged = True
 
-        _git(root, "add", "--", *paths)
+        _git(root, "add", "-A", "--", *paths)
 
         _verify_staging(root, baseline, identities)
 

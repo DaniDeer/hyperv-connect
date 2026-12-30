@@ -140,7 +140,7 @@ class MilestoneContractTests(unittest.TestCase):
             ("path", "internal//plan.go"),
             ("path", "internal\\plan.go"),
             ("path", "internal/plan go"),
-            ("operation", "delete"),
+            ("operation", "remove"),
             ("operation", "execute"),
             ("role", "unknown"),
         ]

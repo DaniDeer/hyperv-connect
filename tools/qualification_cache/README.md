@@ -51,6 +51,11 @@ same [quality gate orchestration](../../scripts/lib/quality-gates.sh).
 The qualification runner verifies a shared evidence contract
 without depending on internal cache storage.
 
+See the independent
+[qualification runner module](../qualification/README.md)
+for the development milestone lifecycle and evidence
+contracts.
+
 ## Configuration
 
 Project-specific settings are declared in

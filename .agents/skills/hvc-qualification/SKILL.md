@@ -13,6 +13,10 @@ Follow the repository's AGENTS.md and applicable architectural
 decisions. Use existing qualification tools rather than
 generating new orchestration scripts.
 
+Follow the module documentation in
+`tools/qualification/README.md` for the qualification
+lifecycle and evidence contracts.
+
 ## 1. Declare the milestone
 
 - Verify that the repository has a clean committed baseline.
@@ -20,6 +24,13 @@ generating new orchestration scripts.
 - Identify the intended behavior and independent regressions.
 - Declare the exact implementation, regression, boundary,
   and documentation files.
+
+- Declare each file operation as `add`, `modify`, or `delete`.
+- Use `assets/milestone-refactor.example.json` for milestones
+  moving, replacing, or retiring existing files.
+- Represent moves as a declared deletion and addition.
+- Do not delete the independent regression or Boundary
+  files of the current milestone.
 - Copy `assets/milestone.example.json` from this skill directory
   to a working manifest under `.git/hvc-qualification/`.
 - Replace every example value, including the baseline, package,
@@ -74,6 +85,13 @@ GREEN before establishing new Boundary evidence.
 ## 5. Finalize the milestone
 
 Complete declared documentation changes.
+
+Implementation deletions must already be qualified through
+RED, GREEN, and Boundary. Perform declared documentation
+deletions during finalization.
+
+When the milestone contains deletions, preserve both
+`milestone.sha256` and `milestone.deleted.sha256`.
 
 Run exactly one complete canonical qualification after the
 focused phases have succeeded:

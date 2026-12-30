@@ -44,6 +44,15 @@ complete milestone qualification. Commit qualified milestones
 using `just qualification-commit EVIDENCE MESSAGE` and
 publish them separately using `just push EVIDENCE`.
 
+The [qualification runner module](tools/qualification/README.md)
+documents the manifest, lifecycle, evidence, and file operations.
+
+Milestones support declared additions, modifications, and
+deletions. Moves and renames use a deletion and an addition.
+Declare these operations before starting the qualification
+session. Do not remove independent regression or Boundary
+files belonging to the current milestone.
+
 ## Code Quality
 
 - Follow idiomatic Go conventions.
