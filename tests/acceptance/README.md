@@ -201,6 +201,19 @@ created, investigate preflight prerequisites before
 repeating acceptance. Preserve existing evidence and
 complete controlled runtime cleanup before another run.
 
+### Rejected Transport Admission During Acceptance
+
+A rejected transport connection does not by itself establish
+an acceptance failure or successful connectivity.
+
+The native host listener may return to its waiting state
+after rejecting an unauthorized or invalid transport peer.
+Acceptance independently requires a subsequent authorized
+runtime connection and the complete connectivity evidence.
+
+Do not modify VM authorization policies to accommodate
+rejected connections during acceptance.
+
 ### Offline Verification Evidence
 
 The verification profile identifies the artifact directory,

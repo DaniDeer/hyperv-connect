@@ -3417,6 +3417,53 @@ Development qualification establishes the corrected
 filesystem trust behavior. Successful actual standard and
 capacity system acceptance remain outstanding.
 
+### December 30, 2026 Host Admission Retry Qualification
+
+Actual standard acceptance at revision `c758c26` established
+successful guest preflight, managed service startup, DHCP
+configuration, gateway connectivity, DNS resolution,
+authorized network transfers, policy rejection, and UDP
+idle expiration.
+
+The initial guest network report contained four completed
+datagram exchanges, 132 sent bytes, and 492 received bytes.
+These directional counters matched the corresponding host
+shutdown metric observations.
+
+The host then completed the first runtime cleanup and
+published a listener waiting event, an unauthorized transport
+rejection, and another listener waiting event. The host
+acceptance execution subsequently failed.
+
+Source inspection identified a mismatch between the
+production listener loop and the acceptance lifecycle
+observer. The observer rejected renewed waiting after a
+transport rejection.
+
+Independent behavioral regressions reproduced this
+contract mismatch.
+
+| Development qualification | Result |
+| --- | --- |
+| Independent RED regressions | 5 failed as expected |
+| Negative RED control | Passed |
+| GREEN and supplementary boundary regressions | 13 passed |
+| Repeated race-enabled regressions | 50 repetitions passed |
+| Admission lifecycle function coverage | 100.0% |
+| Standard and capacity recovery regressions | Passed |
+| Final capacity evidence regression | Passed |
+| Combined acceptance statement coverage | 95.0% |
+| Windows regression compilation | Passed |
+| Canonical code qualification | Passed |
+
+The correction recognizes qualified transport rejection and
+renewed listener readiness without establishing a runtime
+or relaxing VM authorization.
+
+The origin of the rejected transport connection was not
+established. Actual successful recovery and complete system
+acceptance remain outstanding.
+
 ## Decision
 
 Pending evaluation.

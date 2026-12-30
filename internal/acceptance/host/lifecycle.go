@@ -24,6 +24,8 @@ const (
 	hostLifecycleRewaiting
 	hostLifecycleReconnected
 	hostLifecycleRecovered
+	hostLifecycleInitialRejected
+	hostLifecycleRecoveryRejected
 )
 
 type hostLifecycle struct {
@@ -66,6 +68,7 @@ func (l *hostLifecycle) observeRecord(
 	case "host.started",
 		"host.waiting",
 		"vm.connected",
+		"vm.rejected",
 		"runtime.started",
 		"runtime.stopped",
 		"runtime.cleanup.completed":
@@ -113,6 +116,9 @@ func (l *hostLifecycle) observeLifecycleEvent(
 	case "vm.connected":
 		return l.observeConnection(record)
 
+	case "vm.rejected":
+		return l.observeRejection(record)
+
 	default:
 		return l.observeRuntimeEvent(message, record)
 	}
@@ -120,11 +126,46 @@ func (l *hostLifecycle) observeLifecycleEvent(
 
 func (l *hostLifecycle) observeWaiting() error {
 	switch l.phase {
-	case hostLifecycleStarted:
+	case hostLifecycleStarted, hostLifecycleInitialRejected:
 		l.phase = hostLifecycleWaiting
 
-	case hostLifecycleRuntimeCleaned:
+	case hostLifecycleRuntimeCleaned, hostLifecycleRecoveryRejected:
 		l.phase = hostLifecycleRewaiting
+
+	default:
+		return errInvalidHostLifecycle
+	}
+
+	return nil
+}
+
+// observeRejection recognizes an explicitly rejected transport
+// admission without establishing a connection or consuming a runtime ID.
+//
+// The producer must publish a renewed host.waiting event before
+// another admission attempt can establish a connection.
+func (l *hostLifecycle) observeRejection(
+	record evidence.Record,
+) error {
+	level, _ := record.String("level")
+	reason, _ := record.String("reason")
+
+	if level != "WARN" {
+		return errInvalidHostLifecycle
+	}
+
+	switch reason {
+	case "unauthorized", "invalid_transport_address":
+	default:
+		return errInvalidHostLifecycle
+	}
+
+	switch l.phase {
+	case hostLifecycleWaiting:
+		l.phase = hostLifecycleInitialRejected
+
+	case hostLifecycleRewaiting:
+		l.phase = hostLifecycleRecoveryRejected
 
 	default:
 		return errInvalidHostLifecycle

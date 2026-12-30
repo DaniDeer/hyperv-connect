@@ -2405,6 +2405,42 @@ Unexpected additional runtime connections, contradictory
 lifecycle evidence, and premature process termination must
 not establish successful recovery.
 
+#### Rejected transport admission and renewed listener readiness
+
+The native host may reject transport connections without
+terminating its listener or acquiring a runtime.
+
+Recognize the explicit admission sequence independently
+during initial connection and transport recovery.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting
+    Waiting --> Rejected: vm.rejected
+    Rejected --> Waiting: host.waiting
+    Waiting --> Connected: vm.connected
+    Connected --> RuntimeReady: runtime.started
+```
+
+Require the established host service and instance identity,
+a warning-level rejection, and one of the producer-defined
+rejection reasons: `unauthorized` or
+`invalid_transport_address`.
+
+A rejection does not establish listener readiness,
+connection readiness, runtime acquisition, or recovery.
+
+Require a renewed `host.waiting` observation before another
+connection can establish an acceptance lifecycle transition.
+
+Reject repeated waiting events without an intervening
+qualified rejection. Preserve the expected VM identity and
+sequential runtime IDs throughout recovery.
+
+The existing observation deadlines remain unchanged.
+The acceptance observer does not alter production VM
+authorization or control the host listener admission policy.
+
 ### Connectivity qualification
 
 The existing PowerShell acceptance criteria remain the

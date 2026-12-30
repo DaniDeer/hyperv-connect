@@ -1440,6 +1440,20 @@ This compatibility correction does not change production
 connector policy, declarative guest networking, managed
 service authorization, or resource ownership.
 
+#### Rejected Transport Admission
+
+The host acceptance lifecycle distinguishes rejected
+transport admission from successful runtime acquisition.
+
+An explicitly qualified rejection permits renewed listener
+readiness during initial connectivity and transport recovery.
+It does not advance the runtime identity or establish
+successful connectivity.
+
+The production host remains responsible for authorization.
+Acceptance independently verifies the resulting lifecycle,
+runtime identity, network evidence, and bounded recovery.
+
 #### Offline Verification and Package Integration
 
 The host publishes a versioned qualification context containing
