@@ -65,6 +65,12 @@ python3 -B tests/infrastructure/qualification-commit-boundary-test.py
 python3 -B tests/infrastructure/qualification-push-test.py
 python3 -B tests/infrastructure/qualification-push-boundary-test.py
 
+echo "=== Structured qualification runner ==="
+python3 -B tests/infrastructure/qualification-test-runner-test.py
+python3 -B tests/infrastructure/qualification-test-runner-boundary-test.py
+python3 -B tests/infrastructure/qualification-phases-test.py
+python3 -B tests/infrastructure/qualification-phases-boundary-test.py
+
 echo "=== Targeted Nix store maintenance ==="
 python3 -B tests/infrastructure/nix-store-maintenance-test.py
 python3 -B tests/infrastructure/nix-store-maintenance-boundary-test.py

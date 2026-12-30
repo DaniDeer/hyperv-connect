@@ -39,3 +39,23 @@ qualification-commit evidence message:
 [positional-arguments]
 push evidence:
     python3 -B scripts/qualification/push.py -- "$1"
+
+# Establish a declarative qualification session.
+[positional-arguments]
+qualification-start manifest:
+    python3 -B scripts/qualification/phases.py start -- "$1"
+
+# Establish independent expected RED failures.
+[positional-arguments]
+qualification-red evidence:
+    python3 -B scripts/qualification/phases.py red -- "$1"
+
+# Verify unchanged independent regressions.
+[positional-arguments]
+qualification-green evidence:
+    python3 -B scripts/qualification/phases.py green -- "$1"
+
+# Execute supplementary boundary and repeated race regressions.
+[positional-arguments]
+qualification-boundary evidence:
+    python3 -B scripts/qualification/phases.py boundary -- "$1"

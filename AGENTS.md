@@ -242,6 +242,30 @@ or test assertions to obtain a successful result.
 Use narrowly scoped lint exceptions only with a
 documented technical justification.
 
+### Declarative Qualification Phases
+
+Use the declarative qualification runner for independently
+qualified Go development milestones.
+
+- `just qualification-start MANIFEST`
+- `just qualification-red EVIDENCE`
+- `just qualification-green EVIDENCE`
+- `just qualification-boundary EVIDENCE`
+
+Establish the qualification session from a clean baseline
+before creating milestone-specific source files.
+
+Preserve the independent RED regressions throughout the
+session. Requalify GREEN after implementation corrections
+before establishing new Boundary evidence.
+
+Keep qualification manifests and execution evidence outside
+the tracked source tree, under `.git/hvc-qualification`.
+
+Run the complete canonical quality gate before integration.
+Focused qualification phases do not replace canonical
+milestone qualification.
+
 ### Native Acceptance
 
 Cross-compilation does not establish native Windows
