@@ -80,6 +80,7 @@
           git-lfs
           gh
           jq
+          just
 
           # Quality assurance
           python3

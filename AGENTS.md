@@ -177,6 +177,20 @@ The complete quality gate is implemented by:
 
 - scripts/verify-all.sh
 
+Use the Nix-provided Just command interface for routine
+quality gate execution.
+
+Discover available recipes with `just --list`.
+
+Execute individual quality gates using the corresponding
+`just verify-*` recipe. Execute the complete qualification
+using `just verify-all` within the documentation development
+shell.
+
+Just recipes delegate to the existing canonical scripts.
+Do not duplicate quality gate implementation in recipes
+or independently generated command sequences.
+
 Individual verification responsibilities are:
 
 | Script | Responsibility |

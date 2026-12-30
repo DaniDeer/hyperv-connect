@@ -43,6 +43,14 @@ nix flake check \
     --all-systems \
     --no-update-lock-file
 
+echo "=== Qualification toolchain regression ==="
+
+bash tests/infrastructure/just-toolchain-test.sh
+
+echo "=== Canonical Just recipe regression ==="
+
+bash tests/infrastructure/just-recipes-test.sh
+
 echo "=== Bash syntax ==="
 
 for file in "${shell_files[@]}"; do
