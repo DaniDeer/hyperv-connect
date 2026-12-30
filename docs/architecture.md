@@ -1454,6 +1454,36 @@ The production host remains responsible for authorization.
 Acceptance independently verifies the resulting lifecycle,
 runtime identity, network evidence, and bounded recovery.
 
+#### Declarative Acceptance Framework Refinement
+
+[ADR-0012](adr/0012-declarative-acceptance-framework.md)
+defines a reusable execution framework and declarative
+scenario architecture for native acceptance.
+
+The refinement separates scenario composition, generic
+execution, reporting adapters, and qualified technical
+components.
+
+The generic framework is independent of host and guest
+technology, acceptance profiles, and network operations.
+
+Host, guest, and offline verification scenarios retain their
+domain-specific contracts and resource ownership.
+
+The architecture is an accepted development refinement.
+It does not describe an already implemented framework.
+
+Optional framework observability adapters may integrate
+go-logx structured logging and OpenTelemetry metrics
+and traces.
+
+The generic execution model remains independent of these
+implementations. Telemetry provider ownership, configuration,
+and external data transmission remain explicit.
+
+Optional diagnostics do not replace mandatory acceptance
+evidence or result validation.
+
 #### Offline Verification and Package Integration
 
 The host publishes a versioned qualification context containing

@@ -250,6 +250,36 @@ networking behavior or weakening qualification requirements.
 | HVC-AT02.9 | Native standard and capacity acceptance | Actual Windows and Hyper-V qualification pending |
 | HVC-AT02.10 | Legacy tooling retirement and integration | Planned |
 
+#### Declarative Acceptance Framework
+
+The accepted refinement is defined in
+[ADR-0012](adr/0012-declarative-acceptance-framework.md).
+
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| HVC-AT02.6.1 | Framework architecture and contracts | Accepted |
+| HVC-AT02.6.2 | Declarative plan and result model | Planned |
+| HVC-AT02.6.3 | Execution, timing, and finalization | Planned |
+| HVC-AT02.6.4 | Structured reporting and native console adapters | Planned |
+| HVC-AT02.6.5 | Host scenario migration | Planned |
+| HVC-AT02.6.6 | Guest scenario migration | Planned |
+| HVC-AT02.6.7 | Offline verification scenario migration | Planned |
+| HVC-AT02.6.8 | Integrated framework equivalence qualification | Planned |
+
+Complete this refinement before resuming actual standard
+and capacity system acceptance.
+
+Framework development uses focused RED, GREEN, and Boundary
+regressions during individual implementation phases.
+
+Complete applicable qualification is consolidated at the end
+of each coherent development milestone, followed by a
+qualified source commit.
+
+Optional go-logx and OpenTelemetry integration is considered
+within the reporting and observability milestone where
+concrete requirements justify its implementation.
+
 The existing acceptance implementation remains available
 as a behavioral and historical qualification reference.
 
