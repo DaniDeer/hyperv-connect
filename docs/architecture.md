@@ -1512,9 +1512,28 @@ execution, reporting, and finalization errors independently.
 Combined errors preserve original error identities through
 the standard Go error inspection contracts.
 
-Execution state progression, outcome aggregation, timing,
-reporting, and scenario migration remain subsequent
-implementation milestones.
+The internal sequential execution engine validates complete
+plans before invoking operations.
+
+It executes declared steps in order, composes nested group
+outcomes, handles explicit skips, and classifies subsequent
+steps as not run after failure or cancellation.
+
+Context cancellation and deadline failures are retained.
+Concurrent technical and context failures preserve their
+original error identities.
+
+The engine produces independent hierarchical result
+snapshots without modifying the declared plan.
+
+Leaf execution is delegated through a framework-internal
+operation executor boundary. Technical acceptance checks
+do not depend on this execution infrastructure.
+
+The sequential execution result remains intermediate.
+Operation lifecycle management, timing, progress,
+finalization, reporting, and scenario migration remain
+subsequent implementation milestones.
 
 The self-contained framework documentation resides in
 `internal/acceptance/framework/README.md`.

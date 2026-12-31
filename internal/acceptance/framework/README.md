@@ -8,9 +8,11 @@ from generic execution, result handling, lifecycle
 management, reporting, and observability.
 
 The current implementation establishes the declarative
-plan and result contracts and transparent operation
-adaptation. Execution and reporting components are
-subsequent development milestones.
+plan and result contracts, transparent operation adaptation,
+and the internal sequential execution engine.
+
+Operation lifecycle management, timing, finalization,
+and reporting are subsequent development milestones.
 
 ## Design Principles
 
@@ -37,7 +39,7 @@ outside the generic framework.
 | `plan.go` | Declarative plan and step contracts | Implemented |
 | `result.go` | Lifecycle states and result model | Implemented |
 | `operation.go` | Framework-independent checks | Implemented |
-| Execution engine | Ordered acceptance execution | Planned |
+| `execution.go` | Sequential execution and outcome aggregation | Implemented |
 | Lifecycle and timing | Cancellation and progress | Planned |
 | Finalization | Scenario-owned cleanup integration | Planned |
 | Structured events | Execution observations | Planned |
@@ -293,11 +295,100 @@ It returns nil when all three error fields are nil.
 Error aggregation does not mutate the declared result,
 derive lifecycle states, or traverse child results.
 
-The execution engine will establish consistent step,
-group, and overall results and retain their failure
-information.
+The sequential execution engine establishes an ordered
+hierarchy of step and group outcomes and retains their
+failure information.
 
 Result values alone do not establish qualified acceptance.
+
+## Sequential Execution
+
+The internal sequential execution engine validates the
+complete declarative plan before invoking an operation.
+
+Its responsibilities include:
+
+- Deterministic execution in declared order.
+- Recursive execution of nested step groups.
+- Explicit skip handling.
+- Failure and cancellation propagation.
+- Classification of remaining steps as not run.
+- Hierarchical result aggregation.
+- Independent result snapshots and execution state.
+
+The engine delegates leaf execution to an internal
+operation executor.
+
+This framework-internal boundary separates plan traversal
+from operation-specific execution lifecycle management.
+
+Technical acceptance operations do not implement this
+internal executor interface.
+
+### Outcome Aggregation
+
+| Condition | Outcome |
+| --- | --- |
+| Successful operation | Passed |
+| Explicitly skipped operation | Skipped |
+| Technical operation failure | Failed |
+| Cancellation | Cancelled |
+| Deadline exceeded | Failed |
+| Operation returning nil after cancellation | Cancelled |
+| Technical failure accompanied by cancellation | Failed |
+| Operation not reached after interruption | Not run |
+
+Groups derive their outcomes from executed child steps.
+
+A group containing exclusively explicitly skipped steps
+passes without executing technical operations. Its child
+results remain skipped.
+
+Scenarios retain responsibility for mandatory acceptance
+requirements and the applicability of their checks.
+
+A failed or cancelled step stops subsequent execution.
+Remaining steps retain their declared hierarchy and
+are classified as not run.
+
+### Context and Error Preservation
+
+The engine observes the supplied execution context before
+subsequent steps and after leaf execution.
+
+A successful operation return does not override an
+observed context cancellation or deadline failure.
+
+Cancellation and deadline identities remain available
+through standard Go error inspection.
+
+Concurrent technical and context failures are preserved
+together. A deadline failure is classified as failed.
+
+The engine introduces no new execution deadlines,
+automatic retries, parallel execution, or background workers.
+
+Cancellation remains cooperative. The engine cannot
+forcibly interrupt a noncooperative operation.
+
+### Execution Boundaries
+
+The sequential engine is currently an internal component.
+
+Its intermediate result does not establish a complete
+acceptance run.
+
+Public run orchestration will integrate operation lifecycle,
+timing, progress handling, scenario finalization, and reporting.
+
+The engine does not invoke scenario finalization or own
+external resources.
+
+Independent executions do not share mutable framework
+execution state or modify the declared plan.
+
+Captured technical dependencies remain subject to their
+own ownership and concurrency contracts.
 
 ## Declarative Configuration
 

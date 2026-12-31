@@ -1,0 +1,204 @@
+package framework
+
+import (
+	"context"
+	"errors"
+)
+
+var errInvalidExecution = errors.New("invalid execution dependencies")
+
+// operationExecutor is the internal leaf execution boundary.
+type operationExecutor func(context.Context, Step) error
+
+// runSequential produces the intermediate sequential execution outcome.
+// It does not own scenario finalization or reporting.
+func runSequential(
+	ctx context.Context,
+	plan Plan,
+	invoke operationExecutor,
+) RunResult {
+	result := RunResult{
+		PlanID: plan.ID,
+		State:  StateFailed,
+	}
+
+	if err := plan.Validate(); err != nil {
+		result.ExecutionError = err
+		return result
+	}
+
+	if ctx == nil || invoke == nil {
+		result.ExecutionError = errInvalidExecution
+		return result
+	}
+
+	result.Steps,
+		result.State,
+		result.ExecutionError = executeSequence(
+		ctx,
+		plan.Steps,
+		invoke,
+	)
+
+	return result
+}
+
+func executeSequence(
+	ctx context.Context,
+	steps []Step,
+	invoke operationExecutor,
+) ([]StepResult, State, error) {
+	results := make([]StepResult, 0, len(steps))
+
+	state := StatePassed
+	var failure error
+
+	for _, step := range steps {
+		if failure == nil {
+			if err := executionContextError(ctx); err != nil {
+				failure = err
+				state = failureState(err)
+			}
+		}
+
+		if failure != nil {
+			results = append(results, notRunStep(step))
+			continue
+		}
+
+		result := executeStep(ctx, step, invoke)
+		results = append(results, result)
+
+		if result.State == StateFailed ||
+			result.State == StateCancelled {
+			failure = result.Err
+			state = result.State
+		}
+	}
+
+	if failure == nil {
+		if err := executionContextError(ctx); err != nil {
+			failure = err
+			state = failureState(err)
+		}
+	}
+
+	return results, state, failure
+}
+
+func executeStep(
+	ctx context.Context,
+	step Step,
+	invoke operationExecutor,
+) StepResult {
+	result := StepResult{
+		ID: step.ID,
+	}
+
+	switch {
+	case step.SkipReason != "":
+		result.State = StateSkipped
+		result.SkipReason = step.SkipReason
+
+	case step.Children != nil:
+		result.Children,
+			result.State,
+			result.Err = executeSequence(
+			ctx,
+			step.Children,
+			invoke,
+		)
+
+	default:
+		result.State, result.Err = completeOperation(
+			ctx,
+			invoke(ctx, step),
+		)
+	}
+
+	return result
+}
+
+func notRunStep(step Step) StepResult {
+	result := StepResult{
+		ID:    step.ID,
+		State: StateNotRun,
+	}
+
+	if len(step.Children) != 0 {
+		result.Children = make(
+			[]StepResult,
+			0,
+			len(step.Children),
+		)
+
+		for _, child := range step.Children {
+			result.Children = append(
+				result.Children,
+				notRunStep(child),
+			)
+		}
+	}
+
+	return result
+}
+
+func executionContextError(ctx context.Context) error {
+	err := ctx.Err()
+
+	if err == nil {
+		return nil
+	}
+
+	cause := context.Cause(ctx)
+
+	if cause != nil && !errors.Is(err, cause) {
+		return errors.Join(err, cause)
+	}
+
+	return err
+}
+
+func failureState(err error) State {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return StateFailed
+	}
+
+	if errors.Is(err, context.Canceled) {
+		return StateCancelled
+	}
+
+	return StateFailed
+}
+
+func completeOperation(
+	ctx context.Context,
+	operationError error,
+) (State, error) {
+	contextError := executionContextError(ctx)
+
+	if operationError == nil {
+		if contextError == nil {
+			return StatePassed, nil
+		}
+
+		return failureState(contextError), contextError
+	}
+
+	if contextError == nil {
+		return failureState(operationError), operationError
+	}
+
+	combined := errors.Join(operationError, contextError)
+
+	if errors.Is(combined, context.DeadlineExceeded) {
+		return StateFailed, combined
+	}
+
+	if errors.Is(operationError, context.Canceled) ||
+		errors.Is(operationError, context.Cause(ctx)) {
+		return failureState(contextError), combined
+	}
+
+	return StateFailed, combined
+}
