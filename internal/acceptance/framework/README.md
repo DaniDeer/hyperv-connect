@@ -9,10 +9,11 @@ management, reporting, and observability.
 
 The current implementation establishes the declarative
 plan and result contracts, transparent operation adaptation,
-and the internal sequential execution engine.
+the internal sequential execution engine, and
+execution-scoped operation progress.
 
-Operation lifecycle management, timing, finalization,
-and reporting are subsequent development milestones.
+Timing, finalization, and reporting are subsequent
+development milestones.
 
 ## Design Principles
 
@@ -40,7 +41,8 @@ outside the generic framework.
 | `result.go` | Lifecycle states and result model | Implemented |
 | `operation.go` | Framework-independent checks | Implemented |
 | `execution.go` | Sequential execution and outcome aggregation | Implemented |
-| Lifecycle and timing | Cancellation and progress | Planned |
+| `progress.go` | Execution-scoped operation lifecycle and progress | Implemented |
+| Timing | Monotonic elapsed time and injectable clock | Planned |
 | Finalization | Scenario-owned cleanup integration | Planned |
 | Structured events | Execution observations | Planned |
 | Configuration | Typed framework settings | Planned |
@@ -160,8 +162,64 @@ type Progress interface {
 A wait observation contains a message and an optional
 deadline. A zero deadline does not declare a wait budget.
 
-The execution implementation of this interface remains
-a subsequent milestone.
+Each operation invocation receives an independently owned
+progress capability.
+
+Framework-independent checks do not need to use this
+capability.
+
+### Operation Lifecycle and Progress
+
+An executed operation initially enters the running state.
+
+The progress capability implements the following contract:
+
+| Operation | Required state | Resulting state |
+| --- | --- | --- |
+| `Wait(observation)` | Running | Waiting |
+| `Resume()` | Waiting | Running |
+
+Repeated wait and resume cycles are supported.
+
+Wait messages must contain valid, nonblank UTF-8 text
+without control or format characters and must not exceed
+256 bytes.
+
+An observation deadline is descriptive. It does not create,
+extend, or replace an execution context deadline.
+
+Operations must establish their own technical wait budgets
+using the existing context and timeout contracts.
+
+Successful completion requires the operation to have
+resumed from its waiting state.
+
+Failed or cancelled operations may terminate while waiting.
+
+Invalid observations and transitions return
+`ErrInvalidProgress`.
+
+The first progress contract violation remains recorded.
+Ignoring an observation error or subsequently resuming
+does not allow the operation to pass.
+
+Original technical errors remain available through
+standard Go error inspection.
+
+Progress observations are serialized within each operation.
+Independent operations do not share progress state.
+
+Completion closes the progress capability and clears the
+active wait observation.
+
+Subsequent calls return `ErrProgressClosed` without
+modifying the completed progress state.
+
+Progress does not initiate background workers, retries,
+timers, or asynchronous execution.
+
+Timing and reporting adapters will consume lifecycle
+observations in subsequent development milestones.
 
 ### Framework-independent Checks
 
@@ -378,8 +436,12 @@ The sequential engine is currently an internal component.
 Its intermediate result does not establish a complete
 acceptance run.
 
-Public run orchestration will integrate operation lifecycle,
-timing, progress handling, scenario finalization, and reporting.
+The internal operation executor supplies execution-scoped
+progress and closes the capability when execution returns.
+
+Public run orchestration will integrate the qualified
+execution components with timing, scenario finalization,
+and reporting.
 
 The engine does not invoke scenario finalization or own
 external resources.

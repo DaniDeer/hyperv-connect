@@ -1530,10 +1530,30 @@ Leaf execution is delegated through a framework-internal
 operation executor boundary. Technical acceptance checks
 do not depend on this execution infrastructure.
 
+The operation executor owns an independent progress
+capability for each executed leaf operation.
+
+Running and waiting transitions are validated and
+serialized within the operation lifecycle.
+
+A successful operation must resume before completing.
+Failed or cancelled operations may terminate while waiting.
+
+Invalid progress transitions remain recorded even when
+their returned errors are ignored by technical operations.
+
+Operation completion closes its progress capability.
+Late observations cannot change completed execution state.
+
+Wait observations do not establish or modify technical
+execution deadlines.
+
+The progress implementation introduces no background
+workers or implicit asynchronous execution.
+
 The sequential execution result remains intermediate.
-Operation lifecycle management, timing, progress,
-finalization, reporting, and scenario migration remain
-subsequent implementation milestones.
+Timing, finalization, reporting, and scenario migration
+remain subsequent implementation milestones.
 
 The self-contained framework documentation resides in
 `internal/acceptance/framework/README.md`.
