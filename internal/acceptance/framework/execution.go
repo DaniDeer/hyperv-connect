@@ -17,6 +17,15 @@ func runSequential(
 	plan Plan,
 	invoke operationExecutor,
 ) RunResult {
+	return runSequentialWithClock(ctx, plan, invoke, systemClock{})
+}
+
+func runSequentialWithClock(
+	ctx context.Context,
+	plan Plan,
+	invoke operationExecutor,
+	clock executionClock,
+) RunResult {
 	result := RunResult{
 		PlanID: plan.ID,
 		State:  StateFailed,
@@ -27,10 +36,12 @@ func runSequential(
 		return result
 	}
 
-	if ctx == nil || invoke == nil {
+	if ctx == nil || invoke == nil || clock == nil {
 		result.ExecutionError = errInvalidExecution
 		return result
 	}
+
+	started := clock.Now()
 
 	result.Steps,
 		result.State,
@@ -38,7 +49,10 @@ func runSequential(
 		ctx,
 		plan.Steps,
 		invoke,
+		clock,
 	)
+
+	result.Elapsed = elapsedSince(clock, started)
 
 	return result
 }
@@ -47,6 +61,7 @@ func executeSequence(
 	ctx context.Context,
 	steps []Step,
 	invoke operationExecutor,
+	clock executionClock,
 ) ([]StepResult, State, error) {
 	results := make([]StepResult, 0, len(steps))
 
@@ -66,7 +81,7 @@ func executeSequence(
 			continue
 		}
 
-		result := executeStep(ctx, step, invoke)
+		result := executeStep(ctx, step, invoke, clock)
 		results = append(results, result)
 
 		if result.State == StateFailed ||
@@ -90,16 +105,22 @@ func executeStep(
 	ctx context.Context,
 	step Step,
 	invoke operationExecutor,
+	clock executionClock,
 ) StepResult {
 	result := StepResult{
 		ID: step.ID,
 	}
 
-	switch {
-	case step.SkipReason != "":
+	if step.SkipReason != "" {
 		result.State = StateSkipped
 		result.SkipReason = step.SkipReason
 
+		return result
+	}
+
+	started := clock.Now()
+
+	switch {
 	case step.Children != nil:
 		result.Children,
 			result.State,
@@ -107,6 +128,7 @@ func executeStep(
 			ctx,
 			step.Children,
 			invoke,
+			clock,
 		)
 
 	default:
@@ -115,6 +137,8 @@ func executeStep(
 			invoke(ctx, step),
 		)
 	}
+
+	result.Elapsed = elapsedSince(clock, started)
 
 	return result
 }

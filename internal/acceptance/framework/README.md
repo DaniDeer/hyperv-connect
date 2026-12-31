@@ -9,11 +9,12 @@ management, reporting, and observability.
 
 The current implementation establishes the declarative
 plan and result contracts, transparent operation adaptation,
-the internal sequential execution engine, and
-execution-scoped operation progress.
+the internal sequential execution engine,
+execution-scoped operation progress, and injectable
+execution timing.
 
-Timing, finalization, and reporting are subsequent
-development milestones.
+Finalization and reporting are subsequent development
+milestones.
 
 ## Design Principles
 
@@ -42,7 +43,7 @@ outside the generic framework.
 | `operation.go` | Framework-independent checks | Implemented |
 | `execution.go` | Sequential execution and outcome aggregation | Implemented |
 | `progress.go` | Execution-scoped operation lifecycle and progress | Implemented |
-| Timing | Monotonic elapsed time and injectable clock | Planned |
+| `timing.go` | Monotonic elapsed time and injectable clock | Implemented |
 | Finalization | Scenario-owned cleanup integration | Planned |
 | Structured events | Execution observations | Planned |
 | Configuration | Typed framework settings | Planned |
@@ -218,8 +219,12 @@ modifying the completed progress state.
 Progress does not initiate background workers, retries,
 timers, or asynchronous execution.
 
-Timing and reporting adapters will consume lifecycle
-observations in subsequent development milestones.
+Lifecycle observations will support separate wait-duration
+measurement and reporting in subsequent development
+milestones.
+
+The current execution timing includes time spent waiting
+within the operation's total elapsed duration.
 
 ### Framework-independent Checks
 
@@ -264,9 +269,12 @@ Independent adapters retain no shared framework state.
 Concurrent adapter reuse remains subject to the supplied
 check's own concurrency contract.
 
-The execution engine will provide the execution lifecycle,
-timing, failure classification, and observability independently
+The execution engine provides execution lifecycle,
+timing, and failure classification independently
 of the adapted check.
+
+Future reporting adapters will provide observability
+without requiring technical instrumentation.
 
 Operations that possess additional wait or progress
 information may use the explicit `Progress` interface.
@@ -440,7 +448,7 @@ The internal operation executor supplies execution-scoped
 progress and closes the capability when execution returns.
 
 Public run orchestration will integrate the qualified
-execution components with timing, scenario finalization,
+execution and timing components with scenario finalization
 and reporting.
 
 The engine does not invoke scenario finalization or own
@@ -451,6 +459,86 @@ execution state or modify the declared plan.
 
 Captured technical dependencies remain subject to their
 own ownership and concurrency contracts.
+
+## Execution Timing
+
+The framework owns an injectable internal time source.
+
+The native implementation obtains time through `time.Now()`
+and preserves Go's monotonic clock readings where available.
+
+The time source is supplied to each execution independently.
+The framework does not maintain a mutable global clock.
+
+Technical operations do not need to acquire or report
+their execution timestamps.
+
+### Duration Semantics
+
+| Execution element | Elapsed duration |
+| --- | --- |
+| Valid sequential execution | Time spent executing the declared sequence |
+| Executed operation | Complete invocation including waiting |
+| Executed group | Traversal and execution of its child sequence |
+| Failed operation or group | Duration until the failure outcome is established |
+| Cancelled operation or group | Duration until the cancellation outcome is established |
+| Explicitly skipped step | Zero |
+| Step not reached | Zero |
+| Invalid execution request | Zero |
+
+Plan and execution dependency validation precede
+time acquisition.
+
+An invalid plan, missing execution context, missing
+operation executor, or missing clock interface is rejected
+without entering timed execution.
+
+Groups and the overall execution measure their own
+elapsed intervals.
+
+Their elapsed durations may include framework traversal
+and result aggregation overhead.
+
+Hierarchical durations must not be added together to
+calculate overall execution time.
+
+Skipped and unreached steps do not independently acquire
+timestamps.
+
+A valid execution containing only skipped steps can still
+have a nonzero overall traversal duration.
+
+A zero duration is valid.
+
+Negative clock differences are normalized to zero without
+changing the technical execution outcome.
+
+### Time Source Independence
+
+The clock is descriptive and does not control execution.
+
+Time acquisition does not:
+
+- Establish or extend context deadlines.
+- Initiate retries or create timers.
+- Introduce sleeps or background workers.
+- Change technical error and cancellation classification.
+- Require framework imports in technical checks.
+
+Injected clocks must implement the time source contract.
+Independent executions may use independent clock instances.
+
+Deterministic regression clocks allow explicit time
+advancement without waiting for real elapsed time.
+
+The clock abstraction currently remains framework-internal.
+
+The sequential execution duration does not yet include
+scenario finalization or reporting orchestration.
+
+Separate waiting durations, event timestamps, logging,
+metrics, and trace integration remain subsequent
+development milestones.
 
 ## Declarative Configuration
 

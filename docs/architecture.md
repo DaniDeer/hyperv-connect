@@ -1551,9 +1551,37 @@ execution deadlines.
 The progress implementation introduces no background
 workers or implicit asynchronous execution.
 
+The sequential execution engine owns an injectable
+time acquisition boundary.
+
+The native clock preserves Go's monotonic time readings
+where available.
+
+Executed operations, groups, and the complete sequential
+execution have independently measured durations.
+
+Group and execution durations include their respective
+traversal and aggregation overhead.
+
+Skipped or unreached steps have zero elapsed duration
+and do not independently acquire timestamps.
+
+Validation precedes time acquisition.
+
+Negative clock differences are normalized to zero
+without changing technical execution outcomes.
+
+The timing abstraction does not establish deadlines,
+create timers, introduce background workers, or modify
+technical error classification.
+
+Independent regression clocks allow deterministic time
+advancement without real waiting periods.
+
 The sequential execution result remains intermediate.
-Timing, finalization, reporting, and scenario migration
-remain subsequent implementation milestones.
+Scenario finalization, structured reporting, observability,
+and scenario migration remain subsequent implementation
+milestones.
 
 The self-contained framework documentation resides in
 `internal/acceptance/framework/README.md`.
