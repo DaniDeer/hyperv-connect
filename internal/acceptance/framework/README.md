@@ -8,8 +8,9 @@ from generic execution, result handling, lifecycle
 management, reporting, and observability.
 
 The current implementation establishes the declarative
-plan and result contracts. Execution and reporting
-components are subsequent development milestones.
+plan and result contracts and transparent operation
+adaptation. Execution and reporting components are
+subsequent development milestones.
 
 ## Design Principles
 
@@ -35,7 +36,7 @@ outside the generic framework.
 | --- | --- | --- |
 | `plan.go` | Declarative plan and step contracts | Implemented |
 | `result.go` | Lifecycle states and result model | Implemented |
-| Operation adapters | Framework-independent checks | Planned |
+| `operation.go` | Framework-independent checks | Implemented |
 | Execution engine | Ordered acceptance execution | Planned |
 | Lifecycle and timing | Cancellation and progress | Planned |
 | Finalization | Scenario-owned cleanup integration | Planned |
@@ -174,11 +175,38 @@ func VerifyConnectivity(ctx context.Context) error {
 }
 ~~~
 
-A planned operation adapter will allow such functions
-to be embedded into declarative plans.
+Use `framework.Check()` to embed such functions into
+declarative acceptance plans.
 
-The framework will provide the execution lifecycle,
-timing, failure classification, and observability.
+~~~go
+framework.Step{
+    ID:        "connectivity",
+    Title:     "Verify connectivity",
+    Operation: framework.Check(VerifyConnectivity),
+}
+~~~
+
+The adapter executes the supplied function synchronously
+and exactly once for each operation invocation.
+
+Creating an adapter does not invoke its check.
+
+The adapter preserves the original context and returned
+error. It does not create deadlines, initiate retries,
+generate progress observations, or start goroutines.
+
+A nil check produces a nil operation. The declarative
+plan validator rejects steps without executable content.
+
+The adapter does not recover check panics.
+
+Independent adapters retain no shared framework state.
+Concurrent adapter reuse remains subject to the supplied
+check's own concurrency contract.
+
+The execution engine will provide the execution lifecycle,
+timing, failure classification, and observability independently
+of the adapted check.
 
 Operations that possess additional wait or progress
 information may use the explicit `Progress` interface.

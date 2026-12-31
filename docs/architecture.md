@@ -1520,8 +1520,18 @@ The self-contained framework documentation resides in
 `internal/acceptance/framework/README.md`.
 
 Prefer framework-independent acceptance operations using
-ordinary context-aware Go functions. Typed operation
-adapters will provide transparent lifecycle integration.
+ordinary context-aware Go functions.
+
+The qualified `framework.Check` adapter integrates these
+functions into the generic operation contract without
+requiring framework dependencies in their implementation.
+
+Adaptation does not execute the check. Invocation preserves
+the supplied context and original error and introduces no
+implicit deadline, retry, progress observation, or worker.
+
+The execution engine retains responsibility for generic
+lifecycle instrumentation and acceptance outcome handling.
 
 Progress-aware operations may use the narrow framework
 progress interface when additional observations are required.
