@@ -1778,7 +1778,51 @@ appropriate synchronization.
 The framework does not introduce asynchronous delivery
 workers to simulate cancellation of noncooperative reporters.
 
-Concrete reporting adapters, optional observability, and
+The self-contained console reporter resides in
+`internal/acceptance/framework/console`.
+
+It implements the public reporter contract independently
+of technical acceptance operations and the execution core.
+
+Its declarative configuration requires an explicitly
+supplied caller-owned diagnostic output writer.
+
+The reporter translates validated lifecycle events into
+durable plain text lines containing hierarchical step
+presentation, elapsed durations, declared wait information,
+terminal outcomes, and bounded failure classifications.
+
+The console presentation state validates execution identities,
+event ordering, applicable step transitions, and completion
+boundaries independently of technical acceptance.
+
+Presentation state is limited to 1,024 steps and 16 step
+hierarchy levels, matching the declarative plan contract.
+
+The reporter does not retain an unbounded event history or
+establish technical acceptance independently of the framework.
+
+Accepted event identities remain consumed after output or
+reporting context failures, allowing subsequent lifecycle
+completion reporting without implicit publication retries.
+
+Invalid observations do not modify presentation state.
+
+Writer ownership remains with the caller. The console
+reporter introduces no implicit writer closure, terminal
+configuration changes, input consumption, or background
+workers.
+
+Plain text rendering introduces no terminal redraw control
+sequences and does not modify canonical receipt protocols.
+
+The standalone console reporter documentation resides in
+`internal/acceptance/framework/console/README.md`.
+
+It defines the configuration, integration, and ownership
+contracts.
+
+Interactive console rendering, optional observability, and
 scenario migration remain subsequent implementation
 milestones.
 

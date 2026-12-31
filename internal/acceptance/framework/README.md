@@ -19,8 +19,11 @@ reporter configuration.
 
 The framework provides synchronous observed and unobserved
 execution through its public API.
-Concrete console, logging, and telemetry adapters are
-subsequent development milestones.
+The self-contained console adapter provides durable
+plain text reporting through the public reporter contract.
+
+Interactive console rendering, logging, and telemetry
+adapters remain subsequent development milestones.
 
 ## Design Principles
 
@@ -57,7 +60,8 @@ outside the generic framework.
 | `lifecycle.go` | Automatic execution observations | Implemented |
 | `reporter.go` | Public reporter contract and bounded delivery | Implemented |
 | Extended configuration | Concrete adapter and telemetry settings | Planned |
-| Console reporting | Operator-facing progress | Planned |
+| [`console/`](console/README.md) | Durable plain text reporting | Implemented |
+| Interactive console rendering | Terminal progress and animation | Planned |
 | Logging adapter | Structured go-logx integration | Planned |
 | Telemetry adapter | OpenTelemetry metrics and traces | Planned |
 
@@ -145,8 +149,12 @@ Plan composition supplies the integration boundary.
 The framework owns execution lifecycle, progress capability,
 hierarchical timing, finalization, and result aggregation.
 
-The example prints its own result because automatic console
-reporting has not yet been implemented.
+The example demonstrates unobserved execution and prints
+its own result.
+
+For automatic lifecycle presentation, configure the
+[console reporter](console/README.md) through the public
+reporter contract.
 
 ## Public Run API
 
@@ -1423,8 +1431,11 @@ errors.
 Operation, finalizer, and reporter panics are not recovered
 by the current execution contract.
 
-Concrete reporting and optional observability adapters
-remain subsequent implementation milestones.
+The plain text console reporter implements the public
+reporter contract without modifying execution behavior.
+
+Interactive console reporting and optional observability
+adapters remain subsequent implementation milestones.
 
 ## Batteries-included Observability
 
@@ -1433,12 +1444,15 @@ execution event contract, an execution-scoped publication
 component, automatic lifecycle observations, and a public
 reporter configuration.
 
-Concrete reporting adapter integration remains subsequent
-development work.
+The self-contained [console reporter](console/README.md)
+provides the first concrete reporting adapter.
 
-Planned framework-provided adapters include:
+It implements durable noninteractive output with bounded
+presentation state and explicit output ownership.
 
-- Native interactive and noninteractive console output.
+Planned additional framework-provided adapters include:
+
+- Native interactive console rendering.
 - Structured logging using go-logx.
 - OpenTelemetry metrics.
 - OpenTelemetry traces with parent-child relationships.
