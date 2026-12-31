@@ -14,12 +14,13 @@ execution-scoped operation progress, injectable
 execution timing, controlled scenario finalization,
 public run orchestration, the structured execution
 event contract, execution-scoped event publication,
-and automatic lifecycle event integration.
+automatic lifecycle event integration, and public
+reporter configuration.
 
-The framework provides a usable synchronous execution API
-and an internally qualified observed execution lifecycle.
-Public reporter configuration and observability adapters
-are subsequent development milestones.
+The framework provides synchronous observed and unobserved
+execution through its public API.
+Concrete console, logging, and telemetry adapters are
+subsequent development milestones.
 
 ## Design Principles
 
@@ -54,7 +55,8 @@ outside the generic framework.
 | `event.go` | Structured execution event model and validation | Implemented |
 | `event_publisher.go` | Execution identity and event publication | Implemented |
 | `lifecycle.go` | Automatic execution observations | Implemented |
-| Extended configuration | Reporting and telemetry settings | Planned |
+| `reporter.go` | Public reporter contract and bounded delivery | Implemented |
+| Extended configuration | Concrete adapter and telemetry settings | Planned |
 | Console reporting | Operator-facing progress | Planned |
 | Logging adapter | Structured go-logx integration | Planned |
 | Telemetry adapter | OpenTelemetry metrics and traces | Planned |
@@ -348,7 +350,7 @@ Progress does not initiate background workers, retries,
 timers, or asynchronous execution.
 
 Valid wait and resume transitions automatically produce
-structured events when an internal event sink is supplied.
+structured events when a reporter is configured.
 
 Separate wait-duration aggregation and reporting adapters
 remain subsequent development milestones.
@@ -589,7 +591,8 @@ sequential engine and finalization implementation.
 The internal lifecycle observer automatically translates
 execution transitions into structured events.
 
-Public reporter configuration remains a subsequent milestone.
+Public reporter configuration enables automatic lifecycle
+observation without modifying technical operations.
 
 The sequential execution engine does not directly invoke
 scenario finalization or own external resources.
@@ -817,8 +820,8 @@ not provided by this component.
 Internal event delivery failures do not prevent initiated
 scenario finalization.
 
-Public reporter configuration remains a subsequent
-development milestone.
+Configured reporters also receive independently bounded
+finalization and terminal lifecycle events.
 
 ## Declarative Configuration
 
@@ -827,19 +830,26 @@ The framework provides a typed public configuration.
 ~~~go
 type Config struct {
     FinalizationBudget time.Duration
+    Reporter           Reporter
+    ReportingBudget    time.Duration
 }
 ~~~
 
 The zero configuration is valid for a plan without a
-declared finalizer.
+declared finalizer and without reporting.
+
+Invalid configuration is reported through
+`ErrInvalidConfig` and `RunResult.ExecutionError`.
+
+Complete configuration validation precedes execution,
+reporter invocation, and execution time acquisition.
+
+### Finalization Configuration
 
 Negative finalization budgets are invalid.
 
 A plan with a declared finalizer requires a positive
 finalization budget.
-
-Invalid configuration is reported through
-`ErrInvalidConfig` and `RunResult.ExecutionError`.
 
 The finalization budget does not establish a deadline
 for technical operations.
@@ -847,14 +857,127 @@ for technical operations.
 The framework does not provide an implicit finalization
 budget.
 
-For example, a scenario owner may explicitly select a
-cleanup budget suitable for its resources:
+### Reporter Configuration
+
+The public reporter contract is:
+
+~~~go
+type Reporter func(context.Context, Event) error
+~~~
+
+A reporter receives structured lifecycle events through
+synchronous callback invocation.
+
+Both ordinary functions and method values can implement
+the reporter contract without additional interface wrappers.
+
+| Reporter | ReportingBudget | Valid |
+| --- | --- | --- |
+| Nil | Zero | Yes |
+| Configured | Positive | Yes |
+| Configured | Zero | No |
+| Configured | Negative | No |
+| Nil | Nonzero | No |
+
+A configured reporter is mandatory for successful overall
+acceptance.
+
+Without a reporter, the framework retains its unobserved
+execution behavior and does not acquire an execution
+correlation identity.
+
+For example, a scenario owner may configure its cleanup and
+reporting budgets together with a caller-provided reporter:
 
 ~~~go
 config := framework.Config{
     FinalizationBudget: 30 * time.Second,
+    ReportingBudget:    5 * time.Second,
+    Reporter:           reportEvent,
 }
+
+result := framework.Run(ctx, plan, config)
 ~~~
+
+In this example, `reportEvent` is a caller-provided function
+compatible with the public reporter contract.
+
+The technical operations do not need to know about this
+configuration or the selected reporter.
+
+### Reporting Budgets and Contexts
+
+The reporting budget applies independently to each event
+delivery, not to the total execution duration.
+
+Each delivery receives a context bounded by the configured
+reporting budget.
+
+| Event | Reporting context parent |
+| --- | --- |
+| Run started | Independent, preserving caller values |
+| Step started | Execution context |
+| Step waiting | Execution context |
+| Step resumed | Execution context |
+| Step completed | Independent, preserving caller values |
+| Finalization started | Independent, preserving caller values |
+| Finalization completed | Independent, preserving caller values |
+| Run completed | Independent, preserving caller values |
+
+Active step observations inherit execution cancellation
+and applicable execution deadlines.
+
+Lifecycle boundaries and finalization observations do not
+inherit execution cancellation or deadlines. This permits
+bounded completion reporting after cancelled execution.
+
+Independent reporting contexts preserve caller context
+values using `context.WithoutCancel`.
+
+Every reporting context is released when its callback
+returns.
+
+The reporting budget does not change the execution context,
+operation deadlines, or the independent finalization budget.
+
+A returned reporting error retains its original identity.
+A reporter returning nil after its reporting context has
+expired does not establish successful delivery.
+
+Cancellation or deadline expiration of an active mandatory
+reporter is a reporting failure. The original execution
+outcome remains independently available.
+
+Reporting cancellation and deadlines remain cooperative.
+
+The framework cannot forcibly interrupt an arbitrary
+noncooperative reporter or blocking output writer.
+
+No detached workers, implicit retries, or asynchronous
+event queues are introduced to simulate reporter timeouts.
+
+### Reporter Resource Ownership
+
+The caller retains ownership of reporter resources.
+
+The framework does not implicitly initialize, close, flush,
+or dispose of caller-provided reporters.
+
+A reporter callback may be reused across multiple executions
+when its implementation supports the corresponding ownership
+and concurrency requirements.
+
+Events are serialized within one execution. Independent
+executions do not share framework-owned publisher state.
+
+A reporter shared between concurrent executions must provide
+its own synchronization when required.
+
+Reporter callbacks must not reenter active progress mutation
+methods or wait for another transition of the same active
+operation to complete.
+
+### Configuration Boundaries
 
 The intended additional configuration responsibilities
 include:
@@ -865,13 +988,10 @@ include:
 - Explicitly owned telemetry providers and sinks.
 - Optional diagnostic exporters.
 
-Additional configuration settings will be validated
-and provide suitable defaults where applicable.
-
 Consuming projects may obtain configuration from their
 own declarative profiles.
 
-The framework core must not depend on a specific project
+The framework core does not depend on a specific project
 profile format or configuration file location.
 
 Acceptance step order remains a typed Go declaration,
@@ -1142,8 +1262,9 @@ Observed and unobserved execution use the same orchestration,
 sequential execution, operation progress, and finalization
 components.
 
-An internal event sink enables automatic lifecycle publication.
-The public run configuration does not yet expose event sinks.
+The public reporter contract adapts configured callbacks to
+the internal event sink and enables automatic lifecycle
+publication through the existing execution API.
 
 Invalid execution requests produce no lifecycle events.
 
@@ -1151,7 +1272,7 @@ Execution identity acquisition failure prevents observed
 execution from being initiated and is retained as a reporting
 error.
 
-A nil event sink retains the established unobserved execution
+A nil reporter retains the established unobserved execution
 behavior without acquiring an execution correlation identity.
 
 ### Automatic Lifecycle Ordering
@@ -1219,6 +1340,10 @@ the optional progress capability.
 Progress transitions and their synchronous event deliveries
 are serialized within the active operation.
 
+A condition variable coordinates logical delivery ownership.
+Framework mutexes are released before invoking external
+reporter callbacks.
+
 Operation completion waits for active progress delivery
 before closing the capability.
 
@@ -1228,8 +1353,23 @@ lifecycle transition events.
 Closing the progress capability releases its observer
 reference.
 
-An internal sink must not reenter the same operation's
-progress mutation methods during synchronous delivery.
+A reporter must not reenter the same operation's progress
+mutation methods during synchronous delivery.
+
+~~~mermaid
+sequenceDiagram
+    participant O as Operation
+    participant P as Progress capability
+    participant R as Public reporter
+    O->>P: Wait or Resume
+    P->>P: Acquire logical delivery ownership
+    P->>P: Update protected progress state
+    Note over P: Release framework mutexes
+    P->>R: Report bounded context and event
+    R-->>P: Callback result
+    P->>P: Release logical delivery ownership
+    P-->>O: Transition result
+~~~
 
 The framework introduces no event workers, asynchronous
 delivery queues, or implicit parallel operation execution.
@@ -1239,9 +1379,11 @@ delivery queues, or implicit parallel operation execution.
 Event publication does not replace technical execution
 or finalization outcomes.
 
-If a sink returns an error, execution retains the first
-reporting failure in `RunResult.ReporterError` while
-continuing ordinary technical execution and finalization.
+If a reporter returns an error or its delivery context
+fails, execution retains the first reporting failure in
+`RunResult.ReporterError` while continuing ordinary
+technical execution and finalization, subject to the
+established execution context contract.
 
 Further lifecycle publication attempts remain permitted
 until the terminal run event is submitted.
@@ -1278,21 +1420,21 @@ The lifecycle contract covers ordinary returns, technical
 errors, cancellation, deadline failure, and returned sink
 errors.
 
-Operation, finalizer, and sink panics are not recovered
-by the current internal execution contract.
+Operation, finalizer, and reporter panics are not recovered
+by the current execution contract.
 
-Public reporter interfaces, configuration, and concrete
-reporting adapters remain subsequent implementation
-milestones.
+Concrete reporting and optional observability adapters
+remain subsequent implementation milestones.
 
 ## Batteries-included Observability
 
 The framework establishes a validated structured
 execution event contract, an execution-scoped publication
-component, and automatic internal lifecycle observations.
+component, automatic lifecycle observations, and a public
+reporter configuration.
 
-Public reporter configuration and concrete reporting
-adapter integration remain subsequent development work.
+Concrete reporting adapter integration remains subsequent
+development work.
 
 Planned framework-provided adapters include:
 

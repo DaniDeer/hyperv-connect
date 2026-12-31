@@ -1626,17 +1626,20 @@ finalization lifecycle.
 Step and group durations retain their independent elapsed
 intervals.
 
-The public configuration currently declares the explicit
-scenario finalization budget.
+The public configuration declares the scenario finalization
+budget, an optional reporter callback, and its reporting budget.
 
 A declared finalizer requires a positive budget.
-Negative budgets are rejected.
+Negative finalization budgets are rejected.
+
+A configured reporter requires a positive reporting budget.
+Without a reporter, the reporting budget must be zero.
 
 Invalid configuration is identified through
 `framework.ErrInvalidConfig`.
 
 A zero configuration is valid for scenarios without
-finalization.
+finalization and without reporting.
 
 The public run reuses the established internal execution
 components without duplicating plan traversal or
@@ -1718,9 +1721,16 @@ parent relationships and preorder.
 Progress transitions and their synchronous event deliveries
 are serialized within each operation.
 
+A condition variable coordinates logical delivery ownership
+without holding framework mutexes during external reporter
+callback invocation.
+
 Operation completion drains active progress delivery,
 closes the observation capability, and releases its observer
 reference.
+
+Reporter callbacks must not reenter active progress mutation
+methods of the same operation.
 
 Returned event sink errors do not interrupt ordinary
 technical execution or finalization.
@@ -1735,9 +1745,42 @@ Observed execution measures synchronous reporting overhead
 within enclosing lifecycle intervals. Individual elapsed
 durations exclude delivery of their respective terminal events.
 
-Public reporter configuration, concrete reporting adapters,
-observability, and scenario migration remain subsequent
-implementation milestones.
+The public reporter contract accepts a context and a
+structured execution event.
+
+Typed framework configuration enables synchronous reporting
+without changing scenario composition or technical operations.
+
+Each event delivery receives an independently bounded
+cooperative reporting context.
+
+Active step observations inherit execution cancellation and
+deadlines. Run boundaries, terminal step observations, and
+finalization observations preserve context values without
+inheriting execution cancellation or deadlines.
+
+Reporting deadlines do not modify technical operation
+deadlines or the independent cleanup budget.
+
+Returned reporter errors and reporting context failures
+remain independently identifiable as mandatory reporting
+failures.
+
+A nil reporter retains unobserved execution behavior.
+
+Configured reporter resources remain owned by their caller.
+The framework does not implicitly close shared resources.
+
+Independent executions retain independent publication
+state. Owners of shared stateful reporters must provide
+appropriate synchronization.
+
+The framework does not introduce asynchronous delivery
+workers to simulate cancellation of noncooperative reporters.
+
+Concrete reporting adapters, optional observability, and
+scenario migration remain subsequent implementation
+milestones.
 
 The self-contained framework documentation resides in
 `internal/acceptance/framework/README.md`.

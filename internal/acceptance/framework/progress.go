@@ -22,26 +22,55 @@ type progressSnapshot struct {
 // operationProgress owns the active lifecycle of exactly one operation.
 // Its observations never change the underlying execution deadline.
 type operationProgress struct {
-	delivery    sync.Mutex
-	mu          sync.Mutex
-	ctx         context.Context
-	state       State
-	observation WaitObservation
-	closed      bool
-	violation   error
-	observe     func(progressSnapshot)
+	delivery     sync.Mutex
+	deliveryCond *sync.Cond
+	delivering   bool
+	mu           sync.Mutex
+	ctx          context.Context
+	state        State
+	observation  WaitObservation
+	closed       bool
+	violation    error
+	observe      func(progressSnapshot)
 }
 
 func newOperationProgress(ctx context.Context) *operationProgress {
-	return &operationProgress{
+	progress := &operationProgress{
 		ctx:   ctx,
 		state: StateRunning,
 	}
+
+	progress.deliveryCond = sync.NewCond(&progress.delivery)
+
+	return progress
+}
+
+// beginDelivery acquires logical ownership of the transition and
+// its synchronous observation without retaining a mutex during delivery.
+func (p *operationProgress) beginDelivery() {
+	p.delivery.Lock()
+	defer p.delivery.Unlock()
+
+	for p.delivering {
+		p.deliveryCond.Wait()
+	}
+
+	p.delivering = true
+}
+
+// endDelivery releases logical delivery ownership and wakes a waiting
+// transition or operation completion.
+func (p *operationProgress) endDelivery() {
+	p.delivery.Lock()
+	defer p.delivery.Unlock()
+
+	p.delivering = false
+	p.deliveryCond.Signal()
 }
 
 func (p *operationProgress) Wait(observation WaitObservation) error {
-	p.delivery.Lock()
-	defer p.delivery.Unlock()
+	p.beginDelivery()
+	defer p.endDelivery()
 
 	if err := p.wait(observation); err != nil {
 		return err
@@ -81,8 +110,8 @@ func (p *operationProgress) wait(observation WaitObservation) error {
 }
 
 func (p *operationProgress) Resume() error {
-	p.delivery.Lock()
-	defer p.delivery.Unlock()
+	p.beginDelivery()
+	defer p.endDelivery()
 
 	if err := p.resume(); err != nil {
 		return err
@@ -144,8 +173,8 @@ func (p *operationProgress) snapshot() progressSnapshot {
 // A failed or cancelled operation does not need to resume before returning.
 func (p *operationProgress) finish(operationError error) error {
 	// Drain any active observation before closing progress.
-	p.delivery.Lock()
-	defer p.delivery.Unlock()
+	p.beginDelivery()
+	defer p.endDelivery()
 
 	p.mu.Lock()
 	defer p.mu.Unlock()

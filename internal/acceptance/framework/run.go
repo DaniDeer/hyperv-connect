@@ -15,6 +15,12 @@ type Config struct {
 	// FinalizationBudget limits cooperative scenario finalization.
 	// A declared finalizer requires a positive budget.
 	FinalizationBudget time.Duration
+
+	// Reporter optionally receives structured execution events.
+	Reporter Reporter
+
+	// ReportingBudget bounds cooperative delivery of each event.
+	ReportingBudget time.Duration
 }
 
 // Run executes a declarative acceptance scenario synchronously.
@@ -35,7 +41,13 @@ func runWithClock(
 	config Config,
 	clock executionClock,
 ) RunResult {
-	return runWithEventSink(ctx, plan, config, clock, nil)
+	return runWithEventSink(
+		ctx,
+		plan,
+		config,
+		clock,
+		reporterSink(ctx, config),
+	)
 }
 
 func runWithEventSink(
@@ -65,6 +77,12 @@ func runWithEventSink(
 		plan,
 		config.FinalizationBudget,
 	) {
+		result.ExecutionError = ErrInvalidConfig
+
+		return result
+	}
+
+	if !validReporterConfig(config) {
 		result.ExecutionError = ErrInvalidConfig
 
 		return result
