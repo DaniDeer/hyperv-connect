@@ -26,19 +26,47 @@ func runSequentialWithClock(
 	invoke operationExecutor,
 	clock executionClock,
 ) RunResult {
-	result := RunResult{
-		PlanID: plan.ID,
-		State:  StateFailed,
+	if err := validateSequentialExecution(
+		ctx, plan, invoke, clock,
+	); err != nil {
+		return RunResult{
+			PlanID:         plan.ID,
+			State:          StateFailed,
+			ExecutionError: err,
+		}
 	}
 
+	return executeValidatedSequence(ctx, plan, invoke, clock)
+}
+
+func validateSequentialExecution(
+	ctx context.Context,
+	plan Plan,
+	invoke operationExecutor,
+	clock executionClock,
+) error {
 	if err := plan.Validate(); err != nil {
-		result.ExecutionError = err
-		return result
+		return err
 	}
 
 	if ctx == nil || invoke == nil || clock == nil {
-		result.ExecutionError = errInvalidExecution
-		return result
+		return errInvalidExecution
+	}
+
+	return nil
+}
+
+// executeValidatedSequence starts the sequential execution lifecycle.
+// The complete plan and execution dependencies must already be validated.
+func executeValidatedSequence(
+	ctx context.Context,
+	plan Plan,
+	invoke operationExecutor,
+	clock executionClock,
+) RunResult {
+	result := RunResult{
+		PlanID: plan.ID,
+		State:  StateFailed,
 	}
 
 	started := clock.Now()

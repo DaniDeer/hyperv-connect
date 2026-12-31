@@ -10,11 +10,11 @@ management, reporting, and observability.
 The current implementation establishes the declarative
 plan and result contracts, transparent operation adaptation,
 the internal sequential execution engine,
-execution-scoped operation progress, and injectable
-execution timing.
+execution-scoped operation progress, injectable
+execution timing, and controlled scenario finalization.
 
-Finalization and reporting are subsequent development
-milestones.
+Public run orchestration and reporting are subsequent
+development milestones.
 
 ## Design Principles
 
@@ -44,7 +44,7 @@ outside the generic framework.
 | `execution.go` | Sequential execution and outcome aggregation | Implemented |
 | `progress.go` | Execution-scoped operation lifecycle and progress | Implemented |
 | `timing.go` | Monotonic elapsed time and injectable clock | Implemented |
-| Finalization | Scenario-owned cleanup integration | Planned |
+| `finalization.go` | Scenario-owned cleanup integration | Implemented |
 | Structured events | Execution observations | Planned |
 | Configuration | Typed framework settings | Planned |
 | Console reporting | Operator-facing progress | Planned |
@@ -447,12 +447,14 @@ acceptance run.
 The internal operation executor supplies execution-scoped
 progress and closes the capability when execution returns.
 
-Public run orchestration will integrate the qualified
-execution and timing components with scenario finalization
-and reporting.
+The internal scenario execution boundary integrates
+sequential execution with controlled finalization.
 
-The engine does not invoke scenario finalization or own
-external resources.
+Public run orchestration will integrate these qualified
+components with reporting and complete lifecycle timing.
+
+The sequential execution engine does not directly invoke
+scenario finalization or own external resources.
 
 Independent executions do not share mutable framework
 execution state or modify the declared plan.
@@ -539,6 +541,124 @@ scenario finalization or reporting orchestration.
 Separate waiting durations, event timestamps, logging,
 metrics, and trace integration remain subsequent
 development milestones.
+
+## Scenario Finalization
+
+A scenario may declare an optional finalization operation
+through the plan's `Finalize` field.
+
+The finalization operation uses the following contract:
+
+~~~go
+type Finalizer func(context.Context) error
+~~~
+
+Technical scenarios retain ownership of their resources.
+The framework controls when their finalization operation
+is invoked.
+
+### Finalization Lifecycle
+
+The complete plan, execution dependencies, and applicable
+finalization budget are validated before initiating
+scenario execution.
+
+A valid initiated scenario invokes its declared finalizer
+exactly once after ordinary sequential execution returns.
+
+This includes:
+
+- Successful execution.
+- Technical execution failure.
+- Execution cancellation.
+- Execution deadline failure.
+- A valid scenario cancelled before its first operation.
+- A valid scenario containing only skipped steps.
+
+Invalid execution requests do not invoke operations
+or finalization.
+
+A scenario without a declared finalizer does not require
+a finalization budget.
+
+### Independent Cleanup Budget
+
+A declared finalizer requires an explicit positive
+finalization budget supplied by the scenario owner.
+
+The internal finalization boundary receives this budget
+as a duration.
+
+The budget begins when finalization starts.
+
+The framework preserves execution context values using
+`context.WithoutCancel` and establishes the independent
+cleanup deadline using `context.WithTimeout`.
+
+Finalization does not inherit execution cancellation
+or execution deadlines.
+
+The framework releases the cleanup context when
+finalization returns.
+
+The framework does not invent a default resource cleanup
+budget, initiate cleanup retries, or launch background
+cleanup workers.
+
+Cleanup cancellation is cooperative. A noncooperative
+finalizer cannot be forcibly terminated by the framework.
+
+### Finalization Outcomes
+
+| Execution outcome | Finalization outcome | Overall result |
+| --- | --- | --- |
+| Passed | Passed | Passed |
+| Passed | Failed | Failed |
+| Failed | Passed | Failed |
+| Failed | Failed | Failed |
+| Cancelled | Passed | Cancelled |
+| Cancelled | Failed | Failed |
+
+Finalization failures remain independently available
+through `RunResult.FinalizationError`.
+
+A finalization failure does not replace the original
+execution failure.
+
+`RunResult.Err()` preserves the combined error identities
+through standard Go error inspection.
+
+A finalizer returning nil after its cleanup deadline has
+expired does not establish successful finalization.
+
+Finalization does not rewrite the outcomes of previously
+executed steps.
+
+### Finalization Scope
+
+The finalization boundary is currently framework-internal.
+
+Independent executions do not share framework-owned
+finalization state.
+
+Scenario-owned resources and callbacks remain subject to
+their respective concurrency contracts.
+
+The currently measured execution duration covers
+sequential execution and excludes the finalization
+interval.
+
+Public run orchestration will establish complete
+lifecycle timing.
+
+The current finalization contract covers ordinary returns,
+errors, cancellation, and deadline failures.
+
+Panic recovery and guaranteed cleanup after panics are
+not provided by this component.
+
+Reporter failure integration remains a subsequent
+development milestone.
 
 ## Declarative Configuration
 

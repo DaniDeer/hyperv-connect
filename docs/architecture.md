@@ -1578,10 +1578,43 @@ technical error classification.
 Independent regression clocks allow deterministic time
 advancement without real waiting periods.
 
-The sequential execution result remains intermediate.
-Scenario finalization, structured reporting, observability,
-and scenario migration remain subsequent implementation
-milestones.
+The internal scenario execution boundary integrates
+sequential execution with optional scenario finalization.
+
+Plan validation, execution dependency validation, and
+finalization budget validation precede execution.
+
+A declared finalizer executes once after an initiated
+scenario returns through its ordinary execution lifecycle.
+
+This includes technical failure, cancellation, and
+execution deadline failure.
+
+The scenario retains ownership of its technical resources
+and explicitly supplies its required finalization budget.
+
+Cleanup receives a separately bounded context that
+preserves execution context values without inheriting
+execution cancellation or deadlines.
+
+The framework introduces no implicit cleanup retries
+or background workers.
+
+Finalization failures remain independently identifiable
+and cannot overwrite original execution failures.
+
+A failed finalization prevents a successful overall
+result, without altering recorded step outcomes.
+
+Cleanup remains cooperative and does not guarantee
+forced termination of noncooperative finalizers.
+
+The current execution duration excludes finalization.
+Panic recovery is not part of this finalization contract.
+
+Public run orchestration, complete lifecycle timing,
+structured reporting, observability, and scenario migration
+remain subsequent implementation milestones.
 
 The self-contained framework documentation resides in
 `internal/acceptance/framework/README.md`.
