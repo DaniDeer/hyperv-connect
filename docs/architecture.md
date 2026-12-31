@@ -1643,8 +1643,36 @@ finalization behavior.
 
 Panic recovery is not part of the current run contract.
 
-Structured reporting, observability, and scenario migration
-remain subsequent implementation milestones.
+The framework defines a validated structured execution
+event contract independent of reporting implementations.
+
+Events carry execution and plan identities, execution-local
+sequence identities, lifecycle states, timestamps,
+subject-local elapsed durations, and applicable step
+and parent identities.
+
+The event model supports execution, step, wait, resume,
+and finalization observations.
+
+Terminal observations carry stable lifecycle outcomes
+and bounded failure classifications where applicable.
+
+The event model contains no raw technical error objects
+or arbitrary diagnostic attribute maps.
+
+Invalid event payloads are rejected using controlled
+validation diagnostics that do not reproduce the payload.
+
+Event text remains subject to bounded presentation
+validation and scenario-owned information disclosure
+responsibilities.
+
+Validation of individual events does not establish
+complete event ordering or publication guarantees.
+
+Automatic event publication, structured reporting,
+observability, and scenario migration remain subsequent
+implementation milestones.
 
 The self-contained framework documentation resides in
 `internal/acceptance/framework/README.md`.

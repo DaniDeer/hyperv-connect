@@ -12,11 +12,12 @@ plan and result contracts, transparent operation adaptation,
 the internal sequential execution engine,
 execution-scoped operation progress, injectable
 execution timing, controlled scenario finalization,
-and public run orchestration.
+public run orchestration, and the structured execution
+event contract.
 
 The framework provides a usable synchronous execution API.
-Structured reporting and observability adapters are
-subsequent development milestones.
+Event publication, reporting, and observability adapters
+are subsequent development milestones.
 
 ## Design Principles
 
@@ -48,7 +49,8 @@ outside the generic framework.
 | `timing.go` | Monotonic elapsed time and injectable clock | Implemented |
 | `finalization.go` | Scenario-owned cleanup integration | Implemented |
 | `run.go` | Public run orchestration and typed configuration | Implemented |
-| Structured events | Execution observations | Planned |
+| `event.go` | Structured execution event model and validation | Implemented |
+| Event publication | Automatic lifecycle observations | Planned |
 | Extended configuration | Reporting and telemetry settings | Planned |
 | Console reporting | Operator-facing progress | Planned |
 | Logging adapter | Structured go-logx integration | Planned |
@@ -852,12 +854,187 @@ profile format or configuration file location.
 Acceptance step order remains a typed Go declaration,
 not an interpreted command or workflow language.
 
+## Structured Execution Events
+
+The framework declares a generic execution event model
+independent of console formatting, structured logging,
+metrics, and tracing implementations.
+
+An event describes an individual execution lifecycle
+observation.
+
+The acceptance result remains the canonical source of
+technical outcome information.
+
+### Event Kinds
+
+| Event kind | Meaning |
+| --- | --- |
+| `run-started` | Initiated scenario execution |
+| `run-completed` | Completed scenario outcome |
+| `step-started` | Started operation or group |
+| `step-waiting` | Operation observing a wait condition |
+| `step-resumed` | Operation returned to its running state |
+| `step-completed` | Terminal step outcome |
+| `finalization-started` | Initiated scenario finalization |
+| `finalization-completed` | Completed scenario finalization |
+
+The event kind identifiers are stable string values.
+
+### Event Data Contract
+
+| Field | Responsibility |
+| --- | --- |
+| ExecutionID | Execution correlation identity |
+| PlanID | Stable declared plan identity |
+| Sequence | Positive execution-local event sequence |
+| Kind | Stable event kind |
+| StepID | Step identity for step events |
+| ParentStepID | Optional parent step identity |
+| Title | Human-readable event subject |
+| State | Lifecycle state |
+| Timestamp | Event observation time |
+| Elapsed | Subject-local elapsed duration |
+| Observation | Optional wait observation |
+| SkipReason | Explicit skip reason |
+| Failure | Bounded failure classification |
+
+Execution identity and sequence jointly identify an event
+within its execution.
+
+Identity values follow the same bounded syntax as plan
+and step identities.
+
+Step events require a step identity and may include a
+parent step identity.
+
+An event cannot identify itself as its parent.
+
+Run and finalization events do not carry step or parent
+step identities.
+
+### Event State Contract
+
+| Event kind | Permitted states |
+| --- | --- |
+| Run started | Running |
+| Run completed | Passed, Failed, Cancelled |
+| Step started | Running |
+| Step waiting | Waiting |
+| Step resumed | Running |
+| Step completed | Passed, Failed, Cancelled, Skipped, Not run |
+| Finalization started | Running |
+| Finalization completed | Passed, Failed |
+
+Started events have zero elapsed duration.
+
+Explicitly skipped and unreached steps have zero elapsed
+duration.
+
+A zero duration is valid for completed events.
+
+Event timestamps must be nonzero. Elapsed durations
+must not be negative.
+
+A waiting event requires an observation message and
+may include a descriptive deadline.
+
+Other event kinds must not carry wait observations.
+
+A descriptive deadline may be in the past, present, or
+future relative to the observation timestamp.
+
+Validation of an observation deadline does not establish
+or alter an execution deadline.
+
+Only skipped steps carry an explicit skip reason.
+
+### Failure Classification
+
+| Classification | Meaning |
+| --- | --- |
+| Empty | No diagnostic failure classification |
+| Technical | Technical execution failure |
+| Cancellation | Execution cancellation |
+| Deadline | Deadline failure |
+| Progress | Invalid operation progress |
+| Finalization | Scenario finalization failure |
+| Reporting | Reporting infrastructure failure |
+
+Failed events require a recognized failure classification
+other than cancellation.
+
+Cancelled events require the cancellation classification.
+
+Other lifecycle states do not carry a failure
+classification.
+
+The event contract validates the permitted classification
+values. Automatic mapping of technical errors to these
+classes belongs to the event publication component.
+
+Failure classes provide bounded diagnostic attributes.
+They do not replace original technical errors in
+`RunResult`.
+
+### Validation and Information Boundaries
+
+`Event.Validate()` checks an individual event without
+modifying the event or execution state.
+
+Invalid events are identified through `ErrInvalidEvent`
+and standard Go error inspection.
+
+The framework reuses its existing bounded identity
+and presentation text validation.
+
+| Property | Limit |
+| --- | --- |
+| Identity length | 64 bytes |
+| Title length | 256 bytes |
+| Wait message length | 256 bytes |
+| Skip reason length | 512 bytes |
+
+Presentation text must contain valid, nonblank UTF-8
+without control or format characters.
+
+Validation diagnostics do not reproduce rejected
+event payloads.
+
+Events contain no raw error objects, arbitrary error text,
+dynamic attribute maps, or references to mutable execution
+state.
+
+Event values can be copied independently.
+
+Text validation does not detect credentials or other
+sensitive information in otherwise valid text.
+
+Scenario declarations must use publishable titles,
+wait messages, and skip reasons.
+
+### Event Publication Scope
+
+The current component validates individual event values.
+
+It does not yet generate execution identities, assign
+event sequence numbers, publish lifecycle observations,
+or validate complete event sequences.
+
+Event ordering, plan membership, parent relationships,
+and exactly-once terminal event publication belong to
+the subsequent event publication component.
+
+Reporter implementations and external observability
+dependencies are not part of this event contract.
+
 ## Batteries-included Observability
 
-The framework will automatically observe execution
-lifecycles and publish structured execution events.
+The framework establishes a validated structured
+execution event contract.
 
-Reporting adapters will consume these events.
+Automatic lifecycle event publication and reporting
+adapter integration remain subsequent development work.
 
 Planned framework-provided adapters include:
 
