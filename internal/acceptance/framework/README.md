@@ -12,12 +12,12 @@ plan and result contracts, transparent operation adaptation,
 the internal sequential execution engine,
 execution-scoped operation progress, injectable
 execution timing, controlled scenario finalization,
-public run orchestration, and the structured execution
-event contract.
+public run orchestration, the structured execution
+event contract, and execution-scoped event publication.
 
 The framework provides a usable synchronous execution API.
-Event publication, reporting, and observability adapters
-are subsequent development milestones.
+Automatic lifecycle event integration, reporting, and
+observability adapters are subsequent development milestones.
 
 ## Design Principles
 
@@ -50,7 +50,8 @@ outside the generic framework.
 | `finalization.go` | Scenario-owned cleanup integration | Implemented |
 | `run.go` | Public run orchestration and typed configuration | Implemented |
 | `event.go` | Structured execution event model and validation | Implemented |
-| Event publication | Automatic lifecycle observations | Planned |
+| `event_publisher.go` | Execution identity and event publication | Implemented |
+| Lifecycle event integration | Automatic execution observations | Planned |
 | Extended configuration | Reporting and telemetry settings | Planned |
 | Console reporting | Operator-facing progress | Planned |
 | Logging adapter | Structured go-logx integration | Planned |
@@ -1013,28 +1014,131 @@ sensitive information in otherwise valid text.
 Scenario declarations must use publishable titles,
 wait messages, and skip reasons.
 
-### Event Publication Scope
+## Execution Event Publication
 
-The current component validates individual event values.
+The internal event publisher owns the publication state
+of one execution.
 
-It does not yet generate execution identities, assign
-event sequence numbers, publish lifecycle observations,
-or validate complete event sequences.
+It completes individual lifecycle observations with
+execution correlation information before validating and
+delivering them to an explicitly supplied event sink.
 
-Event ordering, plan membership, parent relationships,
-and exactly-once terminal event publication belong to
-the subsequent event publication component.
+The publisher introduces no background workers,
+event queues, or external dependencies.
 
-Reporter implementations and external observability
-dependencies are not part of this event contract.
+### Execution Identity
+
+Execution identities use 128 bits of cryptographic
+randomness obtained from the Go standard library.
+
+The generated identity contains a `run-` prefix followed
+by 32 lowercase hexadecimal characters.
+
+Identity generation requires no global mutable sequence,
+registry, or external UUID library.
+
+Independent execution publishers retain independent
+correlation identities and publication state.
+
+### Publication Identity
+
+Each publisher owns the following event fields:
+
+- Execution identity.
+- Plan identity.
+- Execution-local sequence number.
+- Observation timestamp.
+
+Supplied observations must not override these fields.
+
+Sequence numbers begin at one and increase after each
+validated event is submitted to the sink.
+
+Sequence exhaustion is rejected without wrapping.
+
+The publisher uses its supplied execution clock to acquire
+event timestamps.
+
+Sequence ordering is independent of clock movement.
+Actual observation timestamps are not rewritten to hide
+backward clock movement.
+
+### Stream Boundaries
+
+The first published event must be `run-started`.
+
+Subsequent run-start events are rejected.
+
+A validated `run-completed` event closes the stream.
+
+Further events are rejected after stream completion.
+
+These boundaries protect the execution-level stream.
+The publisher does not yet validate complete step
+lifecycles or the declared plan hierarchy.
+
+### Delivery and Failure Handling
+
+Event delivery is synchronous and uses value snapshots.
+
+Every completed event is validated before sink invocation.
+
+Rejected observations do not consume sequence identities
+or close the event stream.
+
+An event consumes its sequence identity before its sink
+is invoked.
+
+If the sink returns an error, the original error remains
+available to the caller.
+
+A sink failure does not permit reuse of the consumed
+sequence identity.
+
+A failed terminal delivery attempt still closes the
+event stream.
+
+The publisher performs no implicit retries because a sink
+may have partially processed an event before failing.
+
+Reentrant publication from within an event sink is rejected.
+
+Every publisher requires serialized calls from its execution
+owner.
+
+The publisher itself does not provide synchronization
+for concurrent calls on the same instance.
+
+Independent publishers may be used concurrently.
+
+### Lifecycle Integration Scope
+
+The event model and publisher are independently qualified
+framework components.
+
+The public execution API does not yet automatically
+publish lifecycle observations.
+
+The subsequent lifecycle integration component will
+associate the publisher with scenario execution and
+translate execution, step, progress, and finalization
+transitions into their respective events.
+
+Plan membership, parent relationships, complete step
+ordering, and exactly-once terminal step publication
+will be qualified through that integration.
+
+External reporter callbacks and reporting error handling
+remain subsequent implementation milestones.
 
 ## Batteries-included Observability
 
 The framework establishes a validated structured
-execution event contract.
+execution event contract and an execution-scoped
+publication component.
 
-Automatic lifecycle event publication and reporting
-adapter integration remain subsequent development work.
+Automatic lifecycle integration and reporting adapter
+integration remain subsequent development work.
 
 Planned framework-provided adapters include:
 

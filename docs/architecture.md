@@ -1667,10 +1667,39 @@ Event text remains subject to bounded presentation
 validation and scenario-owned information disclosure
 responsibilities.
 
-Validation of individual events does not establish
-complete event ordering or publication guarantees.
+An independent execution event publisher establishes
+execution correlation identities, event sequence numbers,
+and observation timestamps.
 
-Automatic event publication, structured reporting,
+Execution identities use 128 bits of cryptographic
+randomness without an external identity dependency.
+
+The publisher validates completed event values before
+synchronous delivery to an explicitly supplied event sink.
+
+Invalid events cannot consume sequence identities.
+
+A validated delivery attempt consumes its sequence
+identity even when the sink returns an error.
+
+The publisher preserves sink errors and does not
+automatically retry attempted deliveries.
+
+The execution stream starts with a run-start event and
+closes after a validated run-completion delivery attempt.
+
+Sequence exhaustion and reentrant publication are rejected.
+
+The publisher requires execution-local serialized calls.
+Independent executions do not share publisher state.
+
+No background workers, event queues, or persistent event
+storage are introduced.
+
+The publisher does not yet validate complete step
+lifecycles or enforce plan membership.
+
+Automatic lifecycle integration, structured reporting,
 observability, and scenario migration remain subsequent
 implementation milestones.
 
