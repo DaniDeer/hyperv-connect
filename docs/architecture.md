@@ -1609,11 +1609,41 @@ result, without altering recorded step outcomes.
 Cleanup remains cooperative and does not guarantee
 forced termination of noncooperative finalizers.
 
-The current execution duration excludes finalization.
-Panic recovery is not part of this finalization contract.
+The internal sequential execution duration excludes
+finalization.
 
-Public run orchestration, complete lifecycle timing,
-structured reporting, observability, and scenario migration
+The public `framework.Run` API integrates declarative plans,
+typed framework configuration, sequential execution,
+operation progress, timing, and scenario finalization.
+
+The public API validates the complete execution request
+before initiating execution or acquiring timestamps.
+
+Its result measures the complete initiated execution and
+finalization lifecycle.
+
+Step and group durations retain their independent elapsed
+intervals.
+
+The public configuration currently declares the explicit
+scenario finalization budget.
+
+A declared finalizer requires a positive budget.
+Negative budgets are rejected.
+
+Invalid configuration is identified through
+`framework.ErrInvalidConfig`.
+
+A zero configuration is valid for scenarios without
+finalization.
+
+The public run reuses the established internal execution
+components without duplicating plan traversal or
+finalization behavior.
+
+Panic recovery is not part of the current run contract.
+
+Structured reporting, observability, and scenario migration
 remain subsequent implementation milestones.
 
 The self-contained framework documentation resides in

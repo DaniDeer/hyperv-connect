@@ -27,13 +27,31 @@ func runWithFinalization(
 		return result
 	}
 
-	if plan.Finalize != nil && finalizationBudget <= 0 {
+	if !validFinalizationBudget(plan, finalizationBudget) {
 		result.ExecutionError = errInvalidExecution
 
 		return result
 	}
 
-	result = executeValidatedSequence(
+	return executeValidatedScenario(
+		ctx,
+		plan,
+		invoke,
+		clock,
+		finalizationBudget,
+	)
+}
+
+// executeValidatedScenario executes an already validated scenario.
+// Its intermediate elapsed duration covers sequential execution only.
+func executeValidatedScenario(
+	ctx context.Context,
+	plan Plan,
+	invoke operationExecutor,
+	clock executionClock,
+	finalizationBudget time.Duration,
+) RunResult {
+	result := executeValidatedSequence(
 		ctx,
 		plan,
 		invoke,
@@ -64,4 +82,13 @@ func runWithFinalization(
 	}
 
 	return result
+}
+
+// validFinalizationBudget validates the scenario-owned cleanup budget.
+func validFinalizationBudget(
+	plan Plan,
+	budget time.Duration,
+) bool {
+	return budget >= 0 &&
+		(plan.Finalize == nil || budget > 0)
 }

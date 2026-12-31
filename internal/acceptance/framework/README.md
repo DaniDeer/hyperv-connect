@@ -11,10 +11,12 @@ The current implementation establishes the declarative
 plan and result contracts, transparent operation adaptation,
 the internal sequential execution engine,
 execution-scoped operation progress, injectable
-execution timing, and controlled scenario finalization.
+execution timing, controlled scenario finalization,
+and public run orchestration.
 
-Public run orchestration and reporting are subsequent
-development milestones.
+The framework provides a usable synchronous execution API.
+Structured reporting and observability adapters are
+subsequent development milestones.
 
 ## Design Principles
 
@@ -45,14 +47,134 @@ outside the generic framework.
 | `progress.go` | Execution-scoped operation lifecycle and progress | Implemented |
 | `timing.go` | Monotonic elapsed time and injectable clock | Implemented |
 | `finalization.go` | Scenario-owned cleanup integration | Implemented |
+| `run.go` | Public run orchestration and typed configuration | Implemented |
 | Structured events | Execution observations | Planned |
-| Configuration | Typed framework settings | Planned |
+| Extended configuration | Reporting and telemetry settings | Planned |
 | Console reporting | Operator-facing progress | Planned |
 | Logging adapter | Structured go-logx integration | Planned |
 | Telemetry adapter | OpenTelemetry metrics and traces | Planned |
 
 The architecture follows
 [ADR-0012](../../../docs/adr/0012-declarative-acceptance-framework.md).
+
+## Quick Start
+
+The framework integrates ordinary context-aware Go
+functions through declarative acceptance plans.
+
+Use the public `Run` function to execute a complete
+scenario synchronously.
+
+The following example can run from a command package
+inside the hyperv-connect repository. It verifies the
+repository's `go.mod` file when executed from the
+repository root.
+
+~~~go
+package main
+
+import (
+    "context"
+    "errors"
+    "fmt"
+    "os"
+
+    "github.com/DaniDeer/hyperv-connect/internal/acceptance/framework"
+)
+
+func verifyModuleFile(ctx context.Context) error {
+    if err := ctx.Err(); err != nil {
+        return err
+    }
+
+    info, err := os.Stat("go.mod")
+    if err != nil {
+        return err
+    }
+
+    if !info.Mode().IsRegular() || info.Size() == 0 {
+        return errors.New("invalid module file")
+    }
+
+    return nil
+}
+
+func main() {
+    plan := framework.Plan{
+        ID:    "module-verification",
+        Title: "Verify project module",
+        Steps: []framework.Step{
+            {
+                ID:        "module-file",
+                Title:     "Verify module file",
+                Operation: framework.Check(verifyModuleFile),
+            },
+        },
+    }
+
+    result := framework.Run(
+        context.Background(),
+        plan,
+        framework.Config{},
+    )
+
+    if err := result.Err(); err != nil {
+        fmt.Fprintln(os.Stderr, err)
+        os.Exit(1)
+    }
+
+    fmt.Printf(
+        "%s: %s (%s)\\n",
+        result.PlanID,
+        result.State,
+        result.Elapsed,
+    )
+}
+~~~
+
+The technical check has no framework-specific dependencies.
+
+Plan composition supplies the integration boundary.
+The framework owns execution lifecycle, progress capability,
+hierarchical timing, finalization, and result aggregation.
+
+The example prints its own result because automatic console
+reporting has not yet been implemented.
+
+## Public Run API
+
+~~~go
+func Run(
+    ctx context.Context,
+    plan Plan,
+    config Config,
+) RunResult
+~~~
+
+The public API validates the complete plan, execution
+dependencies, and framework configuration before execution.
+
+A rejected request does not invoke technical operations,
+acquire execution timestamps, or invoke finalization.
+
+The public run uses the framework's native clock and
+execution-scoped operation executor.
+
+Execution is synchronous and sequential. No implicit
+parallelism, automatic retries, or background workers
+are introduced.
+
+`RunResult.Elapsed` covers the initiated scenario lifecycle
+including ordinary scenario finalization.
+
+Step and group durations retain their independent elapsed
+intervals.
+
+The public API preserves the established execution,
+cancellation, and finalization error identities.
+
+The public function does not recover operation or
+finalizer panics.
 
 ## Declarative Plans
 
@@ -450,8 +572,10 @@ progress and closes the capability when execution returns.
 The internal scenario execution boundary integrates
 sequential execution with controlled finalization.
 
-Public run orchestration will integrate these qualified
-components with reporting and complete lifecycle timing.
+The public run orchestrator integrates these qualified
+components with complete execution and finalization timing.
+
+Reporting integration remains a subsequent milestone.
 
 The sequential execution engine does not directly invoke
 scenario finalization or own external resources.
@@ -479,7 +603,8 @@ their execution timestamps.
 
 | Execution element | Elapsed duration |
 | --- | --- |
-| Valid sequential execution | Time spent executing the declared sequence |
+| Public run | Execution and finalization duration |
+| Internal sequential execution | Time spent executing the declared sequence |
 | Executed operation | Complete invocation including waiting |
 | Executed group | Traversal and execution of its child sequence |
 | Failed operation or group | Duration until the failure outcome is established |
@@ -488,8 +613,8 @@ their execution timestamps.
 | Step not reached | Zero |
 | Invalid execution request | Zero |
 
-Plan and execution dependency validation precede
-time acquisition.
+Plan, execution dependency, and configuration validation
+precede time acquisition.
 
 An invalid plan, missing execution context, missing
 operation executor, or missing clock interface is rejected
@@ -535,8 +660,14 @@ advancement without waiting for real elapsed time.
 
 The clock abstraction currently remains framework-internal.
 
-The sequential execution duration does not yet include
-scenario finalization or reporting orchestration.
+The internal sequential execution duration excludes
+scenario finalization.
+
+The public run duration includes both execution and
+scenario finalization, together with their orchestration
+overhead.
+
+Reporting orchestration is not yet included.
 
 Separate waiting durations, event timestamps, logging,
 metrics, and trace integration remain subsequent
@@ -586,8 +717,11 @@ a finalization budget.
 A declared finalizer requires an explicit positive
 finalization budget supplied by the scenario owner.
 
-The internal finalization boundary receives this budget
-as a duration.
+The public configuration declares this budget through
+`Config.FinalizationBudget`.
+
+The internal finalization boundary receives the validated
+budget as a duration.
 
 The budget begins when finalization starts.
 
@@ -644,12 +778,13 @@ finalization state.
 Scenario-owned resources and callbacks remain subject to
 their respective concurrency contracts.
 
-The currently measured execution duration covers
-sequential execution and excludes the finalization
-interval.
+The internal sequential result excludes finalization.
+The public run result includes the finalization interval.
 
-Public run orchestration will establish complete
-lifecycle timing.
+The sequential execution outcome is established before
+finalization begins. Subsequent execution context
+cancellation does not interrupt independent cleanup or
+retroactively rewrite completed step outcomes.
 
 The current finalization contract covers ordinary returns,
 errors, cancellation, and deadline failures.
@@ -662,9 +797,42 @@ development milestone.
 
 ## Declarative Configuration
 
-Typed framework configuration is planned.
+The framework provides a typed public configuration.
 
-The intended configuration responsibilities include:
+~~~go
+type Config struct {
+    FinalizationBudget time.Duration
+}
+~~~
+
+The zero configuration is valid for a plan without a
+declared finalizer.
+
+Negative finalization budgets are invalid.
+
+A plan with a declared finalizer requires a positive
+finalization budget.
+
+Invalid configuration is reported through
+`ErrInvalidConfig` and `RunResult.ExecutionError`.
+
+The finalization budget does not establish a deadline
+for technical operations.
+
+The framework does not provide an implicit finalization
+budget.
+
+For example, a scenario owner may explicitly select a
+cleanup budget suitable for its resources:
+
+~~~go
+config := framework.Config{
+    FinalizationBudget: 30 * time.Second,
+}
+~~~
+
+The intended additional configuration responsibilities
+include:
 
 - Console presentation and progress reporting.
 - Structured logging policies.
@@ -672,8 +840,8 @@ The intended configuration responsibilities include:
 - Explicitly owned telemetry providers and sinks.
 - Optional diagnostic exporters.
 
-The framework will provide configuration validation
-and suitable defaults.
+Additional configuration settings will be validated
+and provide suitable defaults where applicable.
 
 Consuming projects may obtain configuration from their
 own declarative profiles.
