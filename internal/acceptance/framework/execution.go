@@ -10,6 +10,26 @@ var errInvalidExecution = errors.New("invalid execution dependencies")
 // operationExecutor is the internal leaf execution boundary.
 type operationExecutor func(context.Context, Step) error
 
+// observedOperationExecutor extends leaf execution with an optional
+// execution-owned progress observation callback.
+type observedOperationExecutor func(
+	context.Context,
+	Step,
+	func(progressSnapshot),
+) error
+
+func withoutProgress(
+	invoke operationExecutor,
+) observedOperationExecutor {
+	return func(
+		ctx context.Context,
+		step Step,
+		_ func(progressSnapshot),
+	) error {
+		return invoke(ctx, step)
+	}
+}
+
 // runSequential produces the intermediate sequential execution outcome.
 // It does not own scenario finalization or reporting.
 func runSequential(
@@ -64,6 +84,22 @@ func executeValidatedSequence(
 	invoke operationExecutor,
 	clock executionClock,
 ) RunResult {
+	return executeObservedSequence(
+		ctx,
+		plan,
+		withoutProgress(invoke),
+		clock,
+		nil,
+	)
+}
+
+func executeObservedSequence(
+	ctx context.Context,
+	plan Plan,
+	invoke observedOperationExecutor,
+	clock executionClock,
+	observer *lifecycleObserver,
+) RunResult {
 	result := RunResult{
 		PlanID: plan.ID,
 		State:  StateFailed,
@@ -78,6 +114,8 @@ func executeValidatedSequence(
 		plan.Steps,
 		invoke,
 		clock,
+		observer,
+		"",
 	)
 
 	result.Elapsed = elapsedSince(clock, started)
@@ -88,8 +126,10 @@ func executeValidatedSequence(
 func executeSequence(
 	ctx context.Context,
 	steps []Step,
-	invoke operationExecutor,
+	invoke observedOperationExecutor,
 	clock executionClock,
+	observer *lifecycleObserver,
+	parent string,
 ) ([]StepResult, State, error) {
 	results := make([]StepResult, 0, len(steps))
 
@@ -105,11 +145,23 @@ func executeSequence(
 		}
 
 		if failure != nil {
-			results = append(results, notRunStep(step))
+			results = append(
+				results,
+				notRunStep(step, observer, parent),
+			)
+
 			continue
 		}
 
-		result := executeStep(ctx, step, invoke, clock)
+		result := executeStep(
+			ctx,
+			step,
+			invoke,
+			clock,
+			observer,
+			parent,
+		)
+
 		results = append(results, result)
 
 		if result.State == StateFailed ||
@@ -132,8 +184,10 @@ func executeSequence(
 func executeStep(
 	ctx context.Context,
 	step Step,
-	invoke operationExecutor,
+	invoke observedOperationExecutor,
 	clock executionClock,
+	observer *lifecycleObserver,
+	parent string,
 ) StepResult {
 	result := StepResult{
 		ID: step.ID,
@@ -143,10 +197,14 @@ func executeStep(
 		result.State = StateSkipped
 		result.SkipReason = step.SkipReason
 
+		observer.completeStep(step, parent, result)
+
 		return result
 	}
 
 	started := clock.Now()
+
+	observer.startStep(step, parent)
 
 	switch {
 	case step.Children != nil:
@@ -157,25 +215,42 @@ func executeStep(
 			step.Children,
 			invoke,
 			clock,
+			observer,
+			step.ID,
 		)
 
 	default:
+		observe := observer.observeProgress(
+			step,
+			parent,
+			started,
+		)
+
 		result.State, result.Err = completeOperation(
 			ctx,
-			invoke(ctx, step),
+			invoke(ctx, step, observe),
 		)
 	}
 
 	result.Elapsed = elapsedSince(clock, started)
 
+	observer.completeStep(step, parent, result)
+
 	return result
 }
 
-func notRunStep(step Step) StepResult {
+func notRunStep(
+	step Step,
+	observer *lifecycleObserver,
+	parent string,
+) StepResult {
 	result := StepResult{
 		ID:    step.ID,
 		State: StateNotRun,
 	}
+
+	// Unreached hierarchies are observed in declared preorder.
+	observer.completeStep(step, parent, result)
 
 	if len(step.Children) != 0 {
 		result.Children = make(
@@ -187,7 +262,7 @@ func notRunStep(step Step) StepResult {
 		for _, child := range step.Children {
 			result.Children = append(
 				result.Children,
-				notRunStep(child),
+				notRunStep(child, observer, step.ID),
 			)
 		}
 	}

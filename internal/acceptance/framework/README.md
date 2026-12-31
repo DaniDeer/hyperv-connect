@@ -13,11 +13,13 @@ the internal sequential execution engine,
 execution-scoped operation progress, injectable
 execution timing, controlled scenario finalization,
 public run orchestration, the structured execution
-event contract, and execution-scoped event publication.
+event contract, execution-scoped event publication,
+and automatic lifecycle event integration.
 
-The framework provides a usable synchronous execution API.
-Automatic lifecycle event integration, reporting, and
-observability adapters are subsequent development milestones.
+The framework provides a usable synchronous execution API
+and an internally qualified observed execution lifecycle.
+Public reporter configuration and observability adapters
+are subsequent development milestones.
 
 ## Design Principles
 
@@ -51,7 +53,7 @@ outside the generic framework.
 | `run.go` | Public run orchestration and typed configuration | Implemented |
 | `event.go` | Structured execution event model and validation | Implemented |
 | `event_publisher.go` | Execution identity and event publication | Implemented |
-| Lifecycle event integration | Automatic execution observations | Planned |
+| `lifecycle.go` | Automatic execution observations | Implemented |
 | Extended configuration | Reporting and telemetry settings | Planned |
 | Console reporting | Operator-facing progress | Planned |
 | Logging adapter | Structured go-logx integration | Planned |
@@ -335,8 +337,9 @@ standard Go error inspection.
 Progress observations are serialized within each operation.
 Independent operations do not share progress state.
 
-Completion closes the progress capability and clears the
-active wait observation.
+Completion waits for active synchronous progress delivery,
+closes the progress capability, clears the active wait
+observation, and releases its observer reference.
 
 Subsequent calls return `ErrProgressClosed` without
 modifying the completed progress state.
@@ -344,9 +347,11 @@ modifying the completed progress state.
 Progress does not initiate background workers, retries,
 timers, or asynchronous execution.
 
-Lifecycle observations will support separate wait-duration
-measurement and reporting in subsequent development
-milestones.
+Valid wait and resume transitions automatically produce
+structured events when an internal event sink is supplied.
+
+Separate wait-duration aggregation and reporting adapters
+remain subsequent development milestones.
 
 The current execution timing includes time spent waiting
 within the operation's total elapsed duration.
@@ -578,7 +583,13 @@ sequential execution with controlled finalization.
 The public run orchestrator integrates these qualified
 components with complete execution and finalization timing.
 
-Reporting integration remains a subsequent milestone.
+Observed and unobserved executions share the same
+sequential engine and finalization implementation.
+
+The internal lifecycle observer automatically translates
+execution transitions into structured events.
+
+Public reporter configuration remains a subsequent milestone.
 
 The sequential execution engine does not directly invoke
 scenario finalization or own external resources.
@@ -632,8 +643,9 @@ and result aggregation overhead.
 Hierarchical durations must not be added together to
 calculate overall execution time.
 
-Skipped and unreached steps do not independently acquire
-timestamps.
+Skipped and unreached steps do not independently measure
+execution durations. Their terminal events receive observation
+timestamps when event publication is enabled.
 
 A valid execution containing only skipped steps can still
 have a nonzero overall traversal duration.
@@ -670,11 +682,16 @@ The public run duration includes both execution and
 scenario finalization, together with their orchestration
 overhead.
 
-Reporting orchestration is not yet included.
+Observed execution includes synchronous reporting overhead
+within the measured lifecycle intervals.
 
-Separate waiting durations, event timestamps, logging,
-metrics, and trace integration remain subsequent
-development milestones.
+A completed subject's elapsed duration is established before
+delivery of its terminal event. Consequently, the terminal
+delivery duration is excluded from that subject's elapsed
+duration but may contribute to an enclosing interval.
+
+Separate waiting durations, logging, metrics, and trace
+integration remain subsequent development milestones.
 
 ## Scenario Finalization
 
@@ -726,7 +743,9 @@ The public configuration declares this budget through
 The internal finalization boundary receives the validated
 budget as a duration.
 
-The budget begins when finalization starts.
+The budget begins when the independent cleanup context is
+created, after synchronous delivery of the finalization-start
+event when observation is enabled.
 
 The framework preserves execution context values using
 `context.WithoutCancel` and establishes the independent
@@ -795,7 +814,10 @@ errors, cancellation, and deadline failures.
 Panic recovery and guaranteed cleanup after panics are
 not provided by this component.
 
-Reporter failure integration remains a subsequent
+Internal event delivery failures do not prevent initiated
+scenario finalization.
+
+Public reporter configuration remains a subsequent
 development milestone.
 
 ## Declarative Configuration
@@ -970,9 +992,9 @@ Cancelled events require the cancellation classification.
 Other lifecycle states do not carry a failure
 classification.
 
-The event contract validates the permitted classification
-values. Automatic mapping of technical errors to these
-classes belongs to the event publication component.
+The event contract validates permitted classifications.
+The lifecycle observer maps execution and finalization
+outcomes to their bounded diagnostic classifications.
 
 Failure classes provide bounded diagnostic attributes.
 They do not replace original technical errors in
@@ -1113,32 +1135,164 @@ Independent publishers may be used concurrently.
 
 ### Lifecycle Integration Scope
 
-The event model and publisher are independently qualified
-framework components.
+The event model, publisher, and lifecycle integration are
+independently qualified framework components.
 
-The public execution API does not yet automatically
-publish lifecycle observations.
+Observed and unobserved execution use the same orchestration,
+sequential execution, operation progress, and finalization
+components.
 
-The subsequent lifecycle integration component will
-associate the publisher with scenario execution and
-translate execution, step, progress, and finalization
-transitions into their respective events.
+An internal event sink enables automatic lifecycle publication.
+The public run configuration does not yet expose event sinks.
 
-Plan membership, parent relationships, complete step
-ordering, and exactly-once terminal step publication
-will be qualified through that integration.
+Invalid execution requests produce no lifecycle events.
 
-External reporter callbacks and reporting error handling
-remain subsequent implementation milestones.
+Execution identity acquisition failure prevents observed
+execution from being initiated and is retained as a reporting
+error.
+
+A nil event sink retains the established unobserved execution
+behavior without acquiring an execution correlation identity.
+
+### Automatic Lifecycle Ordering
+
+On ordinary execution completion, each declared step receives
+one terminal event publication attempt.
+
+| Subject | Event sequence |
+| --- | --- |
+| Run | Started, completed |
+| Executed operation | Started, optional wait and resume cycles, completed |
+| Executed group | Started, child lifecycle events, completed |
+| Explicitly skipped step | Completed with skipped state |
+| Unreached step or group | Completed with not-run state |
+| Declared finalizer | Started, completed |
+
+Executed groups enclose their child lifecycle events.
+
+Unreached hierarchies produce terminal events in declared
+preorder, retaining their parent relationships.
+
+Skipped and unreached steps do not produce artificial
+started events.
+
+A valid scenario cancelled before its first operation still
+produces run-start and run-completion events, terminal
+not-run events for its declared steps, and the lifecycle
+events of its finalizer when present.
+
+No finalization events are generated without a declared
+finalizer.
+
+~~~mermaid
+sequenceDiagram
+    participant R as Run orchestrator
+    participant E as Sequential engine
+    participant O as Technical operation
+    participant F as Finalizer
+    participant P as Event publisher
+    R->>P: run-started
+    R->>E: Execute declared plan
+    E->>P: step-started (group)
+    E->>P: step-started (operation)
+    E->>O: Invoke operation
+    O->>P: step-waiting via Progress
+    O->>P: step-resumed via Progress
+    O-->>E: Technical outcome
+    E->>P: step-completed (operation)
+    E->>P: step-completed (skipped)
+    E->>P: step-completed (group)
+    E-->>R: Sequential result
+    R->>P: finalization-started
+    R->>F: Invoke finalizer
+    F-->>R: Finalization outcome
+    R->>P: finalization-completed
+    R->>P: run-completed
+~~~
+
+Technical operations supply no direct event publication code.
+Only operations requiring additional wait information use
+the optional progress capability.
+
+### Progress Ownership and Serialization
+
+Progress transitions and their synchronous event deliveries
+are serialized within the active operation.
+
+Operation completion waits for active progress delivery
+before closing the capability.
+
+Invalid and late progress observations do not produce
+lifecycle transition events.
+
+Closing the progress capability releases its observer
+reference.
+
+An internal sink must not reenter the same operation's
+progress mutation methods during synchronous delivery.
+
+The framework introduces no event workers, asynchronous
+delivery queues, or implicit parallel operation execution.
+
+### Reporting Failure Isolation
+
+Event publication does not replace technical execution
+or finalization outcomes.
+
+If a sink returns an error, execution retains the first
+reporting failure in `RunResult.ReporterError` while
+continuing ordinary technical execution and finalization.
+
+Further lifecycle publication attempts remain permitted
+until the terminal run event is submitted.
+
+A reporting failure prevents a successful overall result
+without changing previously established step outcomes.
+
+The first reporting failure is retained to avoid an
+unbounded accumulated reporting error history.
+
+No implicit publication retries are performed.
+
+If delivery of `run-completed` itself fails, the canonical
+run result is marked failed. The terminal event is not
+repeated or retrospectively changed.
+
+The canonical result remains authoritative when an attempted
+event delivery fails.
+
+### Lifecycle Failure Classification
+
+| Subject | Classification priority |
+| --- | --- |
+| Cancelled step | Cancellation |
+| Failed step | Deadline, progress, technical |
+| Failed finalization | Deadline, finalization |
+| Failed run | Finalization outcome, reporting, execution outcome |
+
+Failure classifications are diagnostic summaries and do not
+replace independently preserved execution, reporting, and
+finalization error identities.
+
+The lifecycle contract covers ordinary returns, technical
+errors, cancellation, deadline failure, and returned sink
+errors.
+
+Operation, finalizer, and sink panics are not recovered
+by the current internal execution contract.
+
+Public reporter interfaces, configuration, and concrete
+reporting adapters remain subsequent implementation
+milestones.
 
 ## Batteries-included Observability
 
 The framework establishes a validated structured
-execution event contract and an execution-scoped
-publication component.
+execution event contract, an execution-scoped publication
+component, and automatic internal lifecycle observations.
 
-Automatic lifecycle integration and reporting adapter
-integration remain subsequent development work.
+Public reporter configuration and concrete reporting
+adapter integration remain subsequent development work.
 
 Planned framework-provided adapters include:
 

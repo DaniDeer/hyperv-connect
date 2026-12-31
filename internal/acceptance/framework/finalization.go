@@ -51,16 +51,37 @@ func executeValidatedScenario(
 	clock executionClock,
 	finalizationBudget time.Duration,
 ) RunResult {
-	result := executeValidatedSequence(
+	return executeObservedScenario(
+		ctx,
+		plan,
+		withoutProgress(invoke),
+		clock,
+		finalizationBudget,
+		nil,
+	)
+}
+
+func executeObservedScenario(
+	ctx context.Context,
+	plan Plan,
+	invoke observedOperationExecutor,
+	clock executionClock,
+	finalizationBudget time.Duration,
+	observer *lifecycleObserver,
+) RunResult {
+	result := executeObservedSequence(
 		ctx,
 		plan,
 		invoke,
 		clock,
+		observer,
 	)
 
 	if plan.Finalize == nil {
 		return result
 	}
+
+	started := observer.startFinalization()
 
 	// Preserve scenario context values without inheriting execution
 	// cancellation or deadlines. The declared cleanup budget is independent.
@@ -70,7 +91,6 @@ func executeValidatedScenario(
 	)
 	defer cancel()
 
-	// Reuse the established context and error completion contract.
 	// Finalization failures remain independently identifiable.
 	_, result.FinalizationError = completeOperation(
 		cleanup,
@@ -80,6 +100,11 @@ func executeValidatedScenario(
 	if result.FinalizationError != nil {
 		result.State = StateFailed
 	}
+
+	observer.completeFinalization(
+		started,
+		result.FinalizationError,
+	)
 
 	return result
 }

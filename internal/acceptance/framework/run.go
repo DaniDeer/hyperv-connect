@@ -35,6 +35,16 @@ func runWithClock(
 	config Config,
 	clock executionClock,
 ) RunResult {
+	return runWithEventSink(ctx, plan, config, clock, nil)
+}
+
+func runWithEventSink(
+	ctx context.Context,
+	plan Plan,
+	config Config,
+	clock executionClock,
+	sink eventSink,
+) RunResult {
 	result := RunResult{
 		PlanID: plan.ID,
 		State:  StateFailed,
@@ -60,17 +70,33 @@ func runWithClock(
 		return result
 	}
 
+	observer, err := newLifecycleObserver(
+		plan,
+		clock,
+		sink,
+	)
+	if err != nil {
+		result.ReporterError = err
+
+		return result
+	}
+
 	started := clock.Now()
 
-	result = executeValidatedScenario(
+	observer.startRun(plan)
+
+	result = executeObservedScenario(
 		ctx,
 		plan,
-		executeOperation,
+		executeObservedOperation,
 		clock,
 		config.FinalizationBudget,
+		observer,
 	)
 
 	result.Elapsed = elapsedSince(clock, started)
+
+	observer.completeRun(plan, &result)
 
 	return result
 }

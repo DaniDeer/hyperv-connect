@@ -22,12 +22,14 @@ type progressSnapshot struct {
 // operationProgress owns the active lifecycle of exactly one operation.
 // Its observations never change the underlying execution deadline.
 type operationProgress struct {
+	delivery    sync.Mutex
 	mu          sync.Mutex
 	ctx         context.Context
 	state       State
 	observation WaitObservation
 	closed      bool
 	violation   error
+	observe     func(progressSnapshot)
 }
 
 func newOperationProgress(ctx context.Context) *operationProgress {
@@ -38,6 +40,21 @@ func newOperationProgress(ctx context.Context) *operationProgress {
 }
 
 func (p *operationProgress) Wait(observation WaitObservation) error {
+	p.delivery.Lock()
+	defer p.delivery.Unlock()
+
+	if err := p.wait(observation); err != nil {
+		return err
+	}
+
+	if p.observe != nil {
+		p.observe(p.snapshot())
+	}
+
+	return nil
+}
+
+func (p *operationProgress) wait(observation WaitObservation) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -64,6 +81,21 @@ func (p *operationProgress) Wait(observation WaitObservation) error {
 }
 
 func (p *operationProgress) Resume() error {
+	p.delivery.Lock()
+	defer p.delivery.Unlock()
+
+	if err := p.resume(); err != nil {
+		return err
+	}
+
+	if p.observe != nil {
+		p.observe(p.snapshot())
+	}
+
+	return nil
+}
+
+func (p *operationProgress) resume() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -111,6 +143,10 @@ func (p *operationProgress) snapshot() progressSnapshot {
 // finish closes the observation capability while preserving technical errors.
 // A failed or cancelled operation does not need to resume before returning.
 func (p *operationProgress) finish(operationError error) error {
+	// Drain any active observation before closing progress.
+	p.delivery.Lock()
+	defer p.delivery.Unlock()
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -126,6 +162,7 @@ func (p *operationProgress) finish(operationError error) error {
 
 	p.closed = true
 	p.observation = WaitObservation{}
+	p.observe = nil
 
 	if p.violation == nil {
 		return operationError
@@ -140,7 +177,15 @@ func (p *operationProgress) finish(operationError error) error {
 
 // executeOperation supplies an independently owned progress capability
 // without changing the technical operation or its execution context.
-func executeOperation(ctx context.Context, step Step) (result error) {
+func executeOperation(ctx context.Context, step Step) error {
+	return executeObservedOperation(ctx, step, nil)
+}
+
+func executeObservedOperation(
+	ctx context.Context,
+	step Step,
+	observe func(progressSnapshot),
+) (result error) {
 	if ctx == nil || step.Operation == nil {
 		return errInvalidExecution
 	}
@@ -150,6 +195,7 @@ func executeOperation(ctx context.Context, step Step) (result error) {
 	}
 
 	progress := newOperationProgress(ctx)
+	progress.observe = observe
 
 	defer func() {
 		result = progress.finish(result)

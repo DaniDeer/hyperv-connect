@@ -1563,8 +1563,9 @@ execution have independently measured durations.
 Group and execution durations include their respective
 traversal and aggregation overhead.
 
-Skipped or unreached steps have zero elapsed duration
-and do not independently acquire timestamps.
+Skipped or unreached steps have zero elapsed duration.
+Observed execution supplies timestamps for their terminal
+events without measuring individual execution intervals.
 
 Validation precedes time acquisition.
 
@@ -1696,10 +1697,45 @@ Independent executions do not share publisher state.
 No background workers, event queues, or persistent event
 storage are introduced.
 
-The publisher does not yet validate complete step
-lifecycles or enforce plan membership.
+The publisher validates individual events and execution-level
+stream boundaries. Complete step lifecycle ordering and plan
+membership are established by the execution lifecycle observer.
 
-Automatic lifecycle integration, structured reporting,
+The lifecycle observer integrates automatic run, step, group,
+progress, and finalization events into the existing execution
+engine.
+
+Observed and unobserved executions share the same execution
+and finalization implementation.
+
+Each declared step receives one terminal publication attempt
+during ordinary observed execution completion.
+
+Skipped and unreached steps produce terminal events without
+artificial start events. Unreached hierarchies retain declared
+parent relationships and preorder.
+
+Progress transitions and their synchronous event deliveries
+are serialized within each operation.
+
+Operation completion drains active progress delivery,
+closes the observation capability, and releases its observer
+reference.
+
+Returned event sink errors do not interrupt ordinary
+technical execution or finalization.
+
+The first reporting error remains independently available
+in the canonical run result and prevents overall success.
+
+A terminal publication failure changes the canonical
+result without repeating the terminal event.
+
+Observed execution measures synchronous reporting overhead
+within enclosing lifecycle intervals. Individual elapsed
+durations exclude delivery of their respective terminal events.
+
+Public reporter configuration, concrete reporting adapters,
 observability, and scenario migration remain subsequent
 implementation milestones.
 
