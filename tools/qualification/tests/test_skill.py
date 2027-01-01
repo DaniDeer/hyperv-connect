@@ -50,6 +50,10 @@ class QualificationSkillTests(unittest.TestCase):
             (ROOT / "qualification.toml").read_bytes()
         )
 
+        (root / "quality-gates.toml").write_bytes(
+            (ROOT / "quality-gates.toml").read_bytes()
+        )
+
         git("add", "--all")
 
         git(

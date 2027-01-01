@@ -84,13 +84,13 @@ def _coverage_identities(root, profile):
     return identities
 
 
-def _cache_directory(root, profile, create):
+def _cache_directory(root, profile, create, *, namespace=("tests",)):
     current = root
 
     for component in (
         ".git",
         profile.cache_directory,
-        "tests",
+        *namespace,
     ):
         current = current / component
 

@@ -1,18 +1,9 @@
-schema_version = 1
+schema_version = 2
 
 evidence_directory = "hvc-qualification"
 
 go_test_timeout_seconds = 180
 go_process_timeout_seconds = 210
-
-gates = [
-    "infrastructure",
-    "formatting",
-    "code",
-    "tests",
-    "security",
-    "documentation",
-]
 
 fresh_command = [
     "nix",

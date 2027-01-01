@@ -217,6 +217,17 @@ Just recipes delegate to the existing canonical scripts.
 Do not duplicate quality gate implementation in recipes
 or independently generated command sequences.
 
+Keep gate implementations logically grouped and independently
+executable under `tools/quality_gates`.
+
+Declare canonical gate composition in `quality-gates.toml`.
+Follow the [quality gate documentation](tools/quality_gates/README.md).
+
+Enable generic gate caching only after independently
+qualifying transitive inputs and runtime dependencies.
+Cached milestone evidence requires committed baseline
+authorization.
+
 Individual verification responsibilities are:
 
 | Script | Responsibility |
@@ -273,8 +284,10 @@ Establish the qualification session from a clean baseline
 before creating milestone-specific source files.
 
 Project qualification policy is declared in
-`qualification.toml`. Use the profile from the committed
-baseline throughout the qualification lifecycle.
+`qualification.toml`. Gate order, scripts and cache
+permissions are declared in `quality-gates.toml`.
+Bind both configurations to the committed baseline
+throughout the qualification lifecycle.
 
 A proposed profile change must be qualified under the
 previous committed policy. The new policy becomes effective

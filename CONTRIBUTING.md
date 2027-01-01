@@ -50,7 +50,9 @@ documents the manifest, lifecycle, evidence, and file operations.
 Project qualification policy is configured through
 [qualification.toml](qualification.toml).
 It declares the evidence directory, Go test and subprocess
-timeouts, ordered quality gates, and canonical commands.
+timeouts and canonical commands.
+The ordered quality gates and cache permissions are
+declared in [quality-gates.toml](quality-gates.toml).
 
 Each milestone uses the committed baseline profile.
 Changes to the profile become effective for later milestones
@@ -96,6 +98,12 @@ The canonical verification scripts cover:
 
 Use the individual `just verify-*` recipes for focused
 quality gate execution.
+
+Gate implementations are organized into independently
+executable modules under `tools/quality_gates`.
+
+See the [quality gate module](tools/quality_gates/README.md)
+for ownership, declarative orchestration, and cache policy.
 
 Local developers may explicitly select `just verify-all-cached`
 or `just qualification-final-cached EVIDENCE` to reuse a

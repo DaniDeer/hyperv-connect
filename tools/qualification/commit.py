@@ -16,6 +16,8 @@ from .contract import (
 )
 from tools.development_support.evidence import (
     CACHED_TEST_START,
+    GENERIC_CACHE_PREFIX,
+    decode_generic_gate_receipt,
     MAX_LOG_BYTES,
     EvidenceError,
     _read_evidence as _read_bounded_evidence,
@@ -248,8 +250,38 @@ def _verify_canonical_evidence(directory, profile, *, allow_cached=True):
     summary = []
     cache_starts = []
     cache_ends = []
+    generic_start = None
 
     for index, line in enumerate(lines):
+        if generic_start is not None:
+            try:
+                gate = decode_generic_gate_receipt(
+                    lines[generic_start], line
+                )
+
+            except EvidenceError as error:
+                raise CommitError(str(error)) from error
+
+            position = len(observed)
+
+            _require(
+                allow_cached
+                and bool(profile.cached_command)
+                and gate in profile.cached_gates
+                and gate != "tests"
+                and position < len(profile.gates)
+                and profile.gates[position] == gate,
+                "Unauthorized generic cache evidence",
+            )
+
+            observed.append((index, gate))
+            generic_start = None
+            continue
+
+        if line.startswith(GENERIC_CACHE_PREFIX):
+            generic_start = index
+            continue
+
         match = re.fullmatch(
             r"PASS: verify-([a-z0-9-]+)\.sh \([0-9]+s\)",
             line,
@@ -274,7 +306,7 @@ def _verify_canonical_evidence(directory, profile, *, allow_cached=True):
                 and not cache_ends
                 and allow_cached
                 and bool(profile.cached_command)
-                and "tests" in profile.gates
+                and "tests" in profile.cached_gates
                 and tuple(gate for _, gate in observed)
                 == profile.gates[:profile.gates.index("tests")]
                 and (not observed or observed[-1][0] < cache_starts[0])
@@ -309,6 +341,11 @@ def _verify_canonical_evidence(directory, profile, *, allow_cached=True):
             line,
         ):
             summary.append(index)
+
+    _require(
+        generic_start is None,
+        "Incomplete generic qualification evidence",
+    )
 
     _require(
         len(cache_starts) == len(cache_ends) <= 1,

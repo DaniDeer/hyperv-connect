@@ -50,9 +50,15 @@ def _acquire_key(root, acquire):
 
 
 def _execute_canonical(root, log_path, output=None):
+    return _execute_script(
+        root, "scripts/verify-tests.sh", log_path, output
+    )
+
+
+def _execute_script(root, script, log_path, output=None):
     with log_path.open("xb") as stream:
         with subprocess.Popen(
-            [str(root / "scripts/verify-tests.sh")],
+            [str(root / script)],
             cwd=root,
             stdout=subprocess.PIPE if output is not None else stream,
             stderr=subprocess.STDOUT,

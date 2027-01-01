@@ -42,6 +42,11 @@ class CacheExecutionLayerTests(unittest.TestCase):
         for name in (
             "scripts/verify-all.sh",
             "scripts/lib/quality-gates.sh",
+            "quality-gates.toml",
+            "tools/quality_gates/__init__.py",
+            "tools/quality_gates/contract.py",
+            "tools/quality_gates/manifest.py",
+            "tools/quality_gates/plan.py",
             "tools/qualification_cache/verify-all.sh",
         ):
             source = ROOT / name
@@ -121,7 +126,7 @@ class CacheExecutionLayerTests(unittest.TestCase):
         )
 
     def test_fresh_execution_without_cache(self):
-        shutil.rmtree(self.root / "tools")
+        shutil.rmtree(self.root / "tools/qualification_cache")
 
         result = self.run_script("scripts/verify-all.sh")
 

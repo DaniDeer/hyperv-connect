@@ -42,7 +42,10 @@ class QualificationPhaseTests(unittest.TestCase):
 
         (self.root / "qualification.toml").write_bytes(profile)
 
-        self.fixture.git("add", "qualification.toml")
+        manifest = (DIRECTORY.parents[2] / "quality-gates.toml").read_bytes()
+        (self.root / "quality-gates.toml").write_bytes(manifest)
+
+        self.fixture.git("add", "qualification.toml", "quality-gates.toml")
         self.fixture.git(
             "commit", "-qm", "Declare fixture qualification profile"
         )
@@ -83,7 +86,11 @@ class QualificationPhaseTests(unittest.TestCase):
         )
 
         (self.directory / "profile.sha256").write_text(
-            hashlib.sha256(profile).hexdigest() + "\n"
+            hashlib.sha256(
+                b"qualification-profile-v2\0"
+                + hashlib.sha256(profile).digest()
+                + hashlib.sha256(manifest).digest()
+            ).hexdigest() + "\n"
         )
 
         self.calls = []

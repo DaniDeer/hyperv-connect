@@ -55,76 +55,68 @@ outside the implementation.
 
 ## Project configuration
 
-The project profile is declared in
-[qualification.toml](../../qualification.toml).
+Each development tool owns one project configuration.
+
+| Configuration | Responsibility |
+| --- | --- |
+| [qualification.toml](../../qualification.toml) | Milestone lifecycle, timeouts and canonical commands |
+| [quality-gates.toml](../../quality-gates.toml) | Ordered gates, scripts, packages and cache permissions |
+| [qualification-cache.toml](../../qualification-cache.toml) | Cache inputs, runtime requirements and storage |
+
+The qualification profile uses schema version 2.
 
 | Field | Responsibility |
 | --- | --- |
-| `schema_version` | Supported profile format version |
-| `evidence_directory` | Qualification evidence directory within Git metadata |
-| `go_test_timeout_seconds` | Timeout passed to the Go test process |
-| `go_process_timeout_seconds` | Maximum subprocess execution duration |
-| `gates` | Expected ordered canonical quality gate identifiers |
-| `fresh_command` | Argument vector for fresh canonical qualification |
-| `cached_command` | Optional argument vector for cached qualification |
+| `schema_version` | Profile format version |
+| `evidence_directory` | Evidence directory within Git metadata |
+| `go_test_timeout_seconds` | Go test timeout |
+| `go_process_timeout_seconds` | Maximum subprocess duration |
+| `fresh_command` | Fresh canonical command arguments |
+| `cached_command` | Optional cached canonical command arguments |
 
-The supported profile schema version is 1.
+Gate selection, order and cache permissions are acquired
+from the authoritative quality gate manifest. They must
+not be duplicated in the qualification profile.
 
-The profile is strictly validated. Unknown and duplicate
-fields, invalid command arguments, unsafe evidence directory
-names and inconsistent timeouts are rejected.
+Unknown fields, duplicate fields, invalid arguments,
+unsafe evidence directories and inconsistent timeouts
+are rejected.
 
-The command settings are argument vectors, not shell
-expressions. They are executed without shell interpolation.
-
-An empty `cached_command` disables cached milestone
-finalization. A configured cached command must differ
-from the fresh command and requires the `tests` gate.
-
-The qualification runner remains independent of the cache
-implementation. Cache input and storage policies are
-configured separately in
-[qualification-cache.toml](../../qualification-cache.toml).
+Commands are argument vectors, not shell expressions.
+An empty cached command disables cached qualification.
+A configured cached command must differ from the fresh
+command and requires an authorized cacheable gate.
 
 ### Baseline-bound policy
 
-A qualification session acquires the project profile
-from its committed Git baseline, not from a mutable
-working-tree file.
+Both the qualification profile and the quality gate
+manifest are acquired from the committed Git baseline.
 
-The exact profile byte identity is recorded in
-`profile.sha256` and validated throughout phase execution,
-finalization, controlled commit and publication.
+Their exact byte identities are combined into the
+schema-2 profile identity recorded in `profile.sha256`.
 
-A declared modification to the project profile is qualified
-using the previous committed profile. The replacement
-becomes effective for subsequent qualification sessions
-after integration.
+Working-tree changes cannot replace baseline policy.
+Configuration changes become effective for subsequent
+milestones after integration.
 
-Publication validates the profile of the qualified commit's
-parent, even when the qualified commit changes the profile.
+Previously committed schema-1 profiles retain their
+original profile identity and gate authorization contract.
 
-Missing or invalid baseline profiles and missing or
-inconsistent profile identities prevent qualification.
-There is no implicit default project profile.
+Publication validates the qualified commit against
+its parent profile.
 
 ### Reuse in other projects
 
-The qualification module can be reused with the shared
-development support module, Python, Git and Go.
+The qualification runner uses shared development support
+and the declarative quality gate manifest contract.
 
-A consuming project provides its own committed
-`qualification.toml`, canonical quality gate commands,
-project-facing command interface and milestone manifests.
+It does not depend on gate execution internals or cache
+storage. The cache implementation is optional.
 
-The optional cache module is not required for fresh
-qualification.
+A consuming project provides its own configuration,
+canonical commands and milestone declarations.
 
-Canonical commands must implement the documented ordered
-gate completion evidence contract. Reusing the module
-does not implicitly qualify a different project's gates.
-
-The current structured test runner is Go-specific.
+The structured test runner is currently Go-specific.
 
 ## Milestone declaration
 
@@ -271,10 +263,18 @@ just qualification-final-cached EVIDENCE
 Cached finalization must be enabled by the bound project
 profile and explicitly selected for the current execution.
 
-Only the canonical Go test gate supports cached qualification
-results. All other declared quality gates execute.
+The current project profile enables only canonical Go test
+result caching.
 
-Fresh finalization rejects cached test evidence.
+Schema version 2 additionally supports explicitly authorized
+generic cached gate evidence.
+
+Fresh finalization rejects all cached qualification evidence.
+
+Failed canonical processes automatically display bounded
+diagnostic output from the most recent running gate.
+The complete canonical attempt log remains available
+for detailed inspection.
 
 RED, GREEN, and Boundary tests always execute independently.
 

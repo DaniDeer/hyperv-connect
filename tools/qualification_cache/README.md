@@ -1,7 +1,8 @@
 # Local Qualification Cache
 
 The local qualification cache is an optional development
-tool for reusing successful canonical Go test results.
+tool for reusing successful canonical Go test results
+and independently qualified output-free gate results.
 
 It does not replace the canonical quality gates and is not
 required for hosted CI execution.
@@ -22,23 +23,34 @@ Run commands within the pinned Nix development environment.
 | `just qualification-final EVIDENCE` | Fresh milestone qualification |
 | `just qualification-final-cached EVIDENCE` | Milestone qualification with optional test result reuse |
 
-Only the canonical Go test gate supports qualification
-result caching. The other five gates always execute.
+The current repository profile enables only canonical
+Go test result caching.
+
+Generic gate caching is implemented and independently
+qualified, but is not yet activated by the canonical
+project execution plan.
 
 ## Architecture
 
-The cache is an execution wrapper around the canonical
-test script. The canonical scripts do not import or invoke
-the local qualification cache.
+The cache is an execution wrapper around independently
+owned canonical gate scripts.
+
+The canonical scripts do not import or invoke the local
+qualification cache.
 
 | Component | Responsibility |
 | --- | --- |
-| `config.py` | Strict declarative profile acquisition |
+| `config.py` | Unified cache profile and gate scope acquisition |
 | `inputs.py` | Source, fixture and configuration identities |
 | `runtime.py` | Effective runtime and toolchain identities |
 | `storage.py` | Atomic storage and verified result acquisition |
 | `execution.py` | Cache lookup, execution and invalidation |
-| `gate.py` | Local command interface and evidence publication |
+| `gate.py` | Go test cache interface and evidence publication |
+| `gate_inputs.py` | Conservative granular input fingerprints |
+| `gate_runtime.py` | Qualified generic runtime identities |
+| `gate_storage.py` | Atomic generic successful result storage |
+| `gate_execution.py` | Generic cached gate execution |
+| `generic_gate.py` | Generic canonical cache evidence rendering |
 | `verify-all.sh` | Optional cached quality gate dispatcher |
 | `tests/` | Independent module and integration regressions |
 
@@ -58,7 +70,12 @@ is available. The committed baseline determines this policy.
 The cache profile controls result identity and storage.
 It does not authorize cached milestone finalization by itself.
 
-Fresh milestone finalization rejects cached test evidence.
+Fresh milestone finalization rejects cached qualification
+evidence.
+
+Generic cache authorization originates exclusively
+from the baseline quality gate manifest. The qualification
+runner must also enable cached milestone finalization.
 
 See the independent
 [qualification runner module](../qualification/README.md)
@@ -80,7 +97,7 @@ Project-specific settings are declared in
 | `retained_ignored_roots` | Explicit ignored artifact trees included in input identities |
 | `distribution_roots` | Roots containing retained experiment distribution directories |
 
-All fields are required. The research and distribution
+All fields declared by the selected schema are required. The research and distribution
 root lists may be empty.
 
 The profile is strictly validated and is part of the cache
@@ -228,3 +245,83 @@ for the independent hosted Nix cache.
 The local qualification cache cannot replace native
 Hyper-V acceptance, security analysis or independently
 executed qualification regressions.
+
+## Generic gate profiles
+
+Generic cache scopes are declared in the same
+[qualification-cache.toml](../../qualification-cache.toml)
+profile under the schema-2 `gates` collection.
+
+Each scope declares its gate identifier, required paths,
+excluded roots, excluded suffixes and runtime tools.
+The executable script and cache permission are acquired
+from the authoritative quality gate manifest.
+
+An empty collection disables generic gate caching without
+disabling the existing Go test cache.
+
+| Field | Responsibility |
+| --- | --- |
+| `id` | Stable generic gate identity |
+| `required_paths` | Mandatory input paths |
+| `excluded_roots` | Roots eligible for conservative exclusions |
+| `excluded_suffixes` | Suffixes eligible for conservative exclusions |
+| `runtime_tools` | Explicit pinned runtime executable dependencies |
+
+An exclusion requires both the declared root and suffix
+to match. Required inputs cannot be excluded.
+
+The default is conservative source inventory inclusion.
+Unknown ignored inputs and unsafe file identities prevent
+cached reuse.
+
+Runtime eligibility includes pinned Nix tool identities,
+effective environment settings, platform identity, and
+temporary filesystem identity.
+
+Pinned Python paths must resolve into the Nix store.
+External runtime injections prevent cached reuse.
+
+Generic results reside in separate gate namespaces:
+
+~~~text
+.git/hvc-qualification-cache/gates/
+~~~
+
+Only successful output-free gate executions are eligible.
+Changed input identities, interrupted execution, failed
+execution, and invalid evidence prevent successful reuse.
+
+Generic canonical cache receipts support at most 512 KiB
+of original gate log data. Larger or unusable cached logs
+require fresh execution.
+
+Local evidence remains a trusted development mechanism,
+not a signed remote attestation.
+
+### Real granular cache evaluation
+
+An isolated pilot executed the actual shell qualification
+in the pinned Nix development environment.
+
+| Execution | Duration |
+| --- | ---: |
+| Cold gate execution | 3.120 seconds |
+| Warm gate execution | 1.286 seconds |
+| Warm after independent Go source addition | 1.305 seconds |
+
+The measured warm execution was approximately 2.43 times
+faster, with a 58.8 percent runtime reduction.
+
+Adding an independent Go source file preserved the
+experimental shell fingerprint.
+
+Adding a shell source file invalidated that fingerprint.
+
+This pilot demonstrates actual granular execution,
+storage, reuse, and invalidation. It does not by itself
+establish complete dependency qualification for permanent
+cache activation.
+
+The original project cache policy was restored following
+the pilot.

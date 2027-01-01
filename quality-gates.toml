@@ -1,0 +1,37 @@
+schema_version = 1
+
+[[gates]]
+id = "infrastructure"
+package = "infrastructure"
+script = "scripts/verify-infrastructure.sh"
+cache = "never"
+
+[[gates]]
+id = "formatting"
+package = "product"
+script = "scripts/verify-formatting.sh"
+cache = "never"
+
+[[gates]]
+id = "code"
+package = "product"
+script = "scripts/verify-code.sh"
+cache = "never"
+
+[[gates]]
+id = "tests"
+package = "product"
+script = "scripts/verify-tests.sh"
+cache = "local"
+
+[[gates]]
+id = "security"
+package = "security"
+script = "scripts/verify-security.sh"
+cache = "never"
+
+[[gates]]
+id = "documentation"
+package = "documentation"
+script = "scripts/verify-documentation.sh"
+cache = "never"

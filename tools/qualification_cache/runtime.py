@@ -148,6 +148,18 @@ def _temporary_context(environment):
     return identity, normalized
 
 
+def _platform_identity():
+    return _identity({
+        "uname": tuple(platform.uname()),
+        "uid": os.getuid(),
+        "gid": os.getgid(),
+        "effectiveUID": os.geteuid(),
+        "effectiveGID": os.getegid(),
+        "groups": sorted(os.getgroups()),
+        "cpuCount": os.cpu_count(),
+    })
+
+
 def _snapshot_runtime(root, environment):
     go = _json_command(
         root,
@@ -174,15 +186,7 @@ def _snapshot_runtime(root, environment):
 
     temporary, variables = _temporary_context(environment)
 
-    platform_identity = _identity({
-        "uname": tuple(platform.uname()),
-        "uid": os.getuid(),
-        "gid": os.getgid(),
-        "effectiveUID": os.geteuid(),
-        "effectiveGID": os.getegid(),
-        "groups": sorted(os.getgroups()),
-        "cpuCount": os.cpu_count(),
-    })
+    platform_identity = _platform_identity()
 
     return {
         "go": go,

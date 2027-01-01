@@ -70,7 +70,7 @@ class DevelopmentEnvironmentTests(unittest.TestCase):
 
     def test_documentation_git_scoped_sources(self):
         source = (
-            ROOT / "scripts/verify-documentation.sh"
+            ROOT / "tools/quality_gates/documentation/verify.sh"
         ).read_text(encoding="utf-8")
 
         self.assertNotIn(

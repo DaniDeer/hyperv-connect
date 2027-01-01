@@ -191,7 +191,7 @@ def _generated_output(root, name, profile):
     return _file_status(root, name) is not None
 
 
-def _source_identities(root, profile):
+def _collect_source_identities(root, profile, *, exclude_go_tooling):
     _verify_index_visibility(root)
 
     tracked = _names(root, "--cached")
@@ -222,7 +222,10 @@ def _source_identities(root, profile):
 
     names = tracked | untracked | retained
 
-    exclude_tooling = _tooling_is_go_independent(names)
+    exclude_tooling = (
+        exclude_go_tooling
+        and _tooling_is_go_independent(names)
+    )
 
     identities = {}
 
@@ -246,6 +249,19 @@ def _source_identities(root, profile):
             "mode": stat.S_IMODE(metadata.st_mode),
             "sha256": _identity(root, name),
         }
+
+    return identities
+
+
+def _source_identities(root, profile):
+    identities = _collect_source_identities(
+        root,
+        profile,
+        exclude_go_tooling=True,
+    )
+
+    if identities is None:
+        return None
 
     if PROFILE_NAME not in identities:
         return None
@@ -295,6 +311,27 @@ def fingerprint(root, environment, toolchain):
         ).encode("utf-8")
 
         return hashlib.sha256(encoded).hexdigest()
+
+    except (
+        RepositoryError,
+        OSError,
+        UnicodeError,
+        ValueError,
+    ):
+        return None
+
+
+def gate_source_inventory(root):
+    """Acquire qualified inputs without Go-specific tooling exclusions."""
+    try:
+        root = _repository(root)
+        profile = load_profile(root)
+
+        return _collect_source_identities(
+            root,
+            profile,
+            exclude_go_tooling=False,
+        )
 
     except (
         RepositoryError,

@@ -41,6 +41,7 @@ class QualificationProfile:
     fresh_command: tuple[str, ...]
     cached_command: tuple[str, ...]
     identity: str
+    cached_gates: tuple[str, ...] = ()
 
 
 def _require(condition, message):
@@ -150,7 +151,7 @@ def _command(value, *, optional=False):
     return tuple(value)
 
 
-def decode_profile(content):
+def decode_profile(content, *, load_gates=None):
     """Decode validated profile values from bounded source bytes."""
     _require(
         isinstance(content, bytes)
@@ -168,15 +169,21 @@ def decode_profile(content):
 
     identity = hashlib.sha256(content).hexdigest()
 
-    _require(
-        set(value) == PROFILE_FIELDS,
-        "Invalid qualification profile fields",
-    )
+    version = value.get("schema_version")
 
     _require(
-        type(value["schema_version"]) is int
-        and value["schema_version"] == 1,
+        type(version) is int and version in (1, 2),
         "Unsupported qualification profile schema",
+    )
+
+    fields = PROFILE_FIELDS
+
+    if version == 2:
+        fields = fields - {"gates"}
+
+    _require(
+        set(value) == fields,
+        "Invalid qualification profile fields",
     )
 
     _require(
@@ -206,7 +213,6 @@ def decode_profile(content):
         "Go process timeout must exceed test timeout",
     )
 
-    gates = _gate_selection(value["gates"])
 
     fresh = _command(value["fresh_command"])
 
@@ -215,10 +221,48 @@ def decode_profile(content):
         optional=True,
     )
 
+    if version == 1:
+        gates = _gate_selection(value["gates"])
+        cached_gates = (
+            ("tests",) if cached and "tests" in gates else ()
+        )
+    else:
+        _require(
+            callable(load_gates),
+            "Missing authoritative quality gate manifest",
+        )
+
+        from tools.quality_gates.contract import GateManifestError
+
+        try:
+            manifest = load_gates()
+        except GateManifestError as error:
+            raise QualificationProfileError(
+                "Invalid authoritative quality gate manifest"
+            ) from error
+
+        gates = tuple(gate.id for gate in manifest.gates)
+        cached_gates = tuple(
+            gate.id
+            for gate in manifest.gates
+            if cached
+            and gate.cache == "local"
+            and (
+                gate.id != "tests"
+                or gate.script == "scripts/verify-tests.sh"
+            )
+        )
+
+        identity = hashlib.sha256(
+            b"qualification-profile-v2\0"
+            + hashlib.sha256(content).digest()
+            + bytes.fromhex(manifest.identity)
+        ).hexdigest()
+
     if cached:
         _require(
-            "tests" in gates,
-            "Cached qualification requires a test gate",
+            bool(cached_gates),
+            "Cached qualification requires an authorized gate",
         )
 
         _require(
@@ -227,7 +271,7 @@ def decode_profile(content):
         )
 
     return QualificationProfile(
-        schema_version=1,
+        schema_version=version,
         evidence_directory=value["evidence_directory"],
         go_test_timeout_seconds=test_timeout,
         go_process_timeout_seconds=process_timeout,
@@ -235,9 +279,18 @@ def decode_profile(content):
         fresh_command=fresh,
         cached_command=cached,
         identity=identity,
+        cached_gates=cached_gates,
     )
 
 
 def load_profile(root):
     """Acquire a bounded, validated and immutable project profile."""
-    return decode_profile(_read_profile(root))
+    def acquire_gates():
+        from tools.quality_gates.manifest import load_manifest
+
+        return load_manifest(root)
+
+    return decode_profile(
+        _read_profile(root),
+        load_gates=acquire_gates,
+    )

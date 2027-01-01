@@ -1,4 +1,4 @@
-schema_version = 1
+schema_version = 2
 
 artifact_prefix = "hyperv-connect"
 cache_directory = "hvc-qualification-cache"
@@ -16,3 +16,5 @@ retained_ignored_roots = [
 distribution_roots = [
     "experiments",
 ]
+
+gates = []

@@ -31,7 +31,11 @@ class QualificationModuleBoundaryTests(unittest.TestCase):
         self.assertTrue(
             name.split(".", 1)[0] in sys.stdlib_module_names
             or name == "tools.development_support"
-            or name.startswith("tools.development_support."),
+            or name.startswith("tools.development_support.")
+            or name in {
+                "tools.quality_gates.contract",
+                "tools.quality_gates.manifest",
+            },
             f"Unauthorized module dependency: {name}",
         )
 

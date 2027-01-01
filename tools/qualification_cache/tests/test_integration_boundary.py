@@ -152,7 +152,10 @@ class CacheIntegrationBoundaryTests(unittest.TestCase):
 
         (root / "qualification.toml").write_bytes(profile)
 
-        fixture.git("add", "qualification.toml")
+        manifest = (ROOT / "quality-gates.toml").read_bytes()
+        (root / "quality-gates.toml").write_bytes(manifest)
+
+        fixture.git("add", "qualification.toml", "quality-gates.toml")
         fixture.git(
             "commit", "-qm", "Declare fixture qualification profile"
         )
@@ -178,7 +181,11 @@ class CacheIntegrationBoundaryTests(unittest.TestCase):
         )
 
         (directory / "profile.sha256").write_text(
-            hashlib.sha256(profile).hexdigest() + "\n"
+            hashlib.sha256(
+                b"qualification-profile-v2\0"
+                + hashlib.sha256(profile).digest()
+                + hashlib.sha256(manifest).digest()
+            ).hexdigest() + "\n"
         )
 
         digest = hashlib.sha256(

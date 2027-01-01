@@ -1,5 +1,6 @@
 """Strict, versioned project configuration for qualification caching."""
 
+import hashlib
 import os
 import re
 import stat
@@ -9,9 +10,27 @@ from pathlib import Path
 
 from tools.development_support.contracts import _valid_path
 
+from .gate_inputs import GateInputScope, _valid_scope
+
 
 PROFILE_NAME = "qualification-cache.toml"
 MAX_PROFILE_BYTES = 16384
+MAX_UNIFIED_PROFILE_BYTES = 65536
+MAX_GATES = 64
+
+REQUIRED_RUNTIME_TOOLS = frozenset({
+    "bash",
+    "git",
+    "python3",
+})
+
+GATE_FIELDS = frozenset({
+    "id",
+    "required_paths",
+    "excluded_roots",
+    "excluded_suffixes",
+    "runtime_tools",
+})
 MAX_ROOTS = 32
 
 PROFILE_FIELDS = frozenset({
@@ -30,6 +49,34 @@ class CacheProfileError(ValueError):
 
 
 @dataclass(frozen=True)
+class GateCacheDeclaration:
+    """Immutable generic input and runtime declaration."""
+
+    gate_id: str
+    required_paths: tuple[str, ...]
+    excluded_roots: tuple[str, ...]
+    excluded_suffixes: tuple[str, ...]
+    runtime_tools: tuple[str, ...]
+
+    def scope_for(self, script, identity):
+        scope = GateInputScope(
+            gate_id=self.gate_id,
+            script=script,
+            profile_identity=identity,
+            required_paths=self.required_paths,
+            excluded_roots=self.excluded_roots,
+            excluded_suffixes=self.excluded_suffixes,
+        )
+
+        _require(
+            _valid_scope(scope),
+            "Invalid granular cache input scope",
+        )
+
+        return scope
+
+
+@dataclass(frozen=True)
 class CacheProfile:
     schema_version: int
     artifact_prefix: str
@@ -38,6 +85,8 @@ class CacheProfile:
     blocked_environment_prefixes: tuple[str, ...]
     retained_ignored_roots: tuple[str, ...]
     distribution_roots: tuple[str, ...]
+    gates: tuple[GateCacheDeclaration, ...] = ()
+    identity: str = ""
 
 
 def _require(condition, message):
@@ -74,8 +123,8 @@ def _string_list(value, validator, *, allow_empty=False):
     return tuple(value)
 
 
-def _read_profile(root):
-    path = Path(root) / PROFILE_NAME
+def _read_profile_bytes(root, name, limit):
+    path = Path(root) / name
 
     try:
         descriptor = os.open(
@@ -92,7 +141,7 @@ def _read_profile(root):
                 "Invalid cache profile file",
             )
 
-            content = stream.read(MAX_PROFILE_BYTES + 1)
+            content = stream.read(limit + 1)
 
     except OSError as error:
         raise CacheProfileError(
@@ -100,33 +149,123 @@ def _read_profile(root):
         ) from error
 
     _require(
-        0 < len(content) <= MAX_PROFILE_BYTES,
+        0 < len(content) <= limit,
+        "Invalid cache profile size",
+    )
+
+    return content
+
+
+def _decode_gate(value, identity):
+    _require(
+        isinstance(value, dict)
+        and set(value) == GATE_FIELDS,
+        "Invalid granular cache gate fields",
+    )
+
+    _require(
+        _matches(value["id"], r"[a-z]+(?:-[a-z]+)*"),
+        "Invalid granular cache gate identity",
+    )
+
+    declaration = GateCacheDeclaration(
+        gate_id=value["id"],
+        required_paths=_string_list(
+            value["required_paths"],
+            _valid_path,
+            allow_empty=True,
+        ),
+        excluded_roots=_string_list(
+            value["excluded_roots"],
+            _valid_path,
+            allow_empty=True,
+        ),
+        excluded_suffixes=_string_list(
+            value["excluded_suffixes"],
+            lambda item: _matches(item, r"[.][a-z0-9]+"),
+            allow_empty=True,
+        ),
+        runtime_tools=_string_list(
+            value["runtime_tools"],
+            lambda item: _matches(
+                item,
+                r"[A-Za-z0-9][A-Za-z0-9._+-]*",
+            ),
+        ),
+    )
+
+    _require(
+        REQUIRED_RUNTIME_TOOLS <= set(declaration.runtime_tools),
+        "Missing mandatory runtime tools",
+    )
+
+    declaration.scope_for("gate.sh", identity)
+
+    return declaration
+
+
+def _decode_gates(value, identity):
+    _require(
+        isinstance(value, list)
+        and len(value) <= MAX_GATES,
+        "Invalid granular cache gate selection",
+    )
+
+    gates = tuple(
+        _decode_gate(gate, identity)
+        for gate in value
+    )
+
+    _require(
+        len({gate.gate_id for gate in gates}) == len(gates),
+        "Duplicate granular cache gate",
+    )
+
+    return gates
+
+
+def decode_profile(content):
+    """Decode a versioned immutable unified cache profile."""
+    _require(
+        isinstance(content, bytes)
+        and 0 < len(content) <= MAX_UNIFIED_PROFILE_BYTES,
         "Invalid cache profile size",
     )
 
     try:
-        return tomllib.loads(content.decode("utf-8"))
+        value = tomllib.loads(content.decode("utf-8"))
 
     except (ValueError, RecursionError) as error:
         raise CacheProfileError(
             "Invalid TOML cache profile"
         ) from error
 
-
-def load_profile(root):
-    """Load a bounded, validated and immutable cache profile."""
-    value = _read_profile(root)
+    version = value.get("schema_version")
 
     _require(
-        set(value) == PROFILE_FIELDS,
+        type(version) is int and version in (1, 2),
+        "Unsupported cache profile schema",
+    )
+
+    fields = PROFILE_FIELDS
+    identity = hashlib.sha256(content).hexdigest()
+    gates = ()
+
+    if version == 2:
+        fields = fields | {"gates"}
+    else:
+        _require(
+            len(content) <= MAX_PROFILE_BYTES,
+            "Invalid legacy cache profile size",
+        )
+
+    _require(
+        set(value) == fields,
         "Invalid cache profile fields",
     )
 
-    _require(
-        type(value["schema_version"]) is int
-        and value["schema_version"] == 1,
-        "Unsupported cache profile schema",
-    )
+    if version == 2:
+        gates = _decode_gates(value["gates"], identity)
 
     _require(
         _matches(
@@ -150,7 +289,9 @@ def load_profile(root):
     )
 
     return CacheProfile(
-        schema_version=1,
+        schema_version=version,
+        gates=gates,
+        identity=identity,
         artifact_prefix=value["artifact_prefix"],
         cache_directory=value["cache_directory"],
         coverage_directory=value["coverage_directory"],
@@ -171,4 +312,15 @@ def load_profile(root):
             _valid_path,
             allow_empty=True,
         ),
+    )
+
+
+def load_profile(root):
+    """Acquire one bounded cache configuration."""
+    return decode_profile(
+        _read_profile_bytes(
+            root,
+            PROFILE_NAME,
+            MAX_UNIFIED_PROFILE_BYTES,
+        )
     )

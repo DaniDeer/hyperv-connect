@@ -166,6 +166,11 @@ class QualificationCacheIntegrationTests(unittest.TestCase):
 
         for name in (
             "scripts/lib/quality-gates.sh",
+            "quality-gates.toml",
+            "tools/quality_gates/__init__.py",
+            "tools/quality_gates/contract.py",
+            "tools/quality_gates/manifest.py",
+            "tools/quality_gates/plan.py",
             "tools/qualification_cache/verify-all.sh",
         ):
             self.write(name, (ROOT / name).read_text())

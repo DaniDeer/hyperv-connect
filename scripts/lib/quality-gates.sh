@@ -6,9 +6,10 @@
 execute_quality_gate() {
     local root="$1"
     local check="$2"
+    local script="$3"
     local started_at=$SECONDS
 
-    "$root/scripts/$check" || return "$?"
+    "$root/$script" || return "$?"
 
     printf '\nPASS: %s (%ds)\n' \
         "$check" "$((SECONDS - started_at))"
@@ -19,7 +20,15 @@ run_quality_gates() {
     local dispatcher="$2"
     local go_version
     local cgo_enabled
+    local plan
+    local gate
+    local _package
+    local script
+    local policy
     local check
+    local count=0
+
+    plan="$(python3 -B -m tools.quality_gates.plan "$root")" || return "$?"
 
     export GOTOOLCHAIN=local
 
@@ -29,23 +38,18 @@ run_quality_gates() {
     test "$go_version" = "go1.26.12" || return 1
     test "$cgo_enabled" = "1" || return 1
 
-    local checks=(
-        verify-infrastructure.sh
-        verify-formatting.sh
-        verify-code.sh
-        verify-tests.sh
-        verify-security.sh
-        verify-documentation.sh
-    )
-
     local started_at=$SECONDS
 
-    for check in "${checks[@]}"; do
+    while IFS=$'\t' read -r gate _package script policy; do
+        check="verify-$gate.sh"
+
         printf '\n=== Running %s ===\n\n' "$check"
 
-        "$dispatcher" "$root" "$check" || return "$?"
-    done
+        "$dispatcher" "$root" "$check" "$script" "$policy" || return "$?"
+
+        count=$((count + 1))
+    done <<<"$plan"
 
     printf '\nAll %d quality gates passed in %ds.\n' \
-        "${#checks[@]}" "$((SECONDS - started_at))"
+        "$count" "$((SECONDS - started_at))"
 }

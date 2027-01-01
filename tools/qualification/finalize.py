@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections import deque
 from pathlib import Path
 
 from .commit import (
@@ -74,6 +75,7 @@ def _run_canonical(root, command, log_path):
         "canonical qualification",
     )
     stopped = threading.Event()
+    diagnostics = deque(maxlen=50)
 
     heartbeat = threading.Thread(
         target=_heartbeat,
@@ -103,6 +105,12 @@ def _run_canonical(root, command, log_path):
                         errors="replace",
                     ).rstrip()
 
+                    if text.startswith("=== Running ") and text.endswith(" ==="):
+                        diagnostics.clear()
+
+                    if not text.startswith("GATE-CACHE-EVIDENCE:"):
+                        diagnostics.append(text[-2000:])
+
                     if text.startswith((
                         "=== Running ",
                         "PASS: verify-",
@@ -116,7 +124,18 @@ def _run_canonical(root, command, log_path):
                             progress.set_task(text[12:-4])
                             progress.tick()
 
-            return process.wait()
+            returncode = process.wait()
+
+            if returncode != 0:
+                progress.message("")
+                progress.message(
+                    "=== Canonical qualification failure diagnostics ==="
+                )
+
+                for diagnostic in diagnostics:
+                    progress.message(diagnostic)
+
+            return returncode
 
         except BaseException:
             _terminate(process)
