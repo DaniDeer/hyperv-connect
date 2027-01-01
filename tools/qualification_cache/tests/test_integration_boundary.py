@@ -152,7 +152,7 @@ class CacheIntegrationBoundaryTests(unittest.TestCase):
 
         (root / "qualification.toml").write_bytes(profile)
 
-        manifest = (ROOT / "quality-gates.toml").read_bytes()
+        manifest = (ROOT / "tools/quality_gates/tests/fixtures/six-gate-manifest.toml").read_bytes()
         (root / "quality-gates.toml").write_bytes(manifest)
 
         fixture.git("add", "qualification.toml", "quality-gates.toml")

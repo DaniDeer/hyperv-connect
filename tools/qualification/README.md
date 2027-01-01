@@ -99,6 +99,16 @@ Working-tree changes cannot replace baseline policy.
 Configuration changes become effective for subsequent
 milestones after integration.
 
+When migrating the gate manifest itself, the fresh canonical
+dispatcher can explicitly execute the committed gate plan:
+
+~~~bash
+bash scripts/verify-all.sh --baseline "$(git rev-parse HEAD)"
+~~~
+
+This mode does not modify the working-tree manifest and
+does not authorize cached execution.
+
 Previously committed schema-1 profiles retain their
 original profile identity and gate authorization contract.
 

@@ -104,3 +104,33 @@ def load_manifest(root):
         ) from error
 
     return decode_manifest(content)
+
+
+def load_baseline_manifest(root, baseline):
+    """Acquire the manifest of the current committed baseline."""
+    from tools.development_support.repository import (
+        RepositoryError,
+        _git,
+        _repository,
+        read_committed_file,
+    )
+
+    try:
+        root = _repository(root)
+
+        if (
+            _git(root, "rev-parse", "HEAD").stdout.decode().strip()
+            != baseline
+        ):
+            raise GateManifestError("Gate baseline differs from HEAD")
+
+        content = read_committed_file(
+            root, baseline, MANIFEST_NAME, MAX_MANIFEST_BYTES
+        )
+
+        return decode_manifest(content)
+
+    except (RepositoryError, OSError, UnicodeError) as error:
+        raise GateManifestError(
+            "Cannot acquire committed gate manifest"
+        ) from error

@@ -131,7 +131,18 @@ class GateCacheConfigTests(unittest.TestCase):
         except CacheProfileError as error:
             self.fail(f"Repository profile rejected: {error}")
 
-        self.assertEqual(acquired.gates, ())
+        self.assertEqual(
+            tuple(gate.gate_id for gate in acquired.gates),
+            ("development-regressions",),
+        )
+
+        declaration = acquired.gates[0]
+
+        self.assertEqual(
+            declaration.excluded_roots,
+            ("cmd", "internal"),
+        )
+        self.assertEqual(declaration.excluded_suffixes, (".go",))
 
     def test_invalid_schema_version(self):
         for version in (b"0", b"1", b"true", b'"2"'):

@@ -42,7 +42,7 @@ class QualificationPhaseTests(unittest.TestCase):
 
         (self.root / "qualification.toml").write_bytes(profile)
 
-        manifest = (DIRECTORY.parents[2] / "quality-gates.toml").read_bytes()
+        manifest = (DIRECTORY.parents[2] / "tools/quality_gates/tests/fixtures/six-gate-manifest.toml").read_bytes()
         (self.root / "quality-gates.toml").write_bytes(manifest)
 
         self.fixture.git("add", "qualification.toml", "quality-gates.toml")

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from .contract import GateManifestError
-from .manifest import load_manifest
+from .manifest import load_baseline_manifest, load_manifest
 
 
 class GatePlanError(GateManifestError):
@@ -47,9 +47,13 @@ def _verify_script(root, gate):
         ) from error
 
 
-def load_plan(root):
+def load_plan(root, *, baseline=None):
     """Acquire and validate the complete execution plan."""
-    manifest = load_manifest(root)
+    manifest = (
+        load_manifest(root)
+        if baseline is None
+        else load_baseline_manifest(root, baseline)
+    )
 
     repository = Path(root)
 
@@ -64,10 +68,11 @@ def main():
         description="Validate a declarative quality gate plan",
     )
     parser.add_argument("root")
+    parser.add_argument("--baseline")
     arguments = parser.parse_args()
 
     try:
-        plan = load_plan(arguments.root)
+        plan = load_plan(arguments.root, baseline=arguments.baseline)
 
     except GateManifestError as error:
         print(f"ERROR: {error}", file=sys.stderr)

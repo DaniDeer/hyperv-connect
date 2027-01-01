@@ -139,6 +139,9 @@ class QualityGateExtractionTests(unittest.TestCase):
         paths = (
             WRAPPER,
             *(path for path, _ in GATES),
+            "tools/quality_gates/development_tooling/verify-toolchain.sh",
+            "tools/quality_gates/development_tooling/verify-regressions.sh",
+            "tools/quality_gates/development_tooling/verify-environment.sh",
         )
 
         for path in paths:

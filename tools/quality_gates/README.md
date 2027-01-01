@@ -69,9 +69,9 @@ Both commands consume the same canonical gate declarations.
 
 Hosted CI always executes the fresh canonical path.
 
-The current project profile retains the six established
-canonical gates. Independently executable infrastructure
-components remain available for focused verification.
+The canonical manifest declares thirteen independent
+quality gates. Related development tooling scripts share
+one package but have independent execution boundaries.
 
 For example:
 
@@ -109,9 +109,11 @@ Fresh execution remains independent of cache storage.
 The qualification runner binds this manifest to the
 committed project baseline.
 
-The current project profile does not yet activate generic
-gate caching. Its activation requires independent dependency
-qualification and a controlled canonical profile migration.
+The development-regressions gate permits local caching.
+Go source files under cmd and internal are excluded from
+its input identity. All other source inputs remain included.
+
+The remaining infrastructure gates execute fresh.
 
 ## Ownership rules
 

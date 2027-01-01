@@ -18,7 +18,7 @@ Run commands within the pinned Nix development environment.
 | `just verify-tests` | Fresh canonical test qualification |
 | `just verify-tests-cached` | Reuse or execute the canonical test gate |
 | `just verify-tests-cached require-hit` | Require an existing valid cached result |
-| `just verify-all` | All six fresh canonical quality gates |
+| `just verify-all` | All declared fresh canonical quality gates |
 | `just verify-all-cached` | All gates with optional local test result reuse |
 | `just qualification-final EVIDENCE` | Fresh milestone qualification |
 | `just qualification-final-cached EVIDENCE` | Milestone qualification with optional test result reuse |
@@ -325,3 +325,15 @@ cache activation.
 
 The original project cache policy was restored following
 the pilot.
+
+### Development tooling cache
+
+The development-regressions gate qualifies the independent
+development tool modules.
+
+Its source scope excludes only Go files beneath cmd and
+internal. The gate has been executed successfully in an
+isolated worktree without those product source files.
+
+Nix, toolchain, environment, acceptance and security
+qualification remain fresh.

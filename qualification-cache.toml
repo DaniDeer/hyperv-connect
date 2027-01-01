@@ -17,4 +17,18 @@ distribution_roots = [
     "experiments",
 ]
 
-gates = []
+[[gates]]
+id = "development-regressions"
+required_paths = []
+excluded_roots = ["cmd", "internal"]
+excluded_suffixes = [".go"]
+
+runtime_tools = [
+    "bash", "git", "python3",
+    "sh", "env", "go", "just",
+    "cat", "chmod", "cp", "dirname",
+    "mkdir", "mktemp", "rm",
+    "find", "grep", "sed", "sort",
+    "head", "tail", "touch", "sleep",
+    "readlink", "stat", "tee",
+]

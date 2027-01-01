@@ -162,41 +162,23 @@ class ManifestAcquisitionTests(unittest.TestCase):
         with (ROOT / "qualification.toml").open("rb") as stream:
             previous = tomllib.load(stream)
 
-        expected = (
-            ("infrastructure", "infrastructure", "never"),
-            ("formatting", "product", "never"),
-            ("code", "product", "never"),
-            ("tests", "product", "local"),
-            ("security", "security", "never"),
-            ("documentation", "documentation", "never"),
+        from tools.quality_gates.tests.test_granular_manifest import (
+            EXPECTED,
         )
 
-        self.assertEqual(
-            tuple(gate.id for gate in manifest.gates),
-            (
-                "infrastructure",
-                "formatting",
-                "code",
-                "tests",
-                "security",
-                "documentation",
-            ),
-        )
+        self.assertEqual(previous["schema_version"], 2)
+        self.assertNotIn("gates", previous)
 
         self.assertEqual(
             tuple(
-                (gate.id, gate.package, gate.cache)
+                (gate.id, gate.package, gate.script, gate.cache)
                 for gate in manifest.gates
             ),
-            expected,
+            EXPECTED,
         )
 
         for gate in manifest.gates:
             with self.subTest(gate=gate.id):
-                self.assertEqual(
-                    gate.script,
-                    f"scripts/verify-{gate.id}.sh",
-                )
                 self.assertTrue(
                     (ROOT / gate.script).is_file(),
                 )

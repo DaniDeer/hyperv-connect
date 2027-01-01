@@ -1,9 +1,51 @@
 schema_version = 1
 
 [[gates]]
-id = "infrastructure"
+id = "infrastructure-nix"
 package = "infrastructure"
-script = "scripts/verify-infrastructure.sh"
+script = "tools/quality_gates/infrastructure/nix/verify.sh"
+cache = "never"
+
+[[gates]]
+id = "development-toolchain"
+package = "development-tooling"
+script = "tools/quality_gates/development_tooling/verify-toolchain.sh"
+cache = "never"
+
+[[gates]]
+id = "development-regressions"
+package = "development-tooling"
+script = "tools/quality_gates/development_tooling/verify-regressions.sh"
+cache = "local"
+
+[[gates]]
+id = "development-environment"
+package = "development-tooling"
+script = "tools/quality_gates/development_tooling/verify-environment.sh"
+cache = "never"
+
+[[gates]]
+id = "infrastructure-shell"
+package = "infrastructure"
+script = "tools/quality_gates/infrastructure/shell/verify.sh"
+cache = "never"
+
+[[gates]]
+id = "acceptance-python"
+package = "infrastructure"
+script = "tools/quality_gates/infrastructure/acceptance/verify-python.sh"
+cache = "never"
+
+[[gates]]
+id = "acceptance-powershell"
+package = "infrastructure"
+script = "tools/quality_gates/infrastructure/acceptance/verify-powershell.sh"
+cache = "never"
+
+[[gates]]
+id = "repository"
+package = "repository"
+script = "tools/quality_gates/repository/verify.sh"
 cache = "never"
 
 [[gates]]

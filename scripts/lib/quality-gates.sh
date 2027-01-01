@@ -18,6 +18,7 @@ execute_quality_gate() {
 run_quality_gates() {
     local root="$1"
     local dispatcher="$2"
+    local baseline="${3:-}"
     local go_version
     local cgo_enabled
     local plan
@@ -28,7 +29,11 @@ run_quality_gates() {
     local check
     local count=0
 
-    plan="$(python3 -B -m tools.quality_gates.plan "$root")" || return "$?"
+    if [[ -n "$baseline" ]]; then
+        plan="$(python3 -B -m tools.quality_gates.plan "$root" --baseline "$baseline")" || return "$?"
+    else
+        plan="$(python3 -B -m tools.quality_gates.plan "$root")" || return "$?"
+    fi
 
     export GOTOOLCHAIN=local
 

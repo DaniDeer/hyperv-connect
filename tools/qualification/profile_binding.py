@@ -10,7 +10,7 @@ from tools.development_support.evidence import (
 from tools.development_support.repository import (
     RepositoryError,
     _git,
-    _records,
+    read_committed_file,
     _repository,
 )
 
@@ -31,65 +31,6 @@ def _require(condition, message):
         raise QualificationProfileError(message)
 
 
-def _baseline_file(root, baseline, name, maximum):
-    records = _records(
-        _git(
-            root,
-            "ls-tree",
-            "-z",
-            baseline,
-            "--",
-            name,
-        ).stdout
-    )
-
-    _require(
-        len(records) == 1,
-        "Missing baseline qualification profile",
-    )
-
-    metadata, separator, path = records[0].partition(b"\t")
-
-    fields = metadata.split()
-
-    _require(
-        bool(separator)
-        and path == name.encode("ascii")
-        and len(fields) == 3
-        and fields[0] in (b"100644", b"100755")
-        and fields[1] == b"blob"
-        and re.fullmatch(
-            rb"[0-9a-f]{40}",
-            fields[2],
-        ) is not None,
-        "Invalid baseline qualification profile file",
-    )
-
-    blob = fields[2].decode("ascii")
-
-    size = int(
-        _git(root, "cat-file", "-s", blob).stdout
-    )
-
-    _require(
-        0 < size <= maximum,
-        "Invalid baseline qualification profile size",
-    )
-
-    content = _git(
-        root,
-        "cat-file",
-        "blob",
-        blob,
-    ).stdout
-
-    _require(
-        len(content) == size,
-        "Baseline qualification profile size mismatch",
-    )
-    return content
-
-
 def load_baseline_profile(root, baseline):
     """Acquire the profile from the declared baseline commit."""
     try:
@@ -107,7 +48,7 @@ def load_baseline_profile(root, baseline):
             "Qualification profile baseline is not a commit",
         )
 
-        content = _baseline_file(
+        content = read_committed_file(
             root, baseline, PROFILE_NAME, MAX_PROFILE_BYTES
         )
 
@@ -119,7 +60,7 @@ def load_baseline_profile(root, baseline):
             from tools.quality_gates.manifest import MANIFEST_NAME
 
             return decode_manifest(
-                _baseline_file(
+                read_committed_file(
                     root,
                     baseline,
                     MANIFEST_NAME,

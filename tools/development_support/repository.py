@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -146,3 +147,76 @@ def _identity(root, path):
         raise RepositoryError("Cannot acquire file identity") from error
 
     return digest.hexdigest()
+
+
+def read_committed_file(root, baseline, name, maximum):
+    _require(
+        isinstance(baseline, str)
+        and re.fullmatch(r"[0-9a-f]{40}", baseline) is not None
+        and _valid_path(name)
+        and type(maximum) is int
+        and maximum > 0,
+        "Invalid committed file request",
+    )
+
+    _require(
+        _git(root, "cat-file", "-t", baseline).stdout == b"commit\n",
+        "Invalid committed revision",
+    )
+
+    records = _records(
+        _git(
+            root,
+            "ls-tree",
+            "-z",
+            baseline,
+            "--",
+            name,
+        ).stdout
+    )
+
+    _require(
+        len(records) == 1,
+        "Missing committed file",
+    )
+
+    metadata, separator, path = records[0].partition(b"\t")
+
+    fields = metadata.split()
+
+    _require(
+        bool(separator)
+        and path == name.encode("ascii")
+        and len(fields) == 3
+        and fields[0] in (b"100644", b"100755")
+        and fields[1] == b"blob"
+        and re.fullmatch(
+            rb"[0-9a-f]{40}",
+            fields[2],
+        ) is not None,
+        "Invalid committed file file",
+    )
+
+    blob = fields[2].decode("ascii")
+
+    size = int(
+        _git(root, "cat-file", "-s", blob).stdout
+    )
+
+    _require(
+        0 < size <= maximum,
+        "Invalid committed file size",
+    )
+
+    content = _git(
+        root,
+        "cat-file",
+        "blob",
+        blob,
+    ).stdout
+
+    _require(
+        len(content) == size,
+        "Baseline qualification profile size mismatch",
+    )
+    return content

@@ -49,7 +49,11 @@ class CacheExecutionLayerTests(unittest.TestCase):
             "tools/quality_gates/plan.py",
             "tools/qualification_cache/verify-all.sh",
         ):
-            source = ROOT / name
+            source = (
+                ROOT / "tools/quality_gates/tests/fixtures/six-gate-manifest.toml"
+                if name == "quality-gates.toml"
+                else ROOT / name
+            )
 
             if source.is_file():
                 destination = self.root / name

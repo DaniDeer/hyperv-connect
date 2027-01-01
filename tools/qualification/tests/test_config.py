@@ -94,7 +94,14 @@ class QualificationProfileTests(unittest.TestCase):
         self.assertEqual(
             profile.gates,
             (
-                "infrastructure",
+                "infrastructure-nix",
+                "development-toolchain",
+                "development-regressions",
+                "development-environment",
+                "infrastructure-shell",
+                "acceptance-python",
+                "acceptance-powershell",
+                "repository",
                 "formatting",
                 "code",
                 "tests",

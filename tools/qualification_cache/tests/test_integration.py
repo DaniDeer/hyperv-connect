@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[3]
 from tools.qualification_cache.execution import TestGateResult
 from tools.qualification_cache.gate import emit_result
 from tools.qualification.commit import CommitError, _verify_canonical_evidence
-from tools.qualification.config import load_profile
+from tools.qualification.config import decode_profile
+from tools.quality_gates.contract import decode_manifest
 from tools.qualification.finalize import finalize_qualification
 
 
@@ -29,7 +30,14 @@ NAMESPACE = runpy.run_path(
     )
 )
 
-PROFILE = load_profile(ROOT)
+LEGACY_MANIFEST = ROOT / "tools/quality_gates/tests/fixtures/six-gate-manifest.toml"
+
+PROFILE = decode_profile(
+    (ROOT / "qualification.toml").read_bytes(),
+    load_gates=lambda: decode_manifest(
+        LEGACY_MANIFEST.read_bytes()
+    ),
+)
 GATES = PROFILE.gates
 
 KEY = NAMESPACE["KEY"]
@@ -173,7 +181,12 @@ class QualificationCacheIntegrationTests(unittest.TestCase):
             "tools/quality_gates/plan.py",
             "tools/qualification_cache/verify-all.sh",
         ):
-            self.write(name, (ROOT / name).read_text())
+            origin = (
+                LEGACY_MANIFEST
+                if name == "quality-gates.toml"
+                else ROOT / name
+            )
+            self.write(name, origin.read_text())
 
         for gate in GATES:
             self.write(

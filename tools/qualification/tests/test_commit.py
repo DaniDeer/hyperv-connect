@@ -42,7 +42,7 @@ class QualificationCommitTests(unittest.TestCase):
         profile = (ROOT / "qualification.toml").read_bytes()
         (self.root / "qualification.toml").write_bytes(profile)
 
-        manifest = (ROOT / "quality-gates.toml").read_bytes()
+        manifest = (ROOT / "tools/quality_gates/tests/fixtures/six-gate-manifest.toml").read_bytes()
         (self.root / "quality-gates.toml").write_bytes(manifest)
 
         self.git("add", "README.md", "qualification.toml", "quality-gates.toml")
