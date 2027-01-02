@@ -146,3 +146,16 @@ these regressions.
 
 See the [qualification runner](../qualification/README.md)
 for controlled milestone integration and publication.
+
+### Product test composition
+
+The product test gate owns native race regression execution
+and aggregate coverage collection.
+
+Coverage qualification resides in `product/verify-coverage.sh`.
+The fresh test gate and optional local cache composition
+use this same coverage implementation.
+
+Fresh execution always runs every package. The optional
+local cache may reuse explicitly qualified race package
+results without duplicating coverage qualification.

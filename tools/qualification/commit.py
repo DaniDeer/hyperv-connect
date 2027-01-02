@@ -23,6 +23,10 @@ from tools.development_support.evidence import (
     _read_evidence as _read_bounded_evidence,
     validate_test_log,
 )
+from tools.development_support.race_receipt import (
+    RACE_RECEIPT_PREFIX,
+    decode_race_receipt,
+)
 from .profile_binding import (
     load_baseline_profile,
     verify_profile_identity,
@@ -251,6 +255,10 @@ def _verify_canonical_evidence(directory, profile, *, allow_cached=True):
     cache_starts = []
     cache_ends = []
     generic_start = None
+    race_active = False
+    race_seen = False
+    race_packages = set()
+    race_pending = None
 
     for index, line in enumerate(lines):
         if generic_start is not None:
@@ -277,6 +285,58 @@ def _verify_canonical_evidence(directory, profile, *, allow_cached=True):
             observed.append((index, gate))
             generic_start = None
             continue
+
+        if race_pending is not None:
+            _require(
+                line == f"RACE CACHE HIT: {race_pending}",
+                "Incomplete race package cache evidence",
+            )
+            race_pending = None
+            continue
+
+        position = len(observed)
+
+        if (
+            position < len(profile.gates)
+            and profile.gates[position] == "tests"
+        ):
+            if line == "=== Race-enabled regression ===":
+                _require(not race_seen, "Duplicate race stage")
+                race_seen = True
+                race_active = True
+
+            elif line == "=== Coverage collection ===":
+                race_active = False
+
+        if line.startswith(RACE_RECEIPT_PREFIX):
+            _require(
+                allow_cached
+                and bool(profile.cached_command)
+                and "tests" in profile.cached_gates
+                and position < len(profile.gates)
+                and profile.gates[position] == "tests"
+                and race_active,
+                "Unauthorized race package cache evidence",
+            )
+
+            try:
+                package, _, _ = decode_race_receipt(line)
+            except EvidenceError as error:
+                raise CommitError(str(error)) from error
+
+            _require(
+                package not in race_packages,
+                "Duplicate race package cache evidence",
+            )
+
+            race_packages.add(package)
+            race_pending = package
+            continue
+
+        _require(
+            not line.startswith("RACE CACHE HIT:"),
+            "Missing race package cache receipt",
+        )
 
         if line.startswith(GENERIC_CACHE_PREFIX):
             generic_start = index
@@ -341,6 +401,12 @@ def _verify_canonical_evidence(directory, profile, *, allow_cached=True):
             line,
         ):
             summary.append(index)
+
+    _require(
+        race_pending is None
+        and (not race_packages or not race_active),
+        "Incomplete race package qualification evidence",
+    )
 
     _require(
         generic_start is None,

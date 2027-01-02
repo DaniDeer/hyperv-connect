@@ -108,7 +108,10 @@ def _run_canonical(root, command, log_path):
                     if text.startswith("=== Running ") and text.endswith(" ==="):
                         diagnostics.clear()
 
-                    if not text.startswith("GATE-CACHE-EVIDENCE:"):
+                    if not text.startswith((
+                        "GATE-CACHE-EVIDENCE:",
+                        "RACE-PACKAGE-CACHE-EVIDENCE:",
+                    )):
                         diagnostics.append(text[-2000:])
 
                     if text.startswith((
@@ -116,6 +119,7 @@ def _run_canonical(root, command, log_path):
                         "PASS: verify-",
                         "CACHED: verify-",
                         "CACHE ",
+                        "RACE CACHE ",
                         "All ",
                     )):
                         progress.message(text)

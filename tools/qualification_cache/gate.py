@@ -10,6 +10,7 @@ from pathlib import Path
 from .execution import (
     TestGateResult,
     _execute_canonical,
+    _execute_script,
     run_test_gate,
 )
 
@@ -84,6 +85,16 @@ def emit_result(result, log, duration, stream, *, replay=True):
 
 def _execute_live(root, log_path):
     print("CACHE MISS: verify-tests.sh", flush=True)
+
+    local_script = "tools/qualification_cache/verify-tests.sh"
+
+    if (root / local_script).is_file():
+        return _execute_script(
+            root,
+            local_script,
+            log_path,
+            output=sys.stdout.buffer,
+        )
 
     return _execute_canonical(
         root,

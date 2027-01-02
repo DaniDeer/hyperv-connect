@@ -273,8 +273,12 @@ just qualification-final-cached EVIDENCE
 Cached finalization must be enabled by the bound project
 profile and explicitly selected for the current execution.
 
-The current project profile enables only canonical Go test
-result caching.
+The committed quality gate manifest authorizes local
+development regression and Go test result caching.
+
+Go test evidence may include independently validated
+compressed race package receipts. These are permitted
+only within an authorized local race execution stage.
 
 Schema version 2 additionally supports explicitly authorized
 generic cached gate evidence.

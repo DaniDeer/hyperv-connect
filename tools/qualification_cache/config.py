@@ -57,6 +57,7 @@ class GateCacheDeclaration:
     excluded_roots: tuple[str, ...]
     excluded_suffixes: tuple[str, ...]
     runtime_tools: tuple[str, ...]
+    packages: tuple[str, ...] = ()
 
     def scope_for(self, script, identity):
         scope = GateInputScope(
@@ -159,7 +160,13 @@ def _read_profile_bytes(root, name, limit):
 def _decode_gate(value, identity):
     _require(
         isinstance(value, dict)
-        and set(value) == GATE_FIELDS,
+        and (
+            set(value) == GATE_FIELDS
+            or (
+                value.get("id") == "tests"
+                and set(value) == GATE_FIELDS | {"packages"}
+            )
+        ),
         "Invalid granular cache gate fields",
     )
 
@@ -168,7 +175,24 @@ def _decode_gate(value, identity):
         "Invalid granular cache gate identity",
     )
 
+    packages = ()
+
+    if "packages" in value:
+        packages = _string_list(
+            value["packages"],
+            lambda item: (
+                _valid_path(item)
+                and "/" in item
+                and all(
+                    re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", part)
+                    is not None
+                    for part in item.split("/")
+                )
+            ),
+        )
+
     declaration = GateCacheDeclaration(
+        packages=packages,
         gate_id=value["id"],
         required_paths=_string_list(
             value["required_paths"],
@@ -197,6 +221,11 @@ def _decode_gate(value, identity):
     _require(
         REQUIRED_RUNTIME_TOOLS <= set(declaration.runtime_tools),
         "Missing mandatory runtime tools",
+    )
+
+    _require(
+        not packages or "go" in declaration.runtime_tools,
+        "Missing mandatory Go runtime tool",
     )
 
     declaration.scope_for("gate.sh", identity)

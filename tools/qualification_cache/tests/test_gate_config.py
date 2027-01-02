@@ -133,7 +133,7 @@ class GateCacheConfigTests(unittest.TestCase):
 
         self.assertEqual(
             tuple(gate.gate_id for gate in acquired.gates),
-            ("development-regressions",),
+            ("development-regressions", "tests"),
         )
 
         declaration = acquired.gates[0]

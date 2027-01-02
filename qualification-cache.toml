@@ -32,3 +32,26 @@ runtime_tools = [
     "head", "tail", "touch", "sleep",
     "readlink", "stat", "tee",
 ]
+
+[[gates]]
+id = "tests"
+
+packages = [
+    "github.com/DaniDeer/hyperv-connect/internal/acceptance/guest",
+    "github.com/DaniDeer/hyperv-connect/internal/acceptance/host",
+    "github.com/DaniDeer/hyperv-connect/internal/gateway",
+]
+
+required_paths = []
+excluded_roots = ["internal/acceptance/framework"]
+excluded_suffixes = [".go"]
+
+runtime_tools = [
+    "bash", "git", "python3",
+    "sh", "env", "go", "just",
+    "cat", "chmod", "cp", "dirname",
+    "mkdir", "mktemp", "rm",
+    "find", "grep", "sed", "sort",
+    "head", "tail", "touch", "sleep",
+    "readlink", "stat", "tee",
+]

@@ -46,6 +46,10 @@ qualification cache.
 | `storage.py` | Atomic storage and verified result acquisition |
 | `execution.py` | Cache lookup, execution and invalidation |
 | `gate.py` | Go test cache interface and evidence publication |
+| `race_identity.py` | Native package build and execution identities |
+| `race_keys.py` | Declared package key acquisition |
+| `race_storage.py` | Verified package result storage |
+| `race_runner.py` | Native race execution and qualified package reuse |
 | `gate_inputs.py` | Conservative granular input fingerprints |
 | `gate_runtime.py` | Qualified generic runtime identities |
 | `gate_storage.py` | Atomic generic successful result storage |
@@ -176,6 +180,7 @@ The project uses complementary cache mechanisms.
 | Native Go build cache | Compiled package and build artifacts |
 | Native Go test cache | Successful Go package test results |
 | Local qualification cache | Complete canonical Go test gate result |
+| Local race package cache | Independently qualified race package result |
 
 The `test-dev` recipe enables the native Go package test
 cache while retaining race detection.
@@ -189,10 +194,11 @@ RED, GREEN and Boundary phases execute their selected
 regressions independently and do not consume cached
 qualification results.
 
-No custom package-level qualification result cache is
-implemented. Such a cache would require independent
-qualification of transitive inputs, dynamic test dependencies
-and aggregate coverage semantics.
+The local race package cache additionally reuses independently
+qualified successful package executions. Coverage remains a
+fresh aggregate execution on a complete test gate cache miss.
+Fresh canonical qualification never consumes package cache
+results.
 
 ## Evaluation
 
@@ -222,9 +228,9 @@ The second execution reported three native Go cache hits
 and completed within the one-second measurement resolution.
 Forced fresh execution again required approximately three seconds.
 
-These results justify using the native Go package cache
-for development rather than implementing a second
-package-level cache.
+Native Go test caching remains available for development
+tests. The independent race package cache supports the
+canonical three-repetition execution contract.
 
 ## Module qualification
 
@@ -267,6 +273,7 @@ disabling the existing Go test cache.
 | `excluded_roots` | Roots eligible for conservative exclusions |
 | `excluded_suffixes` | Suffixes eligible for conservative exclusions |
 | `runtime_tools` | Explicit pinned runtime executable dependencies |
+| `packages` | Explicit test package allowlist for the tests gate |
 
 An exclusion requires both the declared root and suffix
 to match. Required inputs cannot be excluded.
@@ -337,3 +344,51 @@ isolated worktree without those product source files.
 
 Nix, toolchain, environment, acceptance and security
 qualification remain fresh.
+
+### Native race package cache
+
+The tests gate can declare independently qualified packages
+in its existing cache profile. Initially these are the
+guest, host and gateway packages.
+
+Package identities include the compiled race test binary,
+native execution arguments, scoped repository inputs and
+the qualified Go and Nix runtime environment.
+
+Only Go files beneath `internal/acceptance/framework`
+are excluded from the general package source scope.
+Changes to compiled package dependencies still invalidate
+their binary identities. Non-Go fixtures remain included.
+
+The native verbose Go test mode is preserved. Successful
+package output is converted afterwards using `go tool test2json`.
+Direct JSON execution is intentionally avoided because it
+changes standard stream handling.
+
+Successful package evidence is independently validated
+before storage and reuse. Three complete repetitions are
+mandatory. Evidence is bounded to 8 MiB per package.
+
+Package cache entries reside in
+`.git/hvc-qualification-cache/gates/race-packages/`.
+
+Losslessly compressed receipts are validated by the
+qualification runner independently of cache storage.
+Unknown inputs, unavailable identities and invalid evidence
+prevent cached reuse.
+
+The development evaluation recorded:
+
+| Race execution | Duration |
+| --- | ---: |
+| Previous complete fresh execution | 240.31 seconds |
+| Warm execution after a framework Go change | 75.23 seconds |
+| Observed reduction | 68.7 percent |
+
+The warm execution reused three packages and freshly
+executed the remaining 32 packages.
+
+These measurements concern the race execution stage,
+not the complete qualification duration. Cached results
+remain local development evidence and do not replace
+fresh CI qualification.
